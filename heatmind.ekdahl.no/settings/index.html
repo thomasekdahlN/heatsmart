@@ -1,0 +1,595 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script type="text/javascript" src="/homey.js" data-origin="settings"></script>
+  <style>
+    :root { color-scheme: light dark; --accent: #e8590c; --muted: #7a7a7a; --line: rgba(128,128,128,.28); --card: rgba(128,128,128,.08); --ok: #2b8a3e; --warn: #e67700; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 12px 14px 80px; font-size: 14px; }
+    h1 { font-size: 20px; margin: 4px 0 10px; }
+    h2 { font-size: 15px; margin: 18px 0 8px; }
+    h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+    .tab { padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; }
+    .tab.on { border-color: var(--accent); font-weight: 600; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+    .grow { flex: 1 1 160px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: var(--line); }
+    .badge.warn { background: var(--warn); color: #fff; }
+    .badge.ok { background: var(--ok); color: #fff; }
+    button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { border-color: #c92a2a; color: #c92a2a; }
+    button.icon { padding: 5px 8px; line-height: 0; color: #c92a2a; border-color: transparent; }
+    button.danger.arm { background: #c92a2a; color: #fff; }
+    input, select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; max-width: 100%; }
+    input[type=number] { width: 80px; }
+    input[type=time] { width: 100px; }
+    input[type=checkbox] { width: auto; }
+    label.inline { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
+    .grid24 { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; }
+    .grid24 input { width: 100%; padding: 3px 2px; text-align: center; font-size: 12px; }
+    .grid24 span { font-size: 10px; color: var(--muted); text-align: center; }
+    .reason li { margin: 2px 0; }
+    .trend { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+    .trend.heat { color: #e03131; background: rgba(224,49,49,.12); }
+    .trend.cool { color: #1971c2; background: rgba(25,113,194,.12); }
+    .trend.ok { color: #2b8a3e; background: rgba(43,138,62,.12); }
+    .toast { position: fixed; left: 14px; right: 14px; bottom: 14px; background: #333; color: #fff; padding: 10px 14px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    .toast.show { opacity: 1; }
+    .savebar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: Canvas; border-top: 1px solid var(--line); display: none; gap: 8px; align-items: center; }
+    .savebar.show { display: flex; }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { padding: 4px 6px; text-align: left; vertical-align: middle; }
+    .curve-table { margin: 8px 0; max-width: 420px; }
+    .tier-table { max-width: 560px; }
+    .curve-table th { font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+    .curve-table td { border-bottom: 1px solid var(--line); }
+    .curve-table input { width: 100%; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Heatmind</h1>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+  <div class="savebar" id="savebar"><span class="grow muted" id="savemsg"></span><button id="discard"></button><button class="primary" id="save"></button></div>
+  <div class="toast" id="toast"></div>
+
+<script>
+let H, S = { tz: '', tab: 'overview', status: null, config: null, saved: null, disc: null, log: [], strings: {}, lang: 'en', openRoom: null, openPerson: null, openWhy: {}, armed: null, curves: null, history: {}, wiz: { step: 0, rooms: {}, users: {}, devices: {}, price: null, meter: '', limit: 10 } };
+const T = (k, v) => { let s = S.strings[k] || k; if (v) s = s.replace(/\{(\w+)\}/g, (m, n) => (n in v ? v[n] : m)); return s; };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const api = (m, p, b) => new Promise((res, rej) => H.api(m, p, b, (e, r) => (e ? rej(e) : res(r))));
+const $ = (s) => document.querySelector(s);
+const fmtAgo = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? T('ui.seenNow') : m < 60 ? T('ui.agoMin', { n: m }) : m < 2880 ? T('ui.agoHour', { n: Math.floor(m / 60) }) : T('ui.agoDay', { n: Math.floor(m / 1440) }); };
+/** Device name with when it last reported, so a dead sensor is easy to spot. */
+const devLabel = (d, withZone) => `${d.name}${withZone && d.zone ? ', ' + d.zone : ''} (${d.available === false ? T('ui.unavailable') + ', ' : ''}${T('ui.lastSeen')} ${d.seen ? fmtAgo(d.seen) : T('ui.seenNever')})`;
+const loc = () => (S.lang === 'no' ? 'nb-NO' : 'en-GB');
+const tzOpt = () => (S.tz ? { timeZone: S.tz } : {});
+const fmtDateTime = (ms) => new Date(ms).toLocaleString(loc(), tzOpt());
+const localHour = (ms) => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', ...tzOpt() }).format(new Date(ms)));
+const todayStr = () => new Intl.DateTimeFormat('en-CA', tzOpt()).format(new Date());
+const dayName = (d) => new Date(2024, 0, 7 + Number(d)).toLocaleDateString(S.lang === 'no' ? 'nb-NO' : 'en-GB', { weekday: 'long' });
+/** Time today, or "dd.mm time" for other days (Homey time zone). */
+const fmtWhen = (ms) => {
+  if (!ms) return '–';
+  const day = (d) => new Intl.DateTimeFormat('en-CA', tzOpt()).format(new Date(d));
+  const t = new Date(ms).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit', ...tzOpt() });
+  if (day(ms) === day(Date.now())) return t;
+  const parts = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', ...tzOpt() }).format(new Date(ms));
+  return `${parts.replace('/', '.')} ${t}`;
+};
+const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit', ...tzOpt() }) : '–');
+const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : Math.floor(m / 1440) + ' d'; };
+const dirty = () => JSON.stringify(S.config) !== JSON.stringify(S.saved);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const uid = () => Math.random().toString(36).slice(2, 8);
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2200); }
+function fail(e) { toast((e && e.message) || String(e)); }
+
+function onHomeyReady(homey) {
+  H = homey;
+  Promise.all([api('GET', '/strings'), api('GET', '/config'), api('GET', '/status'), api('GET', '/discovery')])
+    .then(([strings, config, status, disc]) => {
+      S.strings = strings.strings; S.lang = strings.lang; S.tz = strings.timezone || ''; S.config = config; S.saved = clone(config); S.status = status; S.disc = disc;
+      $('#discard').textContent = T('ui.discard'); $('#save').textContent = T('ui.save');
+      if (!config.onboarded) S.tab = 'setup';
+      api('GET', '/curves').then((c) => { S.curves = c; if (S.tab === 'overview') renderView(); }).catch(() => {});
+      render(); H.ready();
+      setInterval(refreshStatus, 15000);
+    })
+    .catch((e) => { fail(e); H.ready(); });
+}
+
+/** Shows the tab at once with what is already known, then refreshes in the background (never blocks the page). */
+async function loadTab(v) {
+  const fresh = {};
+  const jobs = [];
+  if (v === 'log') jobs.push(api('GET', '/log').then((r) => (fresh.log = r)));
+  if (v === 'rooms' || v === 'overview') jobs.push(api('GET', '/status').then((r) => (fresh.status = r)));
+  if (v === 'overview') jobs.push(api('GET', '/curves').then((r) => (fresh.curves = r)));
+  if (v === 'rooms' || v === 'people' || v === 'climate' || v === 'energy') jobs.push(api('GET', '/discovery').then((r) => (fresh.disc = r)));
+  await Promise.allSettled(jobs);
+  if (fresh.log) S.log = fresh.log;
+  if (fresh.status) S.status = fresh.status;
+  if (fresh.curves) S.curves = fresh.curves;
+  if (fresh.disc) S.disc = fresh.disc;
+  if (S.tab === v && !dirty() && !isEditing()) renderView();
+}
+
+async function refreshStatus() { try { S.status = await api('GET', '/status'); if (S.tab === 'overview') S.curves = await api('GET', '/curves').catch(() => S.curves); if (S.tab === 'overview' && !isEditing()) renderView(); } catch (e) { /* ignore */ } }
+function isEditing() { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'SELECT'); }
+
+// ───────── rendering ─────────
+function render() {
+  const tabs = [...(S.config && !S.config.onboarded || S.tab === 'setup' ? [['setup', 'ui.tab.setup']] : []), ['overview', 'ui.tab.overview'], ['rooms', 'ui.tab.rooms'], ['people', 'ui.tab.people'], ['energy', 'ui.tab.energy'], ['climate', 'ui.tab.climate'], ['log', 'ui.tab.log'], ['system', 'ui.tab.system']];
+  $('#tabs').innerHTML = tabs.map(([id, k]) => `<div class="tab ${S.tab === id ? 'on' : ''}" data-act="tab" data-v="${id}">${esc(T(k))}</div>`).join('');
+  renderView(); renderSaveBar();
+}
+function renderSaveBar() {
+  const d = dirty(); $('#savebar').classList.toggle('show', d); $('#savemsg').textContent = d ? T('ui.unsaved') : '';
+}
+function renderView() {
+  const v = $('#view');
+  if (S.tab === 'setup') v.innerHTML = viewSetup();
+  else if (S.tab === 'overview') v.innerHTML = viewOverview();
+  else if (S.tab === 'rooms') v.innerHTML = viewRooms();
+  else if (S.tab === 'people') v.innerHTML = viewPeople();
+  else if (S.tab === 'energy') v.innerHTML = viewEnergy();
+  else if (S.tab === 'climate') v.innerHTML = viewClimate();
+  else if (S.tab === 'system') v.innerHTML = viewSystem();
+  else v.innerHTML = viewLog();
+}
+
+function viewOverview() {
+  const st = S.status; if (!st) return '';
+  const h = st.house;
+  const chips = (cur, act, vals, extra = '') => vals.map((m) => `<button class="chip ${cur === m ? 'on' : ''}" data-act="${act}" data-v="${m}" ${extra}>${esc(T('ui.mode.' + m))}</button>`).join('');
+  let html = '';
+  html += `<h2>${esc(T('ui.house'))}</h2><div class="card"><div class="row">${chips(h.forced ? h.mode : 'auto', 'house', ['auto', 'home', 'away', 'holiday'])}</div>
+    <div><b>${esc(T('ui.house.mode', { choice: T('ui.mode.' + (h.forced ? h.mode : 'auto')) }))}</b></div><div class="muted">${esc(h.reason)}</div>`;
+  html += h.persons.map((p) => {
+    const grace = p.state === 'home' && p.present === false && p.leftAt;
+    const left = grace ? Math.max(0, Math.ceil(((S.config.presence.awayDelayMin * 60000) - (st.now - p.leftAt)) / 60000)) : 0;
+    const note = grace ? T('ui.person.left', { time: fmtWhen(p.leftAt), min: left }) : p.since ? T('ui.since', { time: fmtWhen(p.since), dur: fmtDur(st.now - p.since) }) : '';
+    return `<div class="row"><b>${esc(p.name)}</b><span class="badge">${esc(T('ui.mode.' + p.state))}</span><span class="muted">${esc(note)}</span></div>`;
+  }).join('');
+  html += `</div>`;
+  const o = st.outdoor;
+  html += `<div class="muted">${esc(T('ui.outdoor'))}: ${o.temp === null ? '–' : o.temp + '°C'} (${esc(T('ui.outdoor.' + o.source))})${st.forecastMax !== null ? ' · ' + esc(T('ui.forecastMax', { v: st.forecastMax })) : ''}</div>`;
+  html += capacityCard(st);
+  html += savingsCard(st);
+  html += curvesCard();
+  html += `<h2>${esc(T('ui.rooms'))}</h2>`;
+  if (!st.zones.some((x) => x.enabled)) html += `<div class="card muted">${esc(T('ui.noRooms'))}</div>`;
+  for (const z of st.zones.filter((x) => x.enabled)) {
+    const tr = trend(z);
+    html += `<div class="card" style="border-left:4px solid ${tr.color}"><div class="row"><b class="grow">${esc(z.name)}</b>
+      <span>${z.roomTemp === null ? '–' : z.roomTemp.toFixed(1)}°C → <b>${z.target === null ? '–' : z.target + '°C'}</b></span>${tr.html}<span class="badge ${z.state === 'window' || z.state === 'manual' ? 'warn' : ''}">${esc(z.stateLabel)}</span></div>
+      <div class="muted">${esc(T('ui.room.mode', { mode: T('ui.mode.' + z.modeChoice) }))} · ${esc(z.reasonShort)}</div>`;
+    if (z.enabled) {
+      html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary><ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}${z.warnings.map((r) => `<li>⚠ ${esc(r)}</li>`).join('')}</ul></details>`;
+    }
+    html += `</div>`;
+  }
+  return html;
+}
+
+const COL = { accent: '#e8590c', blue: '#1971c2', red: '#c92a2a', green: '#2b8a3e', grey: '#868e96', amber: '#f08c00' };
+function chart(w, h, x0, x1, y0, y1, layers, tickHours = 6) {
+  const px = (x) => ((x - x0) / (x1 - x0 || 1)) * (w - 34) + 30; const py = (y) => h - 16 - ((y - y0) / (y1 - y0 || 1)) * (h - 24);
+  let out = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px;display:block">`;
+  out += `<text x="2" y="${py(y1) + 4}" font-size="9" fill="currentColor" opacity=".6">${Math.round(y1 * 10) / 10}</text><text x="2" y="${py(y0)}" font-size="9" fill="currentColor" opacity=".6">${Math.round(y0 * 10) / 10}</text>`;
+  for (let t = Math.ceil(x0 / 3600000) * 3600000; t <= x1; t += 3600000) { const hr = localHour(t); if (hr % tickHours !== 0) continue; out += `<line x1="${px(t)}" y1="${py(y0)}" x2="${px(t)}" y2="${py(y1)}" stroke="currentColor" opacity=".08"/><text x="${px(t)}" y="${h - 3}" font-size="9" text-anchor="middle" fill="currentColor" opacity=".6">${String(hr).padStart(2, '0')}</text>`; }
+  for (const l of layers) {
+    if (l.type === 'bars') for (const b of l.items) out += `<rect x="${px(b.x0)}" y="${py(Math.max(b.v, y0))}" width="${Math.max(1, px(b.x1) - px(b.x0) - 1)}" height="${Math.max(0, py(y0) - py(Math.max(b.v, y0)))}" fill="${b.color}" opacity="${b.opacity || 1}"/>`;
+    else if (l.type === 'line') out += `<polyline fill="none" stroke="${l.color}" stroke-width="${l.width || 1.5}" ${l.dash ? 'stroke-dasharray="4 3"' : ''} points="${l.pts.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
+    else if (l.type === 'vline') out += `<line x1="${px(l.x)}" y1="${py(y0)}" x2="${px(l.x)}" y2="${py(y1)}" stroke="${l.color}" stroke-width="1.5"/>`;
+    else if (l.type === 'hline') out += `<line x1="${px(x0)}" y1="${py(l.y)}" x2="${px(x1)}" y2="${py(l.y)}" stroke="${l.color}" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+    else if (l.type === 'band') for (const b of l.items) out += `<rect x="${px(b.x0)}" y="${py(y0) - 5}" width="${Math.max(1, px(b.x1) - px(b.x0))}" height="5" fill="${l.color}" opacity=".7"/>`;
+  }
+  return out + '</svg>';
+}
+function curvesCard() {
+  const c = S.curves; if (!c) return '';
+  let h = '';
+  if (c.price.length) {
+    const col = { cheap: COL.green, normal: COL.grey, expensive: COL.red };
+    const x0 = c.now - 3 * 3600000, x1 = Math.max(...c.price.map((p) => p.end)); const ymax = Math.max(...c.price.map((p) => p.nokPerKwh)) * 1.1;
+    h += `<h2>${esc(T('ui.chart.price'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.price.map((p) => ({ x0: Math.max(p.start, x0), x1: p.end, v: p.nokPerKwh, color: col[p.level || 'normal'] })) }, { type: 'vline', x: c.now, color: COL.accent }], 6)}<div class="muted">${esc(T('ui.chart.priceHelp'))}</div></div>`;
+  }
+  if (c.power.length) {
+    const x0 = c.now - 48 * 3600000, x1 = c.now + 3600000; const ymax = Math.max(c.limitKw, ...c.power.map((p) => p.kw), 1) * 1.15;
+    h += `<h2>${esc(T('ui.chart.power'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.power.map((p) => ({ x0: p.hourStart, x1: p.hourStart + 3600000, v: p.kw, color: p.kw > c.limitKw && c.limitKw > 0 ? COL.red : COL.accent, opacity: p.partial ? 0.5 : 1 })) }, ...(c.limitKw > 0 ? [{ type: 'hline', y: c.limitKw, color: COL.red }] : [])], 6)}<div class="muted">${esc(T('ui.chart.powerHelp'))}</div></div>`;
+  }
+  return h;
+}
+/** The outdoor-temperature curve: setpoint offset (y) against outdoor temperature (x), with today's outdoor temperature marked. */
+function curveChart(curve, outdoor) {
+  const pts = [...curve].sort((a, b) => a.t - b.t);
+  if (!pts.length) return '';
+  const interp = (t) => {
+    if (t <= pts[0].t) return pts[0].offset;
+    if (t >= pts[pts.length - 1].t) return pts[pts.length - 1].offset;
+    for (let i = 1; i < pts.length; i++) if (t <= pts[i].t) { const a = pts[i - 1], b = pts[i]; return a.offset + ((t - a.t) / (b.t - a.t || 1)) * (b.offset - a.offset); }
+    return 0;
+  };
+  const w = 560, h = 190;
+  const xmin = Math.min(-20, Math.floor(pts[0].t / 5) * 5 - 5), xmax = Math.max(20, Math.ceil(pts[pts.length - 1].t / 5) * 5 + 5);
+  const ymin = Math.min(-2, ...pts.map((p) => p.offset)) - 0.5, ymax = Math.max(1, ...pts.map((p) => p.offset)) + 0.5;
+  const px = (x) => 34 + ((x - xmin) / (xmax - xmin)) * (w - 44), py = (y) => h - 22 - ((y - ymin) / (ymax - ymin)) * (h - 32);
+  let out = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px;display:block">`;
+  for (let x = Math.ceil(xmin / 10) * 10; x <= xmax; x += 10) out += `<line x1="${px(x)}" y1="${py(ymin)}" x2="${px(x)}" y2="${py(ymax)}" stroke="currentColor" opacity="${x === 0 ? 0.25 : 0.08}"/><text x="${px(x)}" y="${h - 8}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".7">${x}°</text>`;
+  for (let y = Math.ceil(ymin); y <= ymax; y += 1) out += `<line x1="${px(xmin)}" y1="${py(y)}" x2="${px(xmax)}" y2="${py(y)}" stroke="currentColor" opacity="${y === 0 ? 0.35 : 0.08}"/><text x="30" y="${py(y) + 3}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${y > 0 ? '+' : ''}${y}</text>`;
+  const line = [[xmin, pts[0].offset], ...pts.map((p) => [p.t, p.offset]), [xmax, pts[pts.length - 1].offset]];
+  out += `<polyline fill="none" stroke="${COL.accent}" stroke-width="2" points="${line.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
+  for (const p of pts) out += `<circle cx="${px(p.t)}" cy="${py(p.offset)}" r="4" fill="${COL.accent}"/>`;
+  let legend = '';
+  if (outdoor !== null && outdoor !== undefined) {
+    const o = interp(outdoor);
+    out += `<line x1="${px(outdoor)}" y1="${py(ymin)}" x2="${px(outdoor)}" y2="${py(ymax)}" stroke="${COL.blue}" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="${px(outdoor)}" cy="${py(o)}" r="5" fill="${COL.blue}"/>`;
+    legend = `<div class="muted"><span style="color:${COL.blue}">●</span> ${esc(T('ui.chart.curveNow', { temp: Math.round(outdoor * 10) / 10, offset: (o > 0 ? '+' : '') + Math.round(o * 10) / 10 }))}</div>`;
+  }
+  return out + '</svg>' + legend + `<div class="muted">${esc(T('ui.chart.curveHelp'))}</div>`;
+}
+
+/** Blue (cold) to red (warm), relative to the room's own lowest and highest Home temperature. */
+function tempColor(v, lo, hi) {
+  if (!(hi > lo)) return 'transparent';
+  const f = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+  const hue = f < 0.5 ? 215 - f * 2 * 170 : 45 - (f - 0.5) * 2 * 40; // blue -> amber -> red
+  return `hsla(${Math.round(hue)}, 80%, 55%, 0.45)`;
+}
+function homeRange(z) { const all = [...z.setpoints.home, ...z.setpoints.homeWeekend]; return [Math.min(...all), Math.max(...all)]; }
+/** One day type as two rows of 12 hours, each cell coloured by temperature. */
+function tempGrid(z, i, key, title) {
+  const [lo, hi] = homeRange(z);
+  let h = `<div class="row"><b class="grow">${esc(title)}</b><span class="muted">${esc(T('ui.setAll'))}</span><input type="number" step="0.5" style="width:70px" data-act="fillrow" data-room="${i}" data-key="${key}"></div>`;
+  for (let r = 0; r < 2; r++) {
+    const hrs = Array.from({ length: 12 }, (_, k) => r * 12 + k);
+    h += `<div class="grid24">${hrs.map((hr) => `<span>${String(hr).padStart(2, '0')}</span>`).join('')}${hrs.map((hr) => `<input type="number" step="0.5" class="tcell" data-room="${i}" data-bind="zones.${i}.setpoints.${key}.${hr}" data-type="number" value="${z.setpoints[key][hr]}" style="background:${tempColor(z.setpoints[key][hr], lo, hi)}">`).join('')}</div>`;
+  }
+  return h;
+}
+/** Recolours every hour cell of a room after one value changed (the scale is the room's own range). */
+function recolor(roomIndex) {
+  const z = S.config.zones[roomIndex]; if (!z) return; const [lo, hi] = homeRange(z);
+  document.querySelectorAll(`input.tcell[data-room="${roomIndex}"]`).forEach((el) => { el.style.background = tempColor(Number(el.value), lo, hi); });
+}
+
+function roomChart(zoneId) {
+  const rows = S.history[zoneId]; if (!rows || rows.length < 3) return `<div class="muted">${esc(T('ui.chart.noData'))}</div>`;
+  const x0 = rows[0].t, x1 = rows[rows.length - 1].t; const all = rows.flatMap((r) => [r.temp, r.target, ...(r.outdoor === null ? [] : [r.outdoor])]);
+  const y0 = Math.floor(Math.min(...all)) - 1, y1 = Math.ceil(Math.max(...all)) + 1;
+  const heat = []; let st = null;
+  rows.forEach((r, i) => { if (r.heating && st === null) st = r.t; if ((!r.heating || i === rows.length - 1) && st !== null) { heat.push({ x0: st, x1: r.t }); st = null; } });
+  return chart(560, 150, x0, x1, y0, y1, [{ type: 'band', items: heat, color: COL.amber }, { type: 'line', pts: rows.filter((r) => r.outdoor !== null).map((r) => [r.t, r.outdoor]), color: COL.grey, width: 1 }, { type: 'line', pts: rows.map((r) => [r.t, r.target]), color: COL.blue, dash: true }, { type: 'line', pts: rows.map((r) => [r.t, r.temp]), color: COL.accent, width: 2 }], 4)
+    + `<div class="muted"><span style="color:${COL.accent}">━</span> ${esc(T('ui.chart.temp'))} · <span style="color:${COL.blue}">┅</span> ${esc(T('ui.chart.target'))} · <span style="color:${COL.grey}">━</span> ${esc(T('ui.chart.outdoor'))} · <span style="color:${COL.amber}">▬</span> ${esc(T('ui.chart.heating'))}</div>`;
+}
+
+const fmtNok = (n) => Math.round(n).toLocaleString(S.lang === 'no' ? 'nb-NO' : 'en-GB');
+function capacityCard(st) {
+  const c = st.capacity; if (!c || !c.enabled) return '';
+  let h = `<h2>${esc(T('ui.capacity'))}</h2><div class="card">`;
+  if (!c.hasMeter) return h + `<div class="muted">${esc(T('ui.cap.noMeter'))}</div></div>`;
+  if (c.meterStale) h += `<div class="row"><span class="badge warn">${esc(T('ui.cap.meterStale'))}</span></div>`;
+  if (c.limitKw <= 0) h += `<div class="muted">${esc(T('ui.cap.off'))}</div>`;
+  const max = Math.max(c.limitKw, c.projectedKw || 0, c.currentKw || 0, 1) * 1.1;
+  const pct = (v) => Math.min(100, Math.max(0, ((v || 0) / max) * 100));
+  h += `<div style="position:relative;height:16px;background:var(--line);border-radius:8px;overflow:hidden;margin:8px 0">
+    <div style="position:absolute;left:0;top:0;bottom:0;width:${pct(c.currentKw)}%;background:var(--accent)"></div>
+    <div style="position:absolute;top:0;bottom:0;left:${pct(c.projectedKw)}%;width:3px;background:#1971c2"></div>
+    ${c.limitKw > 0 ? `<div style="position:absolute;top:0;bottom:0;left:${pct(c.limitKw)}%;width:3px;background:#c92a2a"></div>` : ''}</div>`;
+  h += `<div class="row"><span>${esc(T('ui.cap.current'))}: <b>${c.currentKw === null ? '–' : c.currentKw + ' kW'}</b></span><span>${esc(T('ui.cap.projected'))}: <b>${c.projectedKw === null ? '–' : c.projectedKw + ' kW'}</b></span><span>${esc(T('ui.cap.limit'))}: <b>${c.limitKw > 0 ? c.limitKw + ' kW' : '–'}</b></span></div>`;
+  h += `<div class="row"><span>${esc(T('ui.cap.peak'))}: <b>${c.monthPeakWithCurrentKw} kW</b></span>${c.tier ? `<span class="badge">${esc(c.tier.label)} · ${fmtNok(c.tier.priceNok)} kr</span>` : ''}</div>`;
+  if (c.nextTier) h += `<div class="muted">${esc(T('ui.cap.next', { margin: c.nextTier.marginKw, label: c.nextTier.label, extra: fmtNok(c.nextTier.extraNok) }))}</div>`;
+  if (c.topDays.length) h += `<div class="muted">${esc(T('ui.cap.top'))}: ${c.topDays.map((d) => d.day.slice(8) + '.: ' + d.kw + ' kW').join(' · ')}</div>`;
+  if (c.shedRooms.length) h += `<div class="row"><span class="badge warn">${esc(T('ui.cap.shedding', { n: c.shedRooms.length }))}</span><span class="muted">${c.shedRooms.map((r) => esc(r.name)).join(', ')}</span></div>`;
+  if (c.insufficient) h += `<div class="row"><span class="badge warn">${esc(T('ui.cap.insufficient', { kw: c.sheddableKw }))}</span></div>`;
+  else if (c.sheddableKw > 0) h += `<div class="muted">${esc(T('ui.cap.sheddable', { kw: c.sheddableKw }))}</div>`;
+  return h + '</div>';
+}
+function savingsCard(st) {
+  const s = st.savings; if (!s) return '';
+  const row = (k, b) => `<div class="row"><span class="grow">${esc(T(k))}</span><b>${b.kwh} kWh</b><span class="muted">${fmtNok(b.nok)} kr</span></div>`;
+  let h = `<h2>${esc(T('ui.savings'))}</h2><div class="card">${row('ui.savings.today', s.today)}${row('ui.savings.last7', s.last7)}${row('ui.savings.month', s.month)}${row('ui.savings.total', s.total)}`;
+  const p = st.price;
+  if (p) h += `<div class="muted">${esc(T('ui.price.now'))}: ${p.nokPerKwh === null ? '–' : p.nokPerKwh.toFixed(2) + ' kr/kWh'}${p.level ? ' · ' + esc(T('ui.level.' + p.level)) : ''}</div>`;
+  return h + `<div class="muted">${esc(T('ui.savings.help'))}</div></div>`;
+}
+
+const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>';
+const LEDE = [[0, 5, 269], [5, 10, 459], [10, 15, 648], [15, 20, 838], [20, 25, 1028], [25, 50, 1596]].map(([a, b, c]) => ({ fromKw: a, toKw: b, priceNok: c }));
+function viewEnergy() {
+  const c = S.config.capacity; const pr = S.config.price; const locale = S.lang === 'no' ? 'nb-NO' : 'en-GB';
+  const power = (S.disc.powerDevices || []).map((d) => [d.id, devLabel(d, true)]);
+  let h = `<h2>${esc(T('ui.capacity'))}</h2><div class="card"><div class="muted">${esc(T('ui.capacity.help'))}</div>
+    <div class="row">${chk('capacity.enabled', c.enabled, T('ui.capacity.enable'))}</div>
+    <div class="row"><span>${esc(T('ui.meter'))}</span>${sel('capacity.meterDeviceId', c.meterDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</div>
+    <div class="row"><span>${esc(T('ui.plant'))}</span>${sel('capacity.plantDeviceId', c.plantDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</div>
+    <div class="row"><span>${esc(T('ui.buffer'))}</span>${num('capacity.bufferPct', c.bufferPct, 'min="0" max="40" step="1"')}%</div>
+    <h3>${esc(T('ui.limits.month'))}</h3><div class="muted">${esc(T('ui.limits.help'))}</div><div class="row">${c.limitsKw.map((v, m) => `<label class="inline" style="flex-direction:column;align-items:flex-start"><span class="muted">${esc(new Date(2024, m, 1).toLocaleDateString(locale, { month: 'short' }))}</span>${num('capacity.limitsKw.' + m, v, 'step="0.5" min="0" max="100" style="width:64px"')}</label>`).join('')}</div>
+    <h3>${esc(T('ui.tiers'))}</h3>`;
+  h += `<table class="curve-table tier-table"><thead><tr><th>${esc(T('ui.tier.colFrom'))}</th><th>${esc(T('ui.tier.colTo'))}</th><th>${esc(T('ui.tier.colPrice'))}</th><th></th></tr></thead><tbody>${c.tiers.map((t, k) => `<tr><td>${num(`capacity.tiers.${k}.fromKw`, t.fromKw, 'step="0.5" min="0"')}</td><td>${num(`capacity.tiers.${k}.toKw`, t.toKw, 'step="0.5" min="0" placeholder="∞"', true)}</td><td>${num(`capacity.tiers.${k}.priceNok`, Math.round(t.priceNok), 'step="1" min="0"')}</td><td><button class="icon" data-act="rmtier" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table><div class="muted">${esc(T('ui.tier.help'))}</div>`;
+  h += `<div class="row"><button data-act="addtier">${esc(T('ui.addTier'))}</button><button data-act="resetlede">${esc(T('ui.resetLede'))}</button></div></div>`;
+
+  h += `<h2>${esc(T('ui.price'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.price.type'))}</span>${sel('price.type', pr.type, [['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]])}</div>`;
+  if (pr.type === 'fixed') h += `<div class="row"><span>${esc(T('ui.price.fixedValue'))}</span>${num('price.fixedNokPerKwh', pr.fixedNokPerKwh, 'step="0.01" min="0"')}<span class="muted">${esc(T('ui.price.fixedHelp'))}</span></div>`;
+  else h += `<div class="row"><span>${esc(T('ui.price.zone'))}</span>${sel('price.zone', pr.zone, ['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => [z, z]))}<span>${esc(T('ui.price.vat'))}</span>${num('price.vatPct', pr.vatPct, 'min="0" max="50"')}%</div><div class="muted">${esc(T('ui.price.zoneHelp'))}</div>
+    <div class="muted">${esc(T('ui.price.auto'))}</div>`;
+  h += `<div class="row"><span>${esc(T('ui.price.other'))}</span>${num('price.otherChargesNok', pr.otherChargesNok, 'step="0.0001" min="0"')}<span class="muted">${esc(T('ui.price.otherHelp'))}</span></div></div>`;
+
+  const sv = S.config.savings;
+  h += `<h2>${esc(T('ui.savings'))}</h2><div class="card"><div class="muted">${esc(T('ui.savings.setupHelp'))}</div>
+    <div class="row"><span class="grow">${esc(T('ui.cop.hydronic'))}</span>${num('savings.copHydronic', sv.copHydronic, 'step="0.1" min="1" max="8"')}</div><div class="muted">${esc(T('ui.cop.help'))}</div>
+    <div class="row">${chk('learning.enabled', S.config.learning.enabled, T('ui.learning.enable'))}</div><div class="muted">${esc(T('ui.learning.help'))}</div></div>`;
+  return h;
+}
+
+/** Is the room being warmed up, left to cool down, or on target? Red up arrow, blue down arrow, green dot. */
+function trend(snap) {
+  if (!snap || !snap.enabled || snap.roomTemp === null || snap.target === null) return { cls: 'none', html: '', color: 'var(--line)' };
+  const d = Math.round((snap.target - snap.roomTemp) * 10) / 10;
+  if (d >= 0.3) return { cls: 'heat', color: COL.red, html: `<span class="trend heat">▲ ${esc(T('ui.trend.heat', { d: '+' + d.toFixed(1) }))}</span>` };
+  if (d <= -0.3) return { cls: 'cool', color: COL.blue, html: `<span class="trend cool">▼ ${esc(T('ui.trend.cool', { d: d.toFixed(1) }))}</span>` };
+  return { cls: 'ok', color: COL.green, html: `<span class="trend ok">● ${esc(T('ui.trend.ok'))}</span>` };
+}
+
+const zoneOptions = () => S.disc.zones;
+function viewRooms() {
+  const cfg = S.config; let html = `<div class="muted">${esc(T('ui.rooms.help'))}</div>`;
+  cfg.zones.forEach((z, i) => { if (z.thermostats.length > 0) html += roomCard(z, i); }); // never a room without a thermostat
+  const free = zoneOptions().filter((d) => !cfg.zones.some((z) => z.id === d.id));
+  html += `<h2>${esc(T('ui.addRoom'))}</h2>`;
+  html += free.length ? free.map((d) => `<div class="row"><span class="grow">${esc(d.name)} <span class="muted">(${d.thermostats.length} ${esc(T('ui.thermostats'))})</span></span><button data-act="addroom" data-id="${esc(d.id)}">${esc(T('ui.add'))}</button></div>`).join('') : `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
+  return html;
+}
+
+function sel(path, value, options, type = 'text') {
+  return `<select data-bind="${path}" data-type="${type}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(value) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+}
+function num(path, value, extra = '', nullable = false) {
+  return `<input type="number" data-bind="${path}" data-type="${nullable ? 'nullnum' : 'number'}" value="${value === null || value === undefined ? '' : value}" ${extra}>`;
+}
+function chk(path, value, label) {
+  return `<label class="inline"><input type="checkbox" data-bind="${path}" data-type="bool" ${value ? 'checked' : ''}> ${esc(label)}</label>`;
+}
+
+function roomCard(z, i) {
+  const open = S.openRoom === z.id; const disc = S.disc.zones.find((d) => d.id === z.id); const dd = (S.disc.zoneDevices || {})[z.id] || { contacts: [], motion: [], tempSensors: [] };
+  const p = `zones.${i}`;
+  let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleRoom" data-id="${esc(z.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(z.name)}</b>${chk(p + '.enabled', z.enabled, T('ui.enabled'))}</div>`;
+  const snap = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
+  if (snap && snap.enabled) {
+    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}<span class="badge ${snap.state === 'window' || snap.state === 'manual' ? 'warn' : ''}">${esc(snap.stateLabel)}</span></div><div class="muted">${esc(snap.reasonShort)}</div>`;
+    h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : ''}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}</div>`;
+  }
+  if (!open) return h + '</div>';
+  const types = [['hydronic', T('ui.type.hydronic')], ['electric', T('ui.type.electric')], ['other', T('ui.type.other')]];
+  h += `<h3>${esc(T('ui.heating'))}</h3><div class="row"><span>${esc(T('ui.heatingType'))}</span>${sel(p + '.heatingType', z.heatingType, types)}
+    <span>${esc(T('ui.preset'))}</span>${sel(p + '.preset', z.preset, [['high', T('ui.preset.high')], ['medium', T('ui.preset.medium')], ['low', T('ui.preset.low')]])}</div>
+    <div class="row"><span>${esc(T('ui.heatUpHours'))}</span>${num(p + '.heatUpHours', z.heatUpHours, 'step="0.25" min="0.25" placeholder="auto"', true)}
+    <span>${esc(T('ui.coastHours'))}</span>${num(p + '.coastHours', z.coastHours, 'step="0.5" min="0.5" placeholder="auto"', true)}</div><div class="muted">${esc(T('ui.thermalHelp'))}</div>`;
+  h += `<h3>${esc(T('ui.thermostats'))}</h3>`;
+  h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return `<div class="row">${chk(`${p}.thermostats.${k}.enabled`, t.enabled, info ? devLabel(info) : t.deviceId)}
+    <span class="muted">${info ? esc(T('ui.family.' + info.family)) : ''}</span></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
+  h += `<h3>${esc(T('ui.windowsDoors'))}</h3><div class="muted">${esc(T('ui.contactHelp'))}</div>`;
+  h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || ''; const sug = c.suggestedKind ? ` (${T('ui.suggested')}: ${T('ui.kind.' + c.suggestedKind)})` : '';
+    return `<div class="row"><span class="grow">${esc(devLabel(c))}<span class="muted">${esc(sug)}</span></span><select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
+  h += `<h3>${esc(T('ui.sensors'))}</h3>`;
+  h += `<div class="row"><span>${esc(T('ui.motion'))}</span>${dd.motion.map((m) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}" ${z.motionDeviceIds.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>`).join('') || `<span class="muted">${esc(T('ui.none'))}</span>`}</div>`;
+  h += `<div class="row"><span>${esc(T('ui.tempSensor'))}</span>${sel(p + '.tempSensorId', z.tempSensorId || '', [['', T('ui.useThermostat')], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr')}</div>`;
+  h += `<h3>${esc(T('ui.whenHeat'))}</h3>` + ruleEditor(z, i);
+  h += `<h3>${esc(T('ui.comfort'))}</h3><div class="muted">${esc(T('ui.comfortHelp'))}</div>`;
+  h += `<div class="muted">${esc(T('ui.comfort.colors'))}</div>`;
+  h += tempGrid(z, i, 'home', T('ui.cal.weekdays')) + tempGrid(z, i, 'homeWeekend', T('ui.cal.weekend'));
+  h += `<div class="row"><span class="grow"><b>${esc(T('ui.mode.away'))}</b> <span class="muted">${esc(T('ui.comfort.awayHelp'))}</span></span>${num(p + '.setpoints.away', z.setpoints.away, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>
+    <div class="row"><span class="grow"><b>${esc(T('ui.mode.holiday'))}</b> <span class="muted">${esc(T('ui.comfort.holidayHelp'))}</span></span>${num(p + '.setpoints.holiday', z.setpoints.holiday, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>`;
+  if (!z.contacts.some((c) => c.kind !== 'interiorDoor')) h += `<div class="muted">${esc(T('ui.dropAuto'))}</div>`;
+  h += `<h3>${esc(T('ui.chart.room'))}</h3>${roomChart(z.id)}`;
+  const zs = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
+  if (zs && zs.learned) h += `<div class="muted">${esc(T('ui.learned', { up: zs.learned.heatUpHours, coast: zs.learned.coastHours, upSrc: T('ui.src.' + zs.learned.source.heatUp), coastSrc: T('ui.src.' + zs.learned.source.coast) }))}</div>`;
+  h += `<h3>${esc(T('ui.shed'))}</h3><div class="muted">${esc(T('ui.shed.help'))}</div><div class="row">${chk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}<span>${esc(T('ui.shed.priority'))}</span>${num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true)}</div>
+    <div class="row"><span>${esc(T('ui.shed.maxMinutes'))}</span>${num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"')}<span>${esc(T('ui.shed.maxDrop'))}</span>${num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"')}<span>${esc(T('ui.shed.nominal'))}</span>${num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true)}<span>${esc(T('ui.shed.lag'))}</span>${num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true)}</div><div class="muted">${esc(T('ui.shed.nominalHelp'))}</div><div class="muted">${esc(T('ui.shed.lagHelp'))}</div>`;
+  h += `<h3>${esc(T('ui.limits'))}</h3><div class="row"><span>${esc(T('ui.min'))}</span>${num(p + '.minTemp', z.minTemp, 'step="0.5"')}<span>${esc(T('ui.max'))}</span>${num(p + '.maxTemp', z.maxTemp, 'step="0.5"')}
+    <span>${esc(T('ui.windowSetpoint'))}</span>${num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true)}</div>`;
+  h += `<h3>${esc(T('ui.weather'))}</h3><div class="row"><span>${esc(T('ui.weatherScale'))}</span>${num(p + '.weather.scale', z.weather.scale, 'step="0.1" min="0" max="2"')}${chk(p + '.weather.relaxOnWarmDays', z.weather.relaxOnWarmDays, T('ui.relaxWarm'))}</div>`;
+  h += `<div class="row"><button class="danger ${S.armed === 'room' + i ? 'arm' : ''}" data-act="rmroom" data-room="${i}">${esc(S.armed === 'room' + i ? T('ui.confirmRemove') : T('ui.removeRoom'))}</button></div>`;
+  return h + '</div>';
+}
+
+function ruleEditor(z, i) {
+  const p = `zones.${i}.rule`; const r = z.rule; const persons = S.config.persons;
+  const typeSel = `<select data-act="ruleType" data-room="${i}">${[['house', T('ui.rule.house')], ['people', T('ui.rule.people')], ['minPeople', T('ui.rule.minPeople')], ['micro', T('ui.rule.micro')]].map(([v, l]) => `<option value="${v}" ${r.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const people = (path, ids) => persons.map((pp) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${path}" data-id="${esc(pp.id)}" ${ids.includes(pp.id) ? 'checked' : ''}> ${esc(pp.name)}</label>`).join('') || `<span class="muted">${esc(T('ui.addPeopleFirst'))}</span>`;
+  const otherwise = (o) => `<span>${esc(T('ui.otherwise'))}</span>${sel(p + '.otherwise', o, [['follow', T('ui.follow')], ['away', T('ui.mode.away')], ['holiday', T('ui.mode.holiday')]])}`;
+  let h = `<div class="row">${typeSel}</div>`;
+  if (r.type === 'people') h += `<div class="row">${people(p + '.personIds', r.personIds)}</div><div class="row"><span>${esc(T('ui.match'))}</span>${sel(p + '.match', r.match, [['any', T('ui.matchAny')], ['all', T('ui.matchAll')]])}${otherwise(r.otherwise)}</div>`;
+  if (r.type === 'minPeople') h += `<div class="row"><span>${esc(T('ui.atLeast'))}</span>${num(p + '.min', r.min, 'min="1" max="20"')}<span>${esc(T('ui.pool'))}</span>${sel(p + '.pool', r.pool, [['all', T('ui.poolAll')], ['selected', T('ui.poolSelected')]])}${otherwise(r.otherwise)}</div>${r.pool === 'selected' ? `<div class="row">${people(p + '.personIds', r.personIds)}</div>` : ''}`;
+  if (r.type === 'micro') h += `<div class="row"><span>${esc(T('ui.hold'))}</span>${num(p + '.holdMinutes', r.holdMinutes, 'min="1" max="240"')}</div>`;
+  return h;
+}
+
+function viewPeople() {
+  const cfg = S.config; let h = `<div class="muted">${esc(T('ui.people.help'))}</div>`;
+  cfg.persons.forEach((pp, i) => {
+    const p = `persons.${i}`; const open = S.openPerson === pp.id;
+    h += `<div class="card"><div class="row"><b class="grow" data-act="togglePerson" data-id="${esc(pp.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(pp.name)}</b>${chk(p + '.countsForHouse', pp.countsForHouse, T('ui.countsForHouse'))}</div>`;
+    if (open) {
+      h += `<div class="row"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(pp.name)}">
+        <span>${esc(T('ui.source'))}</span><select data-act="srcType" data-person="${i}">${[['user', T('ui.src.user')], ['device', T('ui.src.device')], ['manual', T('ui.src.manual')]].map(([v, l]) => `<option value="${v}" ${pp.source.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+      if (pp.source.type === 'user') h += sel(p + '.source.id', pp.source.id, [['', '–'], ...S.disc.users.map((u) => [u.id, u.name])]);
+      if (pp.source.type === 'device') h += sel(p + '.source.id', pp.source.id, [['', '–'], ...S.disc.presenceDevices.map((u) => [u.id, devLabel(u)])]);
+      h += `</div><h3>${esc(T('ui.schedule'))}</h3><div class="muted">${esc(T('ui.schedule.help'))}</div>`;
+      pp.schedule.forEach((e, k) => { const q = `${p}.schedule.${k}`; const days = [0, 1, 2, 3, 4, 5, 6].map((d) => [d, dayName(d)]);
+        h += `<div class="row">${chk(q + '.enabled', e.enabled, '')}${sel(q + '.weeks', e.weeks, [['every', T('ui.weeks.every')], ['odd', T('ui.weeks.odd')], ['even', T('ui.weeks.even')]])}
+          <span>${esc(T('ui.arrives'))}</span>${sel(q + '.arrivalDay', e.arrivalDay, days, 'number')}<input type="time" data-bind="${q}.arrivalTime" data-type="text" value="${esc(e.arrivalTime)}">
+          <span>${esc(T('ui.leaves'))}</span>${sel(q + '.departureDay', e.departureDay, days, 'number')}<input type="time" data-bind="${q}.departureTime" data-type="text" value="${esc(e.departureTime)}">
+          <button data-act="rmsched" data-person="${i}" data-k="${k}">✕</button></div>`; });
+      h += `<div class="row"><button data-act="addsched" data-person="${i}">${esc(T('ui.addSchedule'))}</button></div>`;
+      h += `<h3>${esc(T('ui.exceptions'))}</h3>`;
+      pp.exceptions.forEach((e, k) => { const q = `${p}.exceptions.${k}`;
+        h += `<div class="row"><input type="date" data-bind="${q}.from" data-type="text" value="${esc(e.from)}"> – <input type="date" data-bind="${q}.to" data-type="text" value="${esc(e.to)}">${sel(q + '.present', e.present, [['true', T('ui.exc.present')], ['false', T('ui.exc.absent')]], 'boolstr')}<button data-act="rmexc" data-person="${i}" data-k="${k}">✕</button></div>`; });
+      h += `<div class="row"><button data-act="addexc" data-person="${i}">${esc(T('ui.addException'))}</button></div>`;
+      h += `<div class="row"><button class="danger ${S.armed === 'person' + i ? 'arm' : ''}" data-act="rmperson" data-person="${i}">${esc(S.armed === 'person' + i ? T('ui.confirmRemove') : T('ui.removePerson'))}</button></div>`;
+    }
+    h += `</div>`;
+  });
+  h += `<div class="row"><button data-act="addperson">${esc(T('ui.addPerson'))}</button></div>`;
+  return h;
+}
+
+function viewClimate() {
+  const c = S.config.climate; const pr = S.config.presence; const w = S.config.windows;
+  let h = `<h2>${esc(T('ui.outdoorSource'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.outdoorSensor'))}</span>${sel('climate.outdoorDeviceId', c.outdoorDeviceId || '', [['', T('ui.none')], ...S.disc.outdoorCandidates.map((d) => [d.id, `${d.name} (${d.zone})`])], 'nullstr')}</div>
+    <div class="row">${chk('climate.useForecast', c.useForecast, T('ui.useForecast'))}${chk('climate.seasonEnabled', c.seasonEnabled, T('ui.season'))}</div><div class="muted">${esc(T('ui.climate.help'))}</div></div>`;
+  h += `<h2>${esc(T('ui.curve'))}</h2><div class="card"><div class="muted">${esc(T('ui.curve.help'))}</div>`;
+  h += `<table class="curve-table"><thead><tr><th>${esc(T('ui.curve.colTemp'))}</th><th>${esc(T('ui.curve.colOffset'))}</th><th></th></tr></thead><tbody>${c.curve.map((pt, k) => `<tr><td>${num(`climate.curve.${k}.t`, pt.t, 'step="1"')}</td><td>${num(`climate.curve.${k}.offset`, pt.offset, 'step="0.1"')}</td><td><button data-act="rmpoint" data-k="${k}" title="${esc(T('ui.delete'))}">✕ ${esc(T('ui.delete'))}</button></td></tr>`).join('')}</tbody></table>`;
+  h += `<div class="row"><button data-act="addpoint">${esc(T('ui.addPoint'))}</button></div>${curveChart(c.curve, S.status && S.status.outdoor ? S.status.outdoor.temp : null)}</div>`;
+  h += `<h2>${esc(T('ui.presenceTimers'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.awayDelay'))}</span>${num('presence.awayDelayMin', pr.awayDelayMin, 'min="1"')}<span>${esc(T('ui.holidayAfter'))}</span>${num('presence.holidayAfterHours', pr.holidayAfterHours, 'min="1"')}<span>${esc(T('ui.forcedHome'))}</span>${num('presence.forcedHomeHours', pr.forcedHomeHours, 'step="0.5" min="0.5"')}</div></div>`;
+  h += `<h2>${esc(T('ui.windowsSection'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.openDelay'))}</span>${num('windows.openDelaySec', w.openDelaySec, 'min="0"')}<span>${esc(T('ui.closeDelay'))}</span>${num('windows.closeDelaySec', w.closeDelaySec, 'min="0"')}<span>${esc(T('ui.windowSetpointGlobal'))}</span>${num('windows.setpoint', w.setpoint, 'step="0.5"')}</div></div>`;
+  const row = (labelKey, path, value, extra, unitKey, note = '') => `<div class="row"><span class="grow">${esc(T(labelKey))}</span>${num(path, value, extra)}<span class="muted">${esc(T(unitKey))}${note}</span></div>`;
+  h += `<h2>${esc(T('ui.overrides'))}</h2><div class="card"><div class="muted">${esc(T('ui.overrides.help'))}</div>
+    ${row('ui.ovr.temp', 'manualOverrideMinutes', S.config.manualOverrideMinutes, 'min="5" max="1440" step="5"', 'ui.unit.minutes', ` (${Math.round((S.config.manualOverrideMinutes / 60) * 10) / 10} ${T('ui.unit.hours')})`)}
+    ${row('ui.ovr.mode', 'modeOverrideHours', S.config.modeOverrideHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
+    ${row('ui.ovr.boost', 'boostHours', S.config.boostHours, 'min="0.5" max="12" step="0.5"', 'ui.unit.hours')}</div>`;
+  return h;
+}
+
+function viewLog() {
+  const tools = `<div class="muted">${esc(T('ui.logHelp'))}</div><div class="row"><button data-act="exportlog">${esc(T('ui.export.log'))}</button></div>`;
+  if (!S.log.length) return tools + `<div class="muted">${esc(T('ui.logEmpty'))}</div>`;
+  return tools + `<table>${S.log.map((e) => `<tr><td class="muted">${fmtDateTime(e.t)}</td><td>${esc(e.text)}</td></tr>`).join('')}</table>`;
+}
+
+function viewSystem() {
+  return `<h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="muted">${esc(T('ui.system.setupHelp'))}</div><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
+    <h2>${esc(T('ui.system.backup'))}</h2><div class="card"><div class="muted">${esc(T('ui.system.backupHelp'))}</div><div class="row"><button data-act="exportcfg">${esc(T('ui.export.config'))}</button><label class="inline">${esc(T('ui.import.config'))} <input type="file" id="importfile" accept="application/json"></label></div></div>`;
+}
+
+// ───────────────────────── editing ─────────────────────────
+function getAt(path) { return path.split('.').reduce((o, k) => (o == null ? o : o[k]), S.config); }
+function setAt(path, val) { const ks = path.split('.'); const last = ks.pop(); const o = ks.reduce((a, k) => a[k], S.config); o[last] = val; }
+function convert(el) {
+  const t = el.dataset.type;
+  if (t === 'bool') return el.checked;
+  if (t === 'number') return el.value === '' ? 0 : Number(el.value);
+  if (t === 'nullnum') return el.value === '' ? null : Number(el.value);
+  if (t === 'nullstr') return el.value === '' ? null : el.value;
+  if (t === 'boolstr') return el.value === 'true';
+  return el.value;
+}
+
+document.addEventListener('change', (ev) => {
+  const el = ev.target; if (!S.config) return;
+  if (el.id === 'importfile') { const f = el.files[0]; if (!f) return; f.text().then(async (t) => { try { S.config = await api('POST', '/config', JSON.parse(t)); S.saved = clone(S.config); S.status = await api('GET', '/status'); toast(T('ui.saved')); render(); } catch (e) { fail(e); } }); return; }
+  if (el.dataset.wiz) { const [k, id] = el.dataset.wiz.split(':'); if (k === 'rooms' || k === 'users' || k === 'devices') S.wiz[k][id] = el.checked; else if (k === 'meter') S.wiz.meter = el.value; else if (k === 'limit') S.wiz.limit = Number(el.value); else if (k === 'ptype') { S.wiz.price = Object.assign(S.wiz.price || {}, { type: el.value }); renderView(); } else if (k === 'pzone') S.wiz.price = Object.assign(S.wiz.price || {}, { zone: el.value }); else if (k === 'pfixed') S.wiz.price = Object.assign(S.wiz.price || {}, { fixedNokPerKwh: Number(el.value) }); return; }
+  if (el.dataset.bind) { setAt(el.dataset.bind, convert(el)); if (el.classList.contains('tcell')) recolor(el.dataset.room); if (el.dataset.bind === 'price.type' || el.dataset.bind.startsWith('climate.curve')) renderView(); renderSaveBar(); return; }
+  const act = el.dataset.act;
+  if (act === 'contact') { const z = S.config.zones[el.dataset.room]; z.contacts = z.contacts.filter((c) => c.deviceId !== el.dataset.id); if (el.value) z.contacts.push({ deviceId: el.dataset.id, kind: el.value }); renderSaveBar(); }
+  else if (act === 'toggleIn') { const arr = getAt(el.dataset.path); const i = arr.indexOf(el.dataset.id); if (el.checked && i < 0) arr.push(el.dataset.id); if (!el.checked && i >= 0) arr.splice(i, 1); renderSaveBar(); }
+  else if (act === 'ruleType') { const z = S.config.zones[el.dataset.room]; const v = el.value;
+    z.rule = v === 'people' ? { type: 'people', personIds: [], match: 'any', otherwise: 'follow' } : v === 'minPeople' ? { type: 'minPeople', min: 2, pool: 'all', personIds: [], otherwise: 'follow' } : v === 'micro' ? { type: 'micro', holdMinutes: 20 } : { type: 'house' }; renderView(); renderSaveBar(); }
+  else if (act === 'fillrow') { if (el.value === '') return; const z = S.config.zones[el.dataset.room]; z.setpoints[el.dataset.key] = z.setpoints[el.dataset.key].map(() => Number(el.value)); renderView(); renderSaveBar(); }
+  else if (act === 'srcType') { const pp = S.config.persons[el.dataset.person]; pp.source = { type: el.value, id: el.value === 'manual' ? pp.id : '' }; renderView(); renderSaveBar(); }
+});
+
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox' || el.tagName === 'INPUT') return;
+  const act = el.dataset.act, v = el.dataset.v;
+  try {
+    if (act === 'tab') { S.tab = v; render(); loadTab(v); return; }
+    if (act === 'house') { await api('POST', '/house-mode', { mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
+    if (act === 'zonemode') { await api('POST', '/zone-mode', { zoneId: el.dataset.id, mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
+    if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); } renderView(); return; }
+    if (act === 'togglePerson') { S.openPerson = S.openPerson === el.dataset.id ? null : el.dataset.id; renderView(); return; }
+    if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; renderView(); renderSaveBar(); return; }
+    if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones.splice(el.dataset.room, 1); S.armed = null; S.openRoom = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
+    if (act === 'addperson') { const id = 'p' + uid(); S.config.persons.push({ id, name: T('ui.newPerson'), source: { type: 'manual', id }, countsForHouse: true, schedule: [], exceptions: [] }); S.openPerson = id; renderView(); renderSaveBar(); return; }
+    if (act === 'rmperson') { if (S.armed === 'person' + el.dataset.person) { S.config.persons.splice(el.dataset.person, 1); S.armed = null; } else { S.armed = 'person' + el.dataset.person; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
+    if (act === 'addsched') { S.config.persons[el.dataset.person].schedule.push({ id: 's' + uid(), enabled: true, weeks: 'odd', arrivalDay: 5, arrivalTime: '16:00', departureDay: 0, departureTime: '18:00' }); renderView(); renderSaveBar(); return; }
+    if (act === 'rmsched') { S.config.persons[el.dataset.person].schedule.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
+    if (act === 'addexc') { const d = todayStr(); S.config.persons[el.dataset.person].exceptions.push({ id: 'x' + uid(), from: d, to: d, present: true }); renderView(); renderSaveBar(); return; }
+    if (act === 'rmexc') { S.config.persons[el.dataset.person].exceptions.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
+    if (act === 'exportlog') { const r = await api('GET', '/export-log'); download(r.filename, r.content, 'text/csv'); return; }
+    if (act === 'exportcfg') { download('heatmind-settings.json', JSON.stringify(S.saved, null, 2), 'application/json'); return; }
+    if (act === 'setup') { S.wiz = { step: 0, rooms: {}, users: {}, devices: {}, price: null, meter: '', limit: 10 }; S.tab = 'setup'; S.disc = await api('GET', '/discovery'); render(); return; }
+    if (act === 'wizNext') { S.wiz.step++; renderView(); return; }
+    if (act === 'wizBack') { S.wiz.step--; renderView(); return; }
+    if (act === 'wizFinish') { await finishWizard(el.dataset.v === 'skip'); return; }
+    if (act === 'addtier') { const t = S.config.capacity.tiers; const last = t[t.length - 1]; t.push({ fromKw: last && last.toKw !== null ? last.toKw : 0, toKw: null, priceNok: 0 }); renderView(); renderSaveBar(); return; }
+    if (act === 'rmtier') { S.config.capacity.tiers.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
+    if (act === 'resetlede') { S.config.capacity.tiers = JSON.parse(JSON.stringify(LEDE)); renderView(); renderSaveBar(); return; }
+    if (act === 'addpoint') { S.config.climate.curve.push({ t: 5, offset: 0 }); renderView(); renderSaveBar(); return; }
+    if (act === 'rmpoint') { S.config.climate.curve.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
+  } catch (e) { fail(e); }
+});
+
+function newRoom(d) {
+  const first = d.thermostats[0];
+  const id = d.id;
+  const home = Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19));
+  const sp = { home, homeWeekend: [...home], away: 17, holiday: 12 };
+  const type = first ? first.suggestedType : 'hydronic';
+  const dd = (S.disc.zoneDevices || {})[id] || { contacts: [], motion: [] };
+  return { id, name: d.name, enabled: true, setpointsVersion: 2, heatingType: type, preset: type === 'electric' ? 'medium' : 'high', coastHours: null, heatUpHours: null,
+    thermostats: d.thermostats.map((t) => ({ deviceId: t.id, enabled: true })),
+    contacts: dd.contacts.filter((c) => c.suggestedKind && c.suggestedKind !== 'interiorDoor').map((c) => ({ deviceId: c.id, kind: c.suggestedKind })),
+    motionDeviceIds: dd.motion.map((m) => m.id), tempSensorId: null, rule: { type: 'house' }, setpoints: sp,
+    minTemp: 10, maxTemp: 26, windowSetpoint: null, weather: { scale: 1, relaxOnWarmDays: false }, shed: { enabled: true, priority: null, maxMinutes: 120, maxDropC: 2, nominalKw: null, lagMinutes: null } };
+}
+function syncRoom(z) { if (!z) return; const d = S.disc.zones.find((x) => x.id === z.id); if (!d) return; for (const t of d.thermostats) if (!z.thermostats.some((x) => x.deviceId === t.id)) z.thermostats.push({ deviceId: t.id, enabled: false }); }
+
+function download(name, content, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+
+function viewSetup() {
+  const w = S.wiz; const steps = 5; const d = S.disc;
+  let h = `<div class="muted">${esc(T('ui.setup.step', { n: w.step + 1, total: steps }))}</div>`;
+  if (w.step === 0) h += `<h2>${esc(T('ui.setup.welcome'))}</h2><div class="card"><p>${esc(T('ui.setup.intro'))}</p></div>`;
+  if (w.step === 1) {
+    h += `<h2>${esc(T('ui.setup.rooms'))}</h2><div class="muted">${esc(T('ui.setup.roomsHelp'))}</div>`;
+    h += d.zones.map((z) => { const checked = w.rooms[z.id] !== undefined ? w.rooms[z.id] : !S.config.zones.some((c) => c.id === z.id) ? true : false; w.rooms[z.id] = checked; const t = z.thermostats[0];
+      return `<div class="row"><label class="inline"><input type="checkbox" data-wiz="rooms:${esc(z.id)}" ${checked ? 'checked' : ''}> ${esc(z.name)}</label><span class="muted">${z.thermostats.length} ${esc(T('ui.thermostats'))}${t ? ' · ' + esc(T('ui.type.' + t.suggestedType)) : ''}${S.config.zones.some((c) => c.id === z.id) ? ' · ' + esc(T('ui.setup.already')) : ''}</span></div>`; }).join('') || `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
+  }
+  if (w.step === 2) {
+    h += `<h2>${esc(T('ui.setup.people'))}</h2><div class="muted">${esc(T('ui.setup.peopleHelp'))}</div>`;
+    h += d.users.map((u) => { const c = w.users[u.id] !== undefined ? w.users[u.id] : true; w.users[u.id] = c; return `<div class="row"><label class="inline"><input type="checkbox" data-wiz="users:${esc(u.id)}" ${c ? 'checked' : ''}> ${esc(u.name)} <span class="muted">(${esc(T('ui.src.user'))})</span></label></div>`; }).join('');
+    h += d.presenceDevices.map((u) => { const c = w.devices[u.id] !== undefined ? w.devices[u.id] : false; w.devices[u.id] = c; return `<div class="row"><label class="inline"><input type="checkbox" data-wiz="devices:${esc(u.id)}" ${c ? 'checked' : ''}> ${esc(devLabel(u))} <span class="muted">(${esc(T('ui.src.device'))})</span></label></div>`; }).join('');
+  }
+  if (w.step === 3) {
+    const pr = w.price || (w.price = Object.assign({}, S.config.price));
+    const power = (d.powerDevices || []).map((x) => [x.id, devLabel(x, true)]);
+    h += `<h2>${esc(T('ui.setup.energy'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.price.type'))}</span><select data-wiz="ptype:x">${[['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]].map(([v, l]) => `<option value="${v}" ${pr.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      ${pr.type === 'fixed' ? `<span>${esc(T('ui.price.fixedValue'))}</span><input type="number" step="0.01" data-wiz="pfixed:x" value="${pr.fixedNokPerKwh}">` : `<span>${esc(T('ui.price.zone'))}</span><select data-wiz="pzone:x">${['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => `<option ${pr.zone === z ? 'selected' : ''}>${z}</option>`).join('')}</select>`}</div>
+      <div class="row"><span>${esc(T('ui.meter'))}</span><select data-wiz="meter:x">${[['', T('ui.none')], ...power].map(([v, l]) => `<option value="${esc(v)}" ${w.meter === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span>${esc(T('ui.setup.limit'))}</span><input type="number" step="0.5" min="0" data-wiz="limit:x" value="${w.limit}"></div><div class="muted">${esc(T('ui.setup.energyHelp'))}</div></div>`;
+  }
+  if (w.step === 4) h += `<h2>${esc(T('ui.setup.done'))}</h2><div class="card"><p>${esc(T('ui.setup.doneText'))}</p></div>`;
+  h += `<div class="row">${w.step > 0 ? `<button data-act="wizBack">${esc(T('ui.back'))}</button>` : ''}${w.step < steps - 1 ? `<button class="primary" data-act="wizNext">${esc(T('ui.next'))}</button>` : `<button class="primary" data-act="wizFinish" data-v="go">${esc(T('ui.setup.finish'))}</button>`}<button data-act="wizFinish" data-v="skip">${esc(T('ui.setup.skip'))}</button></div>`;
+  return h;
+}
+async function finishWizard(skip) {
+  const cfg = clone(S.config); const w = S.wiz;
+  if (!skip) {
+    for (const z of S.disc.zones) if (w.rooms[z.id] && !cfg.zones.some((c) => c.id === z.id)) cfg.zones.push(newRoom(z));
+    for (const u of S.disc.users) if (w.users[u.id] && !cfg.persons.some((p) => p.source.id === u.id)) cfg.persons.push({ id: 'p' + uid(), name: u.name, source: { type: 'user', id: u.id }, countsForHouse: true, schedule: [], exceptions: [] });
+    for (const u of S.disc.presenceDevices) if (w.devices[u.id] && !cfg.persons.some((p) => p.source.id === u.id)) cfg.persons.push({ id: 'p' + uid(), name: u.name, source: { type: 'device', id: u.id }, countsForHouse: true, schedule: [], exceptions: [] });
+    if (w.price) cfg.price = Object.assign(cfg.price, w.price);
+    if (w.meter) { cfg.capacity.meterDeviceId = w.meter; cfg.capacity.enabled = true; cfg.capacity.limitsKw = cfg.capacity.limitsKw.map((v, m) => (m >= 10 || m <= 2 ? w.limit : v)); }
+  }
+  cfg.onboarded = true;
+  try { S.config = await api('POST', '/config', cfg); S.saved = clone(S.config); S.status = await api('GET', '/status'); S.tab = 'overview'; toast(T('ui.saved')); render(); } catch (e) { fail(e); }
+}
+
+document.addEventListener('toggle', (ev) => { const d = ev.target; if (d && d.dataset && d.dataset.why) S.openWhy[d.dataset.why] = d.open; }, true);
+
+$('#save').addEventListener('click', async () => { try { S.config = await api('POST', '/config', S.config); S.saved = clone(S.config); S.status = await api('GET', '/status'); toast(T('ui.saved')); render(); } catch (e) { fail(e); } });
+$('#discard').addEventListener('click', () => { S.config = clone(S.saved); render(); });
+</script>
+</body>
+</html>

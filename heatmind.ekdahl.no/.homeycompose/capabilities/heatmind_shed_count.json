@@ -1,0 +1,12 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Rooms lowered",
+    "no": "Rom senket"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": false,
+  "decimals": 0
+}

@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { detectFamily, roundToStep, suggestContactKind, suggestHeatingType } from '../lib/adapters/thermostat';
+import { curveOffset, seasonOffset, warmDayRelax } from '../lib/engine/climate';
+import { newWindowRuntime, updateWindow } from '../lib/engine/window';
+import { parseMetForecast } from '../lib/climate/met';
+import { preheatLeadMs, zoneThermal } from '../lib/engine/thermal';
+import { defaultZone } from '../lib/config';
+import { normalizeLang, t } from '../lib/i18n';
+import { renderDecision, renderReason } from '../lib/Reasons';
+import { evaluateZone } from '../lib/engine/pipeline';
+import { ctx } from './helpers/ctx';
+
+describe('adapters', () => {
+  it('detects thermostat families', () => {
+    expect(detectFamily(['target_temperature', 'vt_onoff'])).toBe('virtual');
+    expect(detectFamily(['target_temperature', 'thermofloor_mode'])).toBe('floor');
+    expect(detectFamily(['target_temperature'])).toBe('generic');
+  });
+  it('suggests electric only for metering floor thermostats', () => {
+    expect(suggestHeatingType(['target_temperature', 'thermofloor_mode', 'measure_power', 'measure_voltage'])).toBe('electric');
+    expect(suggestHeatingType(['target_temperature', 'vt_onoff'])).toBe('hydronic');
+  });
+  it('rounds to the device step and range', () => {
+    expect(roundToStep(20.3, 5, 35, 0.5)).toBe(20.5);
+    expect(roundToStep(40, 5, 30, 0.5)).toBe(30);
+    expect(roundToStep(20.3, 5, 35, 1)).toBe(20);
+  });
+  it('suggests contact kinds from names', () => {
+    expect(suggestContactKind('Vindu kontor')).toBe('window');
+    expect(suggestContactKind('Skyvedør salong')).toBe('exteriorDoor');
+    expect(suggestContactKind('Innerdør soverom')).toBe('interiorDoor');
+    expect(suggestContactKind('Utgangsdør soverom')).toBe('exteriorDoor');
+    expect(suggestContactKind('Dør kontor')).toBe('interiorDoor');
+    expect(suggestContactKind('Something')).toBeNull();
+  });
+});
+
+describe('climate math', () => {
+  const curve = [
+    { t: -10, offset: 1 },
+    { t: 10, offset: -1 },
+  ];
+  it('interpolates and clamps the curve', () => {
+    expect(curveOffset(curve, 0)).toBe(0);
+    expect(curveOffset(curve, -30)).toBe(1);
+    expect(curveOffset(curve, 30)).toBe(-1);
+    expect(curveOffset([], 5)).toBe(0);
+  });
+  it('season shift', () => {
+    expect(seasonOffset(null)).toBe(0);
+    expect(seasonOffset(5)).toBe(0);
+    expect(seasonOffset(12)).toBeCloseTo(-0.75);
+    expect(seasonOffset(20)).toBe(-1.5);
+  });
+  it('warm day relax is morning only', () => {
+    expect(warmDayRelax(18, 9)).toBe(-1);
+    expect(warmDayRelax(18, 15)).toBe(0);
+    expect(warmDayRelax(10, 9)).toBe(0);
+    expect(warmDayRelax(null, 9)).toBe(0);
+  });
+});
+
+describe('window tracking', () => {
+  it('debounces opening and closing', () => {
+    let rt = newWindowRuntime();
+    let r = updateWindow(rt, true, 0, 30000, 60000);
+    expect(r.rt.active).toBe(false);
+    expect(r.pendingMs).toBe(30000);
+    r = updateWindow(r.rt, true, 31000, 30000, 60000);
+    expect(r.rt.active).toBe(true);
+    r = updateWindow(r.rt, false, 40000, 30000, 60000);
+    expect(r.rt.active).toBe(true);
+    r = updateWindow(r.rt, false, 101000, 30000, 60000);
+    expect(r.rt.active).toBe(false);
+    rt = r.rt;
+    expect(rt.openSince).toBeNull();
+  });
+  it('a brief opening does not trigger', () => {
+    let r = updateWindow(newWindowRuntime(), true, 0, 30000, 60000);
+    r = updateWindow(r.rt, false, 10000, 30000, 60000);
+    expect(r.rt.active).toBe(false);
+    expect(r.rt.openSince).toBeNull();
+  });
+});
+
+describe('MET forecast', () => {
+  it('parses current and next-10h max', () => {
+    const now = Date.parse('2026-06-10T06:00:00Z');
+    const json = {
+      properties: {
+        timeseries: [
+          { time: '2026-06-10T06:00:00Z', data: { instant: { details: { air_temperature: 12 } } } },
+          { time: '2026-06-10T10:00:00Z', data: { instant: { details: { air_temperature: 19 } } } },
+          { time: '2026-06-10T18:00:00Z', data: { instant: { details: { air_temperature: 25 } } } },
+        ],
+      },
+    };
+    expect(parseMetForecast(json, now)).toMatchObject({ currentTemp: 12, maxNext10h: 19 });
+    expect(parseMetForecast({}, now)).toBeNull();
+  });
+});
+
+describe('room model and preheat lead', () => {
+  const H = 3600000;
+  it('lead time grows with the gap and with the cold outside, and is zero when the room is warm', () => {
+    const z = defaultZone('z', 'z'); // hydronic/high preset
+    expect(preheatLeadMs(z, 20.9, 21, 5)).toBe(0);
+    const near = preheatLeadMs(z, 19.5, 21, 5);
+    const far = preheatLeadMs(z, 16, 21, 5);
+    expect(far).toBeGreaterThan(near);
+    expect(preheatLeadMs(z, 18, 21, -15)).toBeGreaterThan(preheatLeadMs(z, 18, 21, 10));
+    expect(preheatLeadMs(z, 5, 24, -20)).toBeLessThanOrEqual(12 * H * 1.1 + 15 * 60000); // never more than 12 h (+margin)
+  });
+
+  it('the preset model reproduces its own heat-up hours (18 → 20 °C at 0 °C outside)', () => {
+    const z = defaultZone('z', 'z'); // 5 h per 2 °C
+    const lead = preheatLeadMs(z, 18, 20, 0);
+    expect(lead).toBeCloseTo(5 * H * 1.1 + 15 * 60000, -3);
+  });
+
+  it('a faster learned room starts later than a slower one', () => {
+    const z = defaultZone('z', 'z');
+    const fast = zoneThermal(z, { k: 0.02, H: 1.6 });
+    const slow = zoneThermal(z, { k: 0.02, H: 0.8 });
+    expect(preheatLeadMs(z, 18, 21, 0, fast)).toBeLessThan(preheatLeadMs(z, 18, 21, 0, slow));
+  });
+
+  it('pinned hours beat learned values, which beat the preset', () => {
+    const z = defaultZone('z', 'Z'); // hydronic/high: 5 h / 12 h
+    const preset = zoneThermal(z);
+    expect(preset.heatUpHours).toBeCloseTo(5, 6);
+    expect(preset.coastHours).toBeCloseTo(12, 6);
+    const learned = zoneThermal(z, { k: 0.02, H: 0.9 });
+    expect(learned.coastHours).toBeCloseTo(Math.log(20 / 18) / 0.02, 6);
+    const pinned = zoneThermal({ ...z, heatUpHours: 2 }, { k: 0.02, H: 0.9 });
+    expect(pinned.heatUpHours).toBeCloseTo(2, 6);
+    expect(pinned.coastHours).toBeCloseTo(Math.log(20 / 18) / 0.02, 6); // coast still learned
+    expect(zoneThermal({ ...z, coastHours: 6 }, null).coastHours).toBeCloseTo(6, 6);
+    expect(zoneThermal(z, { k: null, H: null })).toEqual(preset);
+  });
+});
+
+describe('i18n and reasons', () => {
+  it('maps language codes and falls back to en', () => {
+    expect(normalizeLang('nb')).toBe('no');
+    expect(normalizeLang('de')).toBe('en');
+    expect(t('no', 'state.home')).toBe('Hjemme');
+    expect(t('en', 'missing.key')).toBe('missing.key');
+  });
+  it('renders a decision in both languages', () => {
+    const d = evaluateZone(ctx({ windowActive: true, windowSince: Date.parse('2026-01-14T10:50:00Z') }));
+    expect(renderDecision('en', d).short).toMatch(/^Window open 12°C\. Window open since 11:50/);
+    expect(renderDecision('no', d).short).toMatch(/^Vindu åpent 12°C\./);
+  });
+
+  it('says who is home instead of "the house is home"', () => {
+    const r = (lang: 'en' | 'no', source: string, mode: string, since = '08:12') => renderReason(lang, { code: 'rule.house', params: { mode, source, since } });
+    expect(r('en', 'persons', 'home')).toBe('Someone is home (since 08:12)');
+    expect(r('no', 'persons', 'home')).toBe('Noen er hjemme (siden 08:12)');
+    expect(r('no', 'persons', 'away')).toBe('Ingen er hjemme (siden 08:12)');
+    expect(r('no', 'persons', 'holiday')).toBe('Ingen har vært hjemme på lenge (siden 08:12)');
+    expect(r('no', 'forced', 'away')).toBe('Husmodus satt manuelt til Borte (siden 08:12)');
+    expect(r('en', 'none', 'home', '–')).toMatch(/No people are set up/);
+  });
+});

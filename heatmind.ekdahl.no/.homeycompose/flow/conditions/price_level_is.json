@@ -1,0 +1,43 @@
+{
+  "title": {
+    "en": "Power price level is",
+    "no": "Strømprisnivået er"
+  },
+  "titleFormatted": {
+    "en": "Power price !{{is|is not}} [[level]]",
+    "no": "Strømprisen !{{er|er ikke}} [[level]]"
+  },
+  "hint": {
+    "en": "Needs the price type Spot. Cheap and expensive are the lowest and highest quarter of the next 24 hours.",
+    "no": "Krever pristypen Spot. Billig og dyr er laveste og høyeste kvartil de neste 24 timene."
+  },
+  "args": [
+    {
+      "type": "dropdown",
+      "name": "level",
+      "values": [
+        {
+          "id": "cheap",
+          "label": {
+            "en": "cheap",
+            "no": "billig"
+          }
+        },
+        {
+          "id": "normal",
+          "label": {
+            "en": "normal",
+            "no": "normal"
+          }
+        },
+        {
+          "id": "expensive",
+          "label": {
+            "en": "expensive",
+            "no": "dyr"
+          }
+        }
+      ]
+    }
+  ]
+}

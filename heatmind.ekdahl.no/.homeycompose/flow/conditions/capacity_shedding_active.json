@@ -1,0 +1,10 @@
+{
+  "title": {
+    "en": "Heatmind is lowering rooms to save power",
+    "no": "Heatmind senker rom for å spare effekt"
+  },
+  "titleFormatted": {
+    "en": "Heatmind !{{is|is not}} lowering rooms to save power",
+    "no": "Heatmind !{{senker|senker ikke}} rom for å spare effekt"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "title": { "en": "House is", "no": "Huset er" },
+  "titleFormatted": { "en": "House !{{is|is not}} [[mode]]", "no": "Huset !{{er|er ikke}} [[mode]]" },
+  "args": [
+    {
+      "type": "dropdown",
+      "name": "mode",
+      "values": [
+        { "id": "home", "label": { "en": "home", "no": "hjemme" } },
+        { "id": "away", "label": { "en": "away", "no": "borte" } },
+        { "id": "holiday", "label": { "en": "on holiday", "no": "på ferie" } }
+      ]
+    }
+  ]
+}

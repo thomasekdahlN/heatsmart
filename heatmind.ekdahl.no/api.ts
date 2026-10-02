@@ -1,0 +1,52 @@
+import { HeatmindAppRef } from './lib/appTypes';
+import { uiStrings } from './lib/i18n';
+
+async function director(homey: { app: unknown }) {
+  return (homey.app as HeatmindAppRef).getDirector();
+}
+
+module.exports = {
+  async getStrings({ homey }: { homey: any }) {
+    const lang = (homey.app as HeatmindAppRef).getLang();
+    return { lang, strings: uiStrings(lang), timezone: homey.clock.getTimezone() };
+  },
+  async getStatus({ homey }: { homey: any }) {
+    return (await director(homey)).getStatus();
+  },
+  async getConfig({ homey }: { homey: any }) {
+    return (await director(homey)).getConfig();
+  },
+  async saveConfig({ homey, body }: { homey: any; body: unknown }) {
+    return (await director(homey)).saveConfig(body);
+  },
+  async getDiscovery({ homey }: { homey: any }) {
+    const d = await director(homey);
+    await d.refreshDevices(120000); // a full device refresh is slow; the cache is at most two minutes old
+    return d.discover();
+  },
+  async setHouseMode({ homey, body }: { homey: any; body: { mode?: string; hours?: number } }) {
+    const mode = body?.mode;
+    if (mode !== 'auto' && mode !== 'home' && mode !== 'away' && mode !== 'holiday') throw new Error('Invalid mode');
+    (await director(homey)).setHouseMode(mode, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
+    return { ok: true };
+  },
+  async setZoneMode({ homey, body }: { homey: any; body: { zoneId?: string; mode?: string; hours?: number } }) {
+    const mode = body?.mode;
+    if (!['auto', 'home', 'away', 'holiday', 'boost'].includes(mode ?? '')) throw new Error('Invalid mode');
+    const ok = (await director(homey)).setZoneMode(String(body.zoneId), mode as never, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
+    if (!ok) throw new Error('Unknown room');
+    return { ok: true };
+  },
+  async exportLog({ homey }: { homey: any }) {
+    return (await director(homey)).exportLogCsv();
+  },
+  async getHistory({ homey, query }: { homey: any; query: { zone?: string } }) {
+    return (await director(homey)).getHistory(String(query?.zone ?? ''));
+  },
+  async getCurves({ homey }: { homey: any }) {
+    return (await director(homey)).getCurves();
+  },
+  async getLog({ homey }: { homey: any }) {
+    return (await director(homey)).getLog(150);
+  },
+};

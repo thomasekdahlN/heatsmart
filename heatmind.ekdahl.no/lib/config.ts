@@ -1,0 +1,397 @@
+import {
+  CapacityConfig,
+  ClimateConfig,
+  Config,
+  ContactKind,
+  HeatingType,
+  PersonConfig,
+  PresenceRule,
+  PriceConfig,
+  PriceZone,
+  TariffStep,
+  ZoneShedConfig,
+  ScheduleEntry,
+  ThermalPreset,
+  ZoneConfig,
+} from './types';
+
+export const SETTINGS_KEYS = {
+  config: 'config',
+  capacity: 'capacity',
+  prices: 'prices',
+  savings: 'savings',
+  runtime: 'runtime',
+  log: 'log',
+  climate: 'climate',
+} as const;
+
+const HEATING_TYPES: HeatingType[] = ['hydronic', 'electric', 'other'];
+const PRESETS: ThermalPreset[] = ['high', 'medium', 'low'];
+const KINDS: ContactKind[] = ['window', 'exteriorDoor', 'interiorDoor'];
+const PRICE_ZONES: PriceZone[] = ['NO1', 'NO2', 'NO3', 'NO4', 'NO5'];
+
+/** Lede capacity steps incl. VAT, valid from 2026-05-01, in whole kroner (editable by the user). */
+export function ledeTiers(): TariffStep[] {
+  return [
+    { fromKw: 0, toKw: 5, priceNok: 269 },
+    { fromKw: 5, toKw: 10, priceNok: 459 },
+    { fromKw: 10, toKw: 15, priceNok: 648 },
+    { fromKw: 15, toKw: 20, priceNok: 838 },
+    { fromKw: 20, toKw: 25, priceNok: 1028 },
+    { fromKw: 25, toKw: 50, priceNok: 1596 },
+  ];
+}
+
+/** 10 kW in the winter months (Nov-Mar), 5 kW otherwise. Index 0 = January. */
+export function defaultLimits(): number[] {
+  return Array.from({ length: 12 }, (_, m) => (m >= 10 || m <= 2 ? 10 : 5));
+}
+
+/** Earlier default tables, recognised so they can move to the current default once. */
+function isOldDefaultLimits(limits: number[]): boolean {
+  const winter = (m: number) => m >= 10 || m <= 2;
+  return limits.every((v) => v === 5) || limits.every((v, m) => v === (winter(m) ? 7 : 5));
+}
+
+export function defaultCapacity(): CapacityConfig {
+  return {
+    enabled: false,
+    meterDeviceId: null,
+    plantDeviceId: null,
+    limitsKw: defaultLimits(),
+    defaultsVersion: 3,
+    tiers: ledeTiers(),
+    topDays: 3,
+    bufferPct: 10,
+  };
+}
+
+/**
+ * Lede, private customers, incl. VAT, valid from 2026-05-01: energiledd 14.26 + forbruksavgift 8.91 + Energifondet 1.25 øre/kWh.
+ * Used for "other charges" per kWh in the savings estimate.
+ */
+export const LEDE_OTHER_CHARGES_NOK = 0.2442;
+
+export function defaultPrice(): PriceConfig {
+  return { type: 'fixed', zone: 'NO1', vatPct: 25, fixedNokPerKwh: 0.5, otherChargesNok: LEDE_OTHER_CHARGES_NOK, defaultsVersion: 2, maxOverheatC: 1, coastDropC: 1 };
+}
+
+export function defaultShed(): ZoneShedConfig {
+  return { enabled: true, priority: null, maxMinutes: 120, maxDropC: 2, nominalKw: null, lagMinutes: null };
+}
+
+export function defaultSetpoints(): { home: number[]; homeWeekend: number[]; away: number; holiday: number } {
+  const home = Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19));
+  return { home, homeWeekend: [...home], away: 17, holiday: 12 };
+}
+
+export function defaultClimate(): ClimateConfig {
+  return {
+    outdoorDeviceId: null,
+    useForecast: true,
+    curve: [
+      { t: -15, offset: 0.5 },
+      { t: 0, offset: 0 },
+      { t: 10, offset: -0.5 },
+      { t: 18, offset: -1.5 },
+    ],
+    seasonEnabled: true,
+  };
+}
+
+export function defaultConfig(): Config {
+  return {
+    version: 1,
+    persons: [],
+    zones: [],
+    presence: { awayDelayMin: 30, holidayAfterHours: 12, forcedHomeHours: 6 },
+    climate: defaultClimate(),
+    windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
+    manualOverrideMinutes: 240,
+    modeOverrideHours: 4,
+    boostHours: 4,
+    overridesVersion: 2,
+    capacity: defaultCapacity(),
+    price: defaultPrice(),
+    learning: { enabled: true },
+    savings: { copHydronic: 3 },
+    onboarded: false,
+  };
+}
+
+export function defaultZone(id: string, name: string, heatingType: HeatingType = 'hydronic'): ZoneConfig {
+  return {
+    id,
+    name,
+    enabled: true,
+    heatingType,
+    preset: heatingType === 'electric' ? 'medium' : 'high',
+    coastHours: null,
+    heatUpHours: null,
+    thermostats: [],
+    contacts: [],
+    motionDeviceIds: [],
+    tempSensorId: null,
+    rule: { type: 'house' },
+    setpointsVersion: 2,
+    setpoints: defaultSetpoints(),
+    minTemp: 10,
+    maxTemp: 26,
+    windowSetpoint: null,
+    weather: { scale: 1, relaxOnWarmDays: false },
+    shed: defaultShed(),
+  };
+}
+
+function num(v: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function str(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback;
+}
+
+function bool(v: unknown, fallback: boolean): boolean {
+  return typeof v === 'boolean' ? v : fallback;
+}
+
+function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(v as T) ? (v as T) : fallback;
+}
+
+function strArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+function sanitizeSchedule(e: any, i: number): ScheduleEntry {
+  return {
+    id: str(e?.id, `s${i}`),
+    enabled: bool(e?.enabled, true),
+    weeks: oneOf(e?.weeks, ['every', 'odd', 'even'] as const, 'every'),
+    arrivalDay: Math.round(num(e?.arrivalDay, 5, 0, 6)),
+    arrivalTime: /^\d{1,2}:\d{2}$/.test(str(e?.arrivalTime)) ? str(e.arrivalTime) : '16:00',
+    departureDay: Math.round(num(e?.departureDay, 0, 0, 6)),
+    departureTime: /^\d{1,2}:\d{2}$/.test(str(e?.departureTime)) ? str(e.departureTime) : '18:00',
+  };
+}
+
+function sanitizePerson(p: any, i: number): PersonConfig {
+  const type = oneOf(p?.source?.type, ['user', 'device', 'manual'] as const, 'manual');
+  const id = str(p?.id, `p${i}`);
+  return {
+    id,
+    name: str(p?.name, id),
+    source: { type, id: str(p?.source?.id, id) },
+    countsForHouse: bool(p?.countsForHouse, true),
+    schedule: Array.isArray(p?.schedule) ? p.schedule.map(sanitizeSchedule) : [],
+    exceptions: Array.isArray(p?.exceptions)
+      ? p.exceptions
+          .filter((e: any) => /^\d{4}-\d{2}-\d{2}$/.test(str(e?.from)) && /^\d{4}-\d{2}-\d{2}$/.test(str(e?.to)))
+          .map((e: any, k: number) => ({ id: str(e.id, `x${k}`), from: e.from, to: e.to, present: bool(e.present, true) }))
+      : [],
+  };
+}
+
+function sanitizeRule(r: any): PresenceRule {
+  const otherwise = oneOf(r?.otherwise, ['follow', 'away', 'holiday'] as const, 'follow');
+  switch (r?.type) {
+    case 'people':
+      return { type: 'people', personIds: strArray(r.personIds), match: oneOf(r.match, ['any', 'all'] as const, 'any'), otherwise };
+    case 'minPeople':
+      return {
+        type: 'minPeople',
+        min: Math.round(num(r.min, 2, 1, 20)),
+        pool: oneOf(r.pool, ['all', 'selected'] as const, 'all'),
+        personIds: strArray(r.personIds),
+        otherwise,
+      };
+    case 'micro':
+      return { type: 'micro', holdMinutes: Math.round(num(r.holdMinutes, 20, 1, 240)) };
+    default:
+      return { type: 'house' };
+  }
+}
+
+/** Old settings stored 24 hourly values for away and holiday: they become one value (their median). */
+function singleValue(raw: unknown, fallback: number, oldDefault: number, migrateDefault: boolean): number {
+  let v: number;
+  if (Array.isArray(raw) && raw.length > 0) {
+    const nums = raw.map((x) => Number(x)).filter((x) => Number.isFinite(x)).sort((p, q) => p - q);
+    v = nums.length ? nums[Math.floor(nums.length / 2)] : fallback;
+    if (migrateDefault && nums.length && nums.every((x) => x === oldDefault)) v = fallback; // untouched earlier default
+  } else v = typeof raw === 'number' ? raw : fallback;
+  return num(v, fallback, 5, 30);
+}
+
+function sanitizeSetpoints(s: any, version?: number): { home: number[]; homeWeekend: number[]; away: number; holiday: number } {
+  const d = defaultSetpoints();
+  const home = Array.isArray(s?.home) && s.home.length === 24 ? s.home.map((v: unknown, h: number) => num(v, d.home[h], 5, 30)) : d.home;
+  // untouched earlier defaults (away 18, holiday 14) become the current ones (17 and 12) once
+  const migrate = !(version !== undefined && version >= 2);
+  // older settings had one Home table: weekends start as a copy of it
+  const homeWeekend = Array.isArray(s?.homeWeekend) && s.homeWeekend.length === 24 ? s.homeWeekend.map((v: unknown, h: number) => num(v, home[h], 5, 30)) : [...home];
+  return { home, homeWeekend, away: singleValue(s?.away, d.away, 18, migrate), holiday: singleValue(s?.holiday, d.holiday, 14, migrate) };
+}
+
+export function sanitizeZone(z: any): ZoneConfig {
+  const id = str(z?.id);
+  const heatingType = oneOf(z?.heatingType, HEATING_TYPES, 'hydronic');
+  const base = defaultZone(id, str(z?.name, id), heatingType);
+  const minTemp = num(z?.minTemp, base.minTemp, 5, 25);
+  const maxTemp = Math.max(minTemp, num(z?.maxTemp, base.maxTemp, 10, 30));
+  return {
+    ...base,
+    enabled: bool(z?.enabled, true),
+    preset: oneOf(z?.preset, PRESETS, base.preset),
+    coastHours: z?.coastHours == null ? null : num(z.coastHours, 8, 0.5, 72),
+    heatUpHours: z?.heatUpHours == null ? null : num(z.heatUpHours, 3, 0.25, 24),
+    thermostats: Array.isArray(z?.thermostats)
+      ? z.thermostats
+          .filter((t: any) => typeof t?.deviceId === 'string')
+          .map((t: any) => ({
+            deviceId: t.deviceId,
+            enabled: bool(t.enabled, true),
+          }))
+      : [],
+    contacts: Array.isArray(z?.contacts)
+      ? z.contacts
+          .filter((c: any) => typeof c?.deviceId === 'string')
+          .map((c: any) => ({ deviceId: c.deviceId, kind: oneOf(c.kind, KINDS, 'window') }))
+      : [],
+    motionDeviceIds: strArray(z?.motionDeviceIds),
+    tempSensorId: typeof z?.tempSensorId === 'string' && z.tempSensorId ? z.tempSensorId : null,
+    rule: sanitizeRule(z?.rule),
+    setpointsVersion: 2,
+    setpoints: sanitizeSetpoints(z?.setpoints, z?.setpointsVersion),
+    minTemp,
+    maxTemp,
+    windowSetpoint: z?.windowSetpoint == null ? null : num(z.windowSetpoint, 12, 5, 25),
+    weather: {
+      scale: num(z?.weather?.scale, 1, 0, 2),
+      relaxOnWarmDays: bool(z?.weather?.relaxOnWarmDays, false),
+    },
+    shed: {
+      enabled: bool(z?.shed?.enabled, true),
+      priority: z?.shed?.priority == null ? null : num(z.shed.priority, 1, 0, 100),
+      maxMinutes: num(z?.shed?.maxMinutes, 120, 10, 480),
+      maxDropC: num(z?.shed?.maxDropC, 2, 0.5, 6),
+      nominalKw: z?.shed?.nominalKw == null ? null : num(z.shed.nominalKw, 1, 0.1, 20),
+      lagMinutes: z?.shed?.lagMinutes == null ? null : num(z.shed.lagMinutes, 20, 0, 180),
+    },
+  };
+}
+
+function sanitizeTiers(raw: any): TariffStep[] {
+  if (!Array.isArray(raw)) return ledeTiers();
+  const tiers = raw
+    .map((t: any) => ({
+      fromKw: num(t?.fromKw, 0, 0, 1000),
+      toKw: t?.toKw === null || t?.toKw === '' || t?.toKw === undefined ? null : num(t.toKw, 5, 0, 1000),
+      priceNok: Math.round(num(t?.priceNok, 0, 0, 100000)), // whole kroner
+    }))
+    .sort((a: TariffStep, b: TariffStep) => a.fromKw - b.fromKw);
+  return tiers.length ? tiers : ledeTiers();
+}
+
+function sanitizeCapacity(raw: any): CapacityConfig {
+  const d = defaultCapacity();
+  let limits: number[] = Array.isArray(raw?.limitsKw) && raw.limitsKw.length === 12 ? raw.limitsKw.map((v: unknown, i: number) => num(v, d.limitsKw[i], 0, 100)) : d.limitsKw;
+  // one-time migration: limits that are still an earlier untouched default (all 5 kW, or 7 kW in winter) get the current one
+  if (!(raw?.defaultsVersion >= 3) && isOldDefaultLimits(limits)) limits = defaultLimits();
+  return {
+    enabled: bool(raw?.enabled, false),
+    meterDeviceId: typeof raw?.meterDeviceId === 'string' && raw.meterDeviceId ? raw.meterDeviceId : null,
+    plantDeviceId: typeof raw?.plantDeviceId === 'string' && raw.plantDeviceId ? raw.plantDeviceId : null,
+    limitsKw: limits,
+    defaultsVersion: 3,
+    tiers: sanitizeTiers(raw?.tiers),
+    topDays: Math.round(num(raw?.topDays, d.topDays, 1, 10)),
+    bufferPct: num(raw?.bufferPct, d.bufferPct, 0, 40),
+  };
+}
+
+function sanitizePrice(raw: any): PriceConfig {
+  const d = defaultPrice();
+  return {
+    type: oneOf(raw?.type, ['spot', 'fixed'] as const, d.type),
+    zone: oneOf(raw?.zone, PRICE_ZONES, d.zone),
+    vatPct: num(raw?.vatPct, d.vatPct, 0, 50),
+    fixedNokPerKwh: num(raw?.fixedNokPerKwh, d.fixedNokPerKwh, 0, 20),
+    // an untouched old default of 0 moves to Lede's current charges once; a value chosen by the user is kept
+    otherChargesNok: !(raw?.defaultsVersion >= 2) && !raw?.otherChargesNok ? d.otherChargesNok : num(raw?.otherChargesNok, d.otherChargesNok, 0, 5),
+    defaultsVersion: 2,
+    maxOverheatC: num(raw?.maxOverheatC, d.maxOverheatC, 0, 3),
+    coastDropC: num(raw?.coastDropC, d.coastDropC, 0, 3),
+  };
+}
+
+function windowDelay(w: any, key: 'openDelaySec' | 'closeDelaySec', oldDefault: number, fallback: number, max: number): number {
+  const v = num(w?.[key], fallback, 0, max);
+  return !(w?.defaultsVersion >= 2) && v === oldDefault ? fallback : v;
+}
+
+/**
+ * Manual temperature and boost default to 4 hours. Old settings that still hold the old untouched defaults
+ * (120 minutes and 2 hours) are moved to the new ones once.
+ */
+function overrideDurations(raw: any, d: Config) {
+  let manual = num(raw?.manualOverrideMinutes, d.manualOverrideMinutes, 5, 1440);
+  let boost = num(raw?.boostHours, d.boostHours, 0.5, 12);
+  if (!(raw?.overridesVersion >= 2)) {
+    if (manual === 120) manual = d.manualOverrideMinutes;
+    if (boost === 2) boost = d.boostHours;
+  }
+  return { manualOverrideMinutes: manual, modeOverrideHours: num(raw?.modeOverrideHours, d.modeOverrideHours, 0.5, 72), boostHours: boost, overridesVersion: 2 };
+}
+
+/** Validates and clamps any raw object into a complete Config. Never throws. */
+export function sanitizeConfig(raw: any): Config {
+  const d = defaultConfig();
+  const personIds = new Set<string>();
+  const persons = (Array.isArray(raw?.persons) ? raw.persons : [])
+    .map(sanitizePerson)
+    .filter((p: PersonConfig) => (personIds.has(p.id) ? false : (personIds.add(p.id), true)));
+  const zoneIds = new Set<string>();
+  const zones = (Array.isArray(raw?.zones) ? raw.zones : [])
+    .filter((z: any) => typeof z?.id === 'string' && z.id)
+    .map(sanitizeZone)
+    .filter((z: ZoneConfig) => (zoneIds.has(z.id) ? false : (zoneIds.add(z.id), true)));
+  const curve = Array.isArray(raw?.climate?.curve)
+    ? raw.climate.curve
+        .map((p: any) => ({ t: num(p?.t, 0, -40, 40), offset: num(p?.offset, 0, -5, 3) }))
+        .sort((a: any, b: any) => a.t - b.t)
+    : d.climate.curve;
+  return {
+    version: 1,
+    persons,
+    zones,
+    presence: {
+      awayDelayMin: num(raw?.presence?.awayDelayMin, d.presence.awayDelayMin, 1, 720),
+      holidayAfterHours: num(raw?.presence?.holidayAfterHours, d.presence.holidayAfterHours, 1, 720),
+      forcedHomeHours: num(raw?.presence?.forcedHomeHours, d.presence.forcedHomeHours, 0.5, 72),
+    },
+    climate: {
+      outdoorDeviceId: typeof raw?.climate?.outdoorDeviceId === 'string' && raw.climate.outdoorDeviceId ? raw.climate.outdoorDeviceId : null,
+      useForecast: bool(raw?.climate?.useForecast, true),
+      curve: curve.length ? curve : d.climate.curve,
+      seasonEnabled: bool(raw?.climate?.seasonEnabled, true),
+    },
+    windows: {
+      // untouched old defaults (30 s / 60 s) move to 120 s once; own choices are kept
+      openDelaySec: windowDelay(raw?.windows, 'openDelaySec', 30, d.windows.openDelaySec, 600),
+      closeDelaySec: windowDelay(raw?.windows, 'closeDelaySec', 60, d.windows.closeDelaySec, 900),
+      defaultsVersion: 2,
+      setpoint: num(raw?.windows?.setpoint, d.windows.setpoint, 5, 20),
+    },
+    ...overrideDurations(raw, d),
+    capacity: sanitizeCapacity(raw?.capacity),
+    price: sanitizePrice(raw?.price),
+    learning: { enabled: bool(raw?.learning?.enabled, true) },
+    savings: {
+      copHydronic: num(raw?.savings?.copHydronic, d.savings.copHydronic, 1, 8),
+    },
+    onboarded: bool(raw?.onboarded, false),
+  };
+}

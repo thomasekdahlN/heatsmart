@@ -1,0 +1,17 @@
+{
+  "title": {
+    "en": "A new monthly peak was set",
+    "no": "Ny månedstopp ble satt"
+  },
+  "tokens": [
+    {
+      "name": "peak_kw",
+      "type": "number",
+      "title": {
+        "en": "Month peak (kW)",
+        "no": "Månedstopp (kW)"
+      },
+      "example": 4.8
+    }
+  ]
+}

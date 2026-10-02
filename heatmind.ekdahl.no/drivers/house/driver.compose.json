@@ -1,0 +1,45 @@
+{
+  "name": {
+    "en": "Heatmind house",
+    "no": "Heatmind hus"
+  },
+  "class": "other",
+  "platforms": [
+    "local"
+  ],
+  "connectivity": [],
+  "capabilities": [
+    "heatmind_house_mode",
+    "heatmind_state",
+    "heatmind_reason",
+    "heatmind_projected_kw",
+    "heatmind_month_peak_kw",
+    "heatmind_shed_count"
+  ],
+  "capabilitiesOptions": {
+    "heatmind_state": {
+      "title": {
+        "en": "House",
+        "no": "Hus"
+      }
+    }
+  },
+  "images": {
+    "small": "/drivers/house/assets/images/small.png",
+    "large": "/drivers/house/assets/images/large.png",
+    "xlarge": "/drivers/house/assets/images/xlarge.png"
+  },
+  "pair": [
+    {
+      "id": "list_devices",
+      "template": "list_devices",
+      "navigation": {
+        "next": "add_devices"
+      }
+    },
+    {
+      "id": "add_devices",
+      "template": "add_devices"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "title": { "en": "The house mode changed", "no": "Husmodus endret seg" },
+  "tokens": [
+    { "name": "mode", "type": "string", "title": { "en": "Mode", "no": "Modus" }, "example": { "en": "away", "no": "away" } },
+    { "name": "previous", "type": "string", "title": { "en": "Previous mode", "no": "Forrige modus" }, "example": { "en": "home", "no": "home" } }
+  ]
+}

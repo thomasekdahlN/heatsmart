@@ -1,0 +1,16 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Month peak",
+    "no": "Månedstopp"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": false,
+  "decimals": 2,
+  "units": {
+    "en": "kW",
+    "no": "kW"
+  }
+}

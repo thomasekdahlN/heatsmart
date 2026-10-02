@@ -1,0 +1,39 @@
+{
+  "title": {
+    "en": "Heating alone cannot keep under the power limit",
+    "no": "Varmen alene klarer ikke å holde effektgrensen"
+  },
+  "hint": {
+    "en": "Use this to turn off other loads such as the EV charger or water heater.",
+    "no": "Bruk denne til å slå av andre laster som elbillader eller varmtvannsbereder."
+  },
+  "tokens": [
+    {
+      "name": "projected_kw",
+      "type": "number",
+      "title": {
+        "en": "Expected hour average (kW)",
+        "no": "Forventet timesmiddel (kW)"
+      },
+      "example": 7.2
+    },
+    {
+      "name": "limit_kw",
+      "type": "number",
+      "title": {
+        "en": "Limit (kW)",
+        "no": "Grense (kW)"
+      },
+      "example": 5
+    },
+    {
+      "name": "shortfall_kw",
+      "type": "number",
+      "title": {
+        "en": "Shortfall (kW)",
+        "no": "Mangler (kW)"
+      },
+      "example": 1.4
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "title": {
+    "en": "Set this month's power limit",
+    "no": "Sett effektgrensen for denne måneden"
+  },
+  "titleFormatted": {
+    "en": "Set this month's power limit to [[limit]] kW (0 = no limit)",
+    "no": "Sett effektgrensen for denne måneden til [[limit]] kW (0 = ingen grense)"
+  },
+  "args": [
+    {
+      "type": "number",
+      "name": "limit",
+      "min": 0,
+      "max": 100,
+      "step": 0.5,
+      "placeholder": {
+        "en": "5",
+        "no": "5"
+      }
+    }
+  ]
+}

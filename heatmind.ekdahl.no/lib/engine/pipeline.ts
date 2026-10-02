@@ -1,0 +1,247 @@
+import {
+  Config,
+  Decision,
+  HouseState,
+  Mode,
+  OverrideMode,
+  PriceLevel,
+  OverrideTarget,
+  PersonState,
+  Reason,
+  ZoneConfig,
+  ZoneState,
+} from '../types';
+import { formatWhen, localParts } from '../time';
+import { homeSetpointAt } from './setpoints';
+import { curveOffset, seasonOffset, warmDayRelax } from './climate';
+import { preheatLeadMs, ThermalParams } from './thermal';
+import { mostPresent } from '../presence/PresenceModel';
+
+export interface EvalContext {
+  now: number;
+  tz: string;
+  zone: ZoneConfig;
+  config: Pick<Config, 'windows' | 'climate'>;
+  house: HouseState;
+  persons: PersonState[];
+  /** personId → next expected arrival (ms) */
+  nextArrivals: Record<string, number | null>;
+  /** one-off arrival from a flow action */
+  arrivalOverride: number | null;
+  motion: { active: boolean; lastAt: number | null };
+  roomTemp: number | null;
+  roomTempAgeHours: number | null;
+  outdoor: { temp: number | null; avg7: number | null; stale: boolean };
+  forecastMax: number | null;
+  windowActive: boolean;
+  windowSince: number | null;
+  /** how the open window was detected; defaults to a contact sensor */
+  windowKind?: 'contact' | 'drop';
+  modeOverride: OverrideMode | null;
+  manualTarget: OverrideTarget | null;
+  warnings: Reason[];
+  /** effective heat-up/coast hours (pinned, learned or preset); optional for tests */
+  thermal?: ThermalParams;
+  /** spot-price situation; null when price shifting is off */
+  price?: { level: PriceLevel | null; nokPerKwh: number | null; coastMinutes: number; maxOverheatC: number; coastDropC: number } | null;
+  /** active capacity shed for this room */
+  shed?: { dropC: number; projectedKw: number; limitKw: number } | null;
+}
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const STALE_TEMP_HOURS = 8;
+
+function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
+  const { zone, house, persons, now, tz } = ctx;
+  const rule = zone.rule;
+  const hhmm = (ms: number) => (ms > 0 ? formatWhen(ms, ctx.now, tz) : '–');
+  const fallback = (): { mode: Mode; reasons: Reason[] } => ({
+    mode: house.mode,
+    reasons: [{ code: 'rule.house', params: { mode: house.mode, since: hhmm(house.since), source: house.source } }],
+  });
+  const otherwiseMode = (o: 'follow' | 'away' | 'holiday', followMode: Mode): Mode => (o === 'follow' ? followMode : o);
+
+  if (rule.type === 'people') {
+    const selected = persons.filter((p) => rule.personIds.includes(p.id));
+    if (selected.length === 0) return fallback();
+    const home = selected.filter((p) => p.state === 'home');
+    const ok = rule.match === 'all' ? home.length === selected.length : home.length > 0;
+    if (ok) return { mode: 'home', reasons: [{ code: 'rule.people.home', params: { names: home.map((p) => p.name).join(', ') } }] };
+    const mode = otherwiseMode(rule.otherwise, mostPresent(selected.map((p) => p.state)));
+    return { mode, reasons: [{ code: 'rule.people.notHome', params: { names: selected.map((p) => p.name).join(', '), mode } }] };
+  }
+  if (rule.type === 'minPeople') {
+    const pool = rule.pool === 'selected' ? persons.filter((p) => rule.personIds.includes(p.id)) : persons;
+    const count = pool.filter((p) => p.state === 'home').length;
+    if (count >= rule.min) return { mode: 'home', reasons: [{ code: 'rule.minPeople.ok', params: { count, min: rule.min } }] };
+    const follow: Mode = house.mode === 'home' ? 'away' : house.mode;
+    const mode = otherwiseMode(rule.otherwise, follow);
+    return { mode, reasons: [{ code: 'rule.minPeople.low', params: { count, min: rule.min, mode } }] };
+  }
+  if (rule.type === 'micro') {
+    // Home mode only while there is motion (plus the hold time); otherwise Away; Holiday when nobody has been home for long.
+    if (house.mode === 'holiday') return { mode: 'holiday', reasons: [{ code: 'rule.micro.holiday' }] };
+    const minAgo = ctx.motion.lastAt === null ? null : Math.max(0, Math.round((now - ctx.motion.lastAt) / 60000));
+    const hold = rule.holdMinutes;
+    if (ctx.motion.active) return { mode: 'home', reasons: [{ code: 'rule.micro.active' }] };
+    if (minAgo !== null && now - (ctx.motion.lastAt as number) <= hold * 60000) {
+      return { mode: 'home', reasons: [{ code: 'rule.micro.recent', params: { min: minAgo, hold } }] };
+    }
+    return { mode: 'away', reasons: [{ code: minAgo === null ? 'rule.micro.never' : 'rule.micro.idle', params: { min: minAgo ?? 0, hold } }] };
+  }
+  return fallback();
+}
+
+function relevantArrival(ctx: EvalContext): number | null {
+  if (ctx.arrivalOverride !== null && ctx.arrivalOverride > ctx.now) return ctx.arrivalOverride;
+  const rule = ctx.zone.rule;
+  let ids: string[];
+  if (rule.type === 'house') ids = ctx.persons.filter((p) => p.countsForHouse).map((p) => p.id);
+  else if (rule.type === 'people') ids = rule.personIds;
+  else return null;
+  const arrivals = ids.map((id) => ctx.nextArrivals[id]).filter((v): v is number => typeof v === 'number' && v > ctx.now);
+  return arrivals.length ? Math.min(...arrivals) : null;
+}
+
+/** The pure decision pipeline: inputs → target temperature, state and reasons. */
+export function evaluateZone(ctx: EvalContext): Decision {
+  const { zone, now, tz } = ctx;
+  const hour = localParts(now, tz).hour;
+  const sp = (mode: Mode, at = now) => (mode === 'home' ? homeSetpointAt(zone, at, tz) : zone.setpoints[mode]);
+  const warnings: Reason[] = [...ctx.warnings];
+  if (ctx.roomTempAgeHours !== null && ctx.roomTempAgeHours > STALE_TEMP_HOURS) {
+    warnings.push({ code: 'warn.tempStale', params: { hours: Math.round(ctx.roomTempAgeHours) } });
+  }
+
+  // 1-2. presence resolution
+  const resolved = resolveZoneMode(ctx);
+  const reasons: Reason[] = [...resolved.reasons];
+  let zoneMode = resolved.mode;
+  let headline = 0;
+  let state: ZoneState = zoneMode;
+
+  // chip override on the room
+  let boost = false;
+  if (ctx.modeOverride && ctx.modeOverride.until > now) {
+    if (ctx.modeOverride.mode === 'boost') {
+      boost = true;
+      zoneMode = 'home';
+      state = 'boost';
+      reasons.push({ code: 'override.boost', params: { until: formatWhen(ctx.modeOverride.until, ctx.now, tz) } });
+    } else {
+      zoneMode = ctx.modeOverride.mode;
+      state = zoneMode;
+      reasons.push({ code: 'override.mode', params: { mode: zoneMode, until: formatWhen(ctx.modeOverride.until, ctx.now, tz) } });
+    }
+    headline = reasons.length - 1;
+  }
+
+  // base setpoint
+  let target = boost ? sp('home') + 1 : sp(zoneMode);
+  reasons.push({ code: 'base', params: { target: r1(target), hour, mode: zoneMode } });
+
+  // 3. preheat
+  if (!ctx.modeOverride && zoneMode !== 'home') {
+    const arrival = relevantArrival(ctx);
+    if (arrival !== null) {
+      const homeTarget = sp('home', arrival); // the table that applies on the arrival day
+      const current = ctx.roomTemp ?? target;
+      const lead = preheatLeadMs(zone, current, homeTarget, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal);
+      if (lead > 0 && now >= arrival - lead) {
+        target = homeTarget;
+        state = 'preheat';
+        reasons.push({ code: 'preheat', params: { time: formatWhen(arrival, ctx.now, tz) } });
+        headline = reasons.length - 1;
+      }
+    }
+  }
+
+  // 4. weather compensation (not for holiday, boost)
+  if (state !== 'holiday' && !boost) {
+    const outdoor = ctx.outdoor.stale ? null : ctx.outdoor.temp;
+    let offset = 0;
+    if (outdoor !== null) {
+      offset = curveOffset(ctx.config.climate.curve, outdoor);
+      if (ctx.config.climate.seasonEnabled) offset += seasonOffset(ctx.outdoor.avg7);
+      offset *= zone.weather.scale;
+      offset = Math.max(-3, Math.min(1.5, offset));
+      if (Math.abs(offset) >= 0.1) {
+        target += offset;
+        reasons.push({ code: 'weather.offset', params: { temp: r1(outdoor), offset: r1(offset) } });
+      }
+    }
+    if (zone.weather.relaxOnWarmDays) {
+      const relax = warmDayRelax(ctx.forecastMax, hour) * zone.weather.scale;
+      if (Math.abs(relax) >= 0.1) {
+        target += relax;
+        reasons.push({ code: 'weather.relax', params: { max: r1(ctx.forecastMax ?? 0), offset: r1(relax) } });
+      }
+    }
+  }
+
+  // 4b. price shifting, automatic for rooms with high heat storage: store heat when power is cheap and coast when it
+  // is expensive (home/preheat rooms only). It is always explained as the reason for the change.
+  if (ctx.price && zone.preset === 'high' && ctx.price.level && (state === 'home' || state === 'preheat')) {
+    const coastHours = ctx.thermal?.coastHours ?? Infinity;
+    if (ctx.price.level === 'cheap' && ctx.price.maxOverheatC > 0) {
+      const room = Math.max(0, zone.maxTemp - target);
+      const add = Math.min(ctx.price.maxOverheatC, room);
+      if (add >= 0.1) {
+        target += add;
+        reasons.push({ code: 'price.cheap', params: { price: ctx.price.nokPerKwh === null ? '–' : r1(ctx.price.nokPerKwh), offset: r1(add) } });
+        headline = reasons.length - 1;
+      }
+    } else if (ctx.price.level === 'expensive' && ctx.price.coastDropC > 0 && coastHours >= 4) {
+      const warmEnough = ctx.roomTemp === null || ctx.roomTemp >= target - 0.3;
+      const maxCoastMin = Math.min(180, coastHours * 0.4 * 60);
+      if (warmEnough && ctx.price.coastMinutes < maxCoastMin) {
+        const drop = Math.min(ctx.price.coastDropC, Math.max(0, target - zone.minTemp));
+        if (drop >= 0.1) {
+          target -= drop;
+          reasons.push({ code: 'price.expensive', params: { price: ctx.price.nokPerKwh === null ? '–' : r1(ctx.price.nokPerKwh), offset: r1(-drop) } });
+          headline = reasons.length - 1;
+        }
+      }
+    }
+  }
+
+  // 6. window
+  if (ctx.windowActive) {
+    const ws = zone.windowSetpoint ?? ctx.config.windows.setpoint;
+    if (target > ws) target = ws;
+    state = 'window';
+    reasons.push({ code: ctx.windowKind === 'drop' ? 'window.drop' : 'window.open', params: { since: ctx.windowSince ? formatWhen(ctx.windowSince, ctx.now, tz) : '–', target: r1(target) } });
+    headline = reasons.length - 1;
+  }
+
+  // 6b. capacity shed: bounded drop to stay under the monthly limit (never for manual, boost, window)
+  const unshedTarget = target;
+  if (ctx.shed && state !== 'window' && state !== 'holiday' && !boost) {
+    const lowered = Math.max(zone.minTemp, target - ctx.shed.dropC);
+    if (lowered < target - 0.05) {
+      target = lowered;
+      state = 'shed';
+      reasons.push({ code: 'shed.capacity', params: { kw: r1(ctx.shed.projectedKw), limit: r1(ctx.shed.limitKw), drop: r1(unshedTarget - lowered) } });
+      headline = reasons.length - 1;
+    }
+  }
+
+  // 7. manual target beats everything but the clamp
+  if (ctx.manualTarget && ctx.manualTarget.until > now) {
+    target = ctx.manualTarget.target;
+    state = 'manual';
+    reasons.push({ code: 'manual.target', params: { target: r1(target), until: formatWhen(ctx.manualTarget.until, ctx.now, tz) } });
+    headline = reasons.length - 1;
+  }
+
+  // 8. clamp
+  if (target < zone.minTemp) {
+    target = zone.minTemp;
+    reasons.push({ code: 'clamp.min', params: { min: zone.minTemp } });
+  } else if (target > zone.maxTemp) {
+    target = zone.maxTemp;
+    reasons.push({ code: 'clamp.max', params: { max: zone.maxTemp } });
+  }
+
+  return { target: r1(target), state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline };
+}

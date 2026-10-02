@@ -1,0 +1,130 @@
+{
+  "0.1.0": {
+    "en": "First preview: room devices, presence with schedules, weather curve, preheat, open-window handling and dry-run mode.",
+    "no": "Første forhåndsversjon: romenheter, tilstedeværelse med planer, værkurve, forvarming, åpne vinduer og prøvekjøring."
+  },
+  "0.2.0": {
+    "en": "Power limit guard (capacity tariff), spot and fixed price with heat storage, learned room heating and cooling, and savings estimate.",
+    "no": "Effektvakt (kapasitetsledd), spot- og fastpris med varmelagring, lært oppvarming og nedkjøling per rom og sparing-estimat."
+  },
+  "0.3.0": {
+    "en": "Direct valve control for water floors, open-window detection from temperature drops, charts, setup guide, log export and settings backup.",
+    "no": "Direkte ventilstyring for vannbåren gulvvarme, oppdagelse av åpne vinduer fra temperaturfall, grafer, oppsettsguide, loggeksport og sikkerhetskopi av innstillinger."
+  },
+  "0.3.1": {
+    "en": "Fixed rooms wrongly showing a manual temperature, the Why details closing by themselves, and hidden disabled rooms in the overview. Log now only records temperature changes.",
+    "no": "Rettet at rom feilaktig viste manuell temperatur, at Hvorfor-visningen lukket seg selv, og at deaktiverte rom vistes i oversikten. Loggen viser nå bare temperaturendringer."
+  },
+  "0.3.2": {
+    "en": "Removed direct valve control and the motion-in-several-rooms rule, clearer manual override settings, and all times now use the Homey time zone.",
+    "no": "Fjernet direkte ventilstyring og regelen om bevegelse i flere rom, tydeligere innstillinger for manuell overstyring, og alle klokkeslett bruker nå Homeys tidssone."
+  },
+  "0.3.3": {
+    "en": "Starts quickly so the settings page is always reachable, a thermostat belongs to one room only, unreachable thermostats no longer hold up other rooms, winter power limit defaults to 7 kW, and clearer COP and heat-output settings.",
+    "no": "Starter raskt slik at innstillingssiden alltid er tilgjengelig, en termostat hører til ett rom, utilgjengelige termostater holder ikke lenger opp andre rom, vinterens effektgrense er 7 kW som standard, og tydeligere COP- og varmeeffekt-innstillinger."
+  },
+  "0.3.4": {
+    "en": "Power each room can free now uses the measured power of any thermostat that measures it; the heat pump COP only applies to estimated heat output.",
+    "no": "Effekten et rom kan frigjøre bruker nå målt effekt fra alle termostater som måler; varmepumpens COP gjelder bare estimert varmeeffekt."
+  },
+  "0.3.5": {
+    "en": "Overview shows the active mode, tabs open instantly, sensors show when they were last seen, clearer thermal storage choices, new defaults (away 17, holiday 12) and the unused per-thermostat heating type was removed.",
+    "no": "Oversikten viser aktiv modus, faner åpnes umiddelbart, sensorer viser når de sist ble sett, tydeligere valg for varmelagring, nye standarder (borte 17, ferie 12) og den ubrukte varmetypen per termostat er fjernet."
+  },
+  "0.3.6": {
+    "en": "Price shifting is automatic for rooms with high heat storage and open-window detection from temperature drops is automatic for rooms without window sensors; both are explained in the log and details. Removed redundant settings.",
+    "no": "Prisstyring er automatisk for rom med høy varmelagring og oppdagelse av åpne vinduer fra temperaturfall er automatisk for rom uten vindussensor; begge forklares i logg og detaljer. Fjernet overflødige innstillinger."
+  },
+  "0.3.7": {
+    "en": "Clearer wording: says who is home instead of 'the house is home'.",
+    "no": "Tydeligere formuleringer: sier hvem som er hjemme i stedet for 'huset er hjemme'."
+  },
+  "0.3.8": {
+    "en": "Rooms that follow motion explain it: Home mode because of motion, Away without motion, Holiday when nobody has been home for long.",
+    "no": "Rom som følger bevegelse forklarer det: Hjemme-modus på grunn av bevegelse, Borte uten bevegelse, Ferie når ingen har vært hjemme på lenge."
+  },
+  "0.3.9": {
+    "en": "Removed the repeated thermostat temperature from the details in the overview.",
+    "no": "Fjernet den gjentatte termostattemperaturen fra detaljene i oversikten."
+  },
+  "0.3.10": {
+    "en": "An unavailable thermostat is reported once instead of twice.",
+    "no": "En utilgjengelig termostat meldes én gang i stedet for to."
+  },
+  "0.3.11": {
+    "en": "The outdoor temperature curve is now shown as a graph, with the current outdoor temperature marked.",
+    "no": "Utetemperaturkurven vises nå som en graf, med dagens utetemperatur markert."
+  },
+  "0.3.12": {
+    "en": "Clearer manual change settings (a temperature changed directly on a thermostat), and manual temperature and boost now last 4 hours by default.",
+    "no": "Tydeligere innstillinger for manuelle endringer (temperatur endret direkte på en termostat), og manuell temperatur og boost varer nå 4 timer som standard."
+  },
+  "0.3.13": {
+    "en": "Open windows and doors: heating is lowered after 120 seconds and restored after 120 seconds, so people can pass through or air briefly.",
+    "no": "Åpne vinduer og dører: varmen senkes etter 120 sekunder og gjenopprettes etter 120 sekunder, slik at folk kan gå inn og ut eller lufte kort."
+  },
+  "0.3.14": {
+    "en": "The outdoor temperature curve is edited in a table.",
+    "no": "Utetemperaturkurven redigeres i en tabell."
+  },
+  "0.3.15": {
+    "en": "Default power limit in winter months is 10 kW, and other charges default to Lede's current grid energy charge and taxes (24.42 øre/kWh).",
+    "no": "Standard effektgrense i vintermånedene er 10 kW, og andre kostnader har Ledes gjeldende energiledd og avgifter som standard (24,42 øre/kWh)."
+  },
+  "0.3.16": {
+    "en": "Tariff steps are edited in a compact table, and a peak of exactly 5.00 kW now counts in the 5-10 step like at Lede. Winter limit 10 kW and Lede's current other charges are the defaults.",
+    "no": "Trinn i nettleien redigeres i en kompakt tabell, og en topp på nøyaktig 5,00 kW regnes nå i trinnet 5–10 slik som hos Lede. Vintergrense 10 kW og Ledes gjeldende andre kostnader er standard."
+  },
+  "0.3.17": {
+    "en": "Away and holiday temperatures are one value per room instead of one per hour.",
+    "no": "Borte- og ferietemperatur er én verdi per rom i stedet for én per time."
+  },
+  "0.3.18": {
+    "en": "Removed the option to keep Home mode while someone is home in motion rooms: Home with motion, Away without, Holiday when nobody has been home for long.",
+    "no": "Fjernet valget om å holde Hjemme-modus mens noen er hjemme i bevegelsesrom: Hjemme ved bevegelse, Borte uten, Ferie når ingen har vært hjemme på lenge."
+  },
+  "0.4.0": {
+    "en": "Dry-run mode is gone: Heatmind controls every enabled room as soon as the app is installed.",
+    "no": "Prøvekjøring er fjernet: Heatmind styrer alle aktiverte rom så snart appen er installert."
+  },
+  "0.4.1": {
+    "en": "A room that is switched off no longer stays listed in the overview.",
+    "no": "Et rom som er slått av blir ikke lenger stående i oversikten."
+  },
+  "0.4.2": {
+    "en": "Adding room devices is faster and clearer: uses the cached device list and the settings explain where to add them.",
+    "no": "Å legge til romenheter er raskere og tydeligere: bruker mellomlagret enhetsliste, og innstillingene forklarer hvor man legger dem til."
+  },
+  "0.4.3": {
+    "en": "A room without a thermostat is never kept, listed or selectable.",
+    "no": "Et rom uten termostat beholdes, vises og kan aldri velges."
+  },
+  "0.4.4": {
+    "en": "Presence times are correct (away counts from the moment someone left), times on other days show the date, and rooms show whether they are warming up, cooling down or on target.",
+    "no": "Tidspunkt for tilstedeværelse er riktige (borte regnes fra øyeblikket noen dro), tidspunkt på andre dager viser dato, og rom viser om de varmes opp, kjøles ned eller er på mål."
+  },
+  "0.5.0": {
+    "en": "Home temperatures have separate weekday and weekend tables, and every hour is coloured from cold (blue) to warm (red).",
+    "no": "Hjemmetemperaturer har egne tabeller for hverdager og helg, og hver time er farget fra kald (blå) til varm (rød)."
+  },
+  "0.5.1": {
+    "en": "Room devices and pick-lists use just the room name, without the floor in front.",
+    "no": "Romenheter og valglister bruker bare romnavnet, uten etasje foran."
+  },
+  "0.5.2": {
+    "en": "Heatmind's own room devices are never listed or used as thermostats.",
+    "no": "Heatminds egne romenheter vises og brukes aldri som termostater."
+  },
+  "0.5.3": {
+    "en": "Tariff prices in whole kroner with a trash icon to delete a step, and the copy buttons for weekday and weekend temperatures were removed.",
+    "no": "Priser i nettleien i hele kroner med søppelkasseikon for å slette et trinn, og kopieringsknappene for hverdags- og helgetemperaturer er fjernet."
+  },
+  "0.5.4": {
+    "en": "The setup tab is called Setup, and the labels for manual changes are shorter.",
+    "no": "Fanen for oppsett heter Oppsett, og ledetekstene for manuelle endringer er kortere."
+  },
+  "0.6.0": {
+    "en": "Preheating uses the learned room model (actual indoor temperature, wanted temperature and outdoor temperature), and the model is refitted every hour with newer data weighing more.",
+    "no": "Forvarmingen bruker den lærte romtmodellen (faktisk innetemperatur, ønsket temperatur og utetemperatur), og modellen tilpasses hver time der nyere data teller mest."
+  }
+}

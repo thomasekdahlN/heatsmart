@@ -1,0 +1,262 @@
+export type Lang = 'en' | 'no';
+export type Mode = 'home' | 'away' | 'holiday';
+export type HeatingType = 'hydronic' | 'electric' | 'other';
+export type ThermalPreset = 'high' | 'medium' | 'low';
+export type PriceZone = 'NO1' | 'NO2' | 'NO3' | 'NO4' | 'NO5';
+export type PriceLevel = 'cheap' | 'normal' | 'expensive';
+export type ContactKind = 'window' | 'exteriorDoor' | 'interiorDoor';
+export type OtherwiseMode = 'follow' | 'away' | 'holiday';
+/** What the user can pick on a room device. */
+export type ZoneModeChoice = 'auto' | Mode | 'boost';
+/** What a room can be displaying/doing. */
+export type ZoneState = Mode | 'preheat' | 'window' | 'manual' | 'boost' | 'shed';
+
+export interface ScheduleEntry {
+  id: string;
+  enabled: boolean;
+  weeks: 'every' | 'odd' | 'even';
+  /** 0 = Sunday .. 6 = Saturday */
+  arrivalDay: number;
+  arrivalTime: string;
+  departureDay: number;
+  departureTime: string;
+}
+
+export interface ScheduleException {
+  id: string;
+  /** YYYY-MM-DD, inclusive, local date */
+  from: string;
+  to: string;
+  present: boolean;
+}
+
+export type PersonSource =
+  | { type: 'user'; id: string }
+  | { type: 'device'; id: string }
+  | { type: 'manual'; id: string };
+
+export interface PersonConfig {
+  id: string;
+  name: string;
+  source: PersonSource;
+  countsForHouse: boolean;
+  schedule: ScheduleEntry[];
+  exceptions: ScheduleException[];
+}
+
+export type PresenceRule =
+  | { type: 'house' }
+  | { type: 'people'; personIds: string[]; match: 'any' | 'all'; otherwise: OtherwiseMode }
+  | { type: 'minPeople'; min: number; pool: 'all' | 'selected'; personIds: string[]; otherwise: OtherwiseMode }
+  | { type: 'micro'; holdMinutes: number };
+
+export interface ThermostatRef {
+  deviceId: string;
+  enabled: boolean;
+}
+
+export interface ContactRef {
+  deviceId: string;
+  kind: ContactKind;
+}
+
+export interface ZoneShedConfig {
+  /** may Heatmind lower this room to keep under the capacity limit */
+  enabled: boolean;
+  /** null = automatic ordering; otherwise a comfort cost (lower = shed earlier) */
+  priority: number | null;
+  maxMinutes: number;
+  maxDropC: number;
+  /** heat output in kW used for the sheddable-load estimate; null = measured/default */
+  nominalKw: number | null;
+  /** minutes until lowering this room shows up as lower power (null = automatic from heating type) */
+  lagMinutes: number | null;
+}
+
+export interface TariffStep {
+  fromKw: number;
+  /** null = no upper bound */
+  toKw: number | null;
+  priceNok: number;
+}
+
+export interface CapacityConfig {
+  enabled: boolean;
+  meterDeviceId: string | null;
+  /** optional device whose measure_power is the heating plant (heat pump), for the sheddable estimate */
+  plantDeviceId: string | null;
+  /** kW limit per calendar month, index 0 = January; 0 = no limit */
+  limitsKw: number[];
+  /** 3 = winter months default to 10 kW (set when the defaults were last applied) */
+  defaultsVersion: number;
+  tiers: TariffStep[];
+  /** how many of the highest daily peaks are averaged */
+  topDays: number;
+  /** start shedding when the projected hour mean exceeds limit × (1 − buffer) */
+  bufferPct: number;
+}
+
+export interface PriceConfig {
+  type: 'spot' | 'fixed';
+  zone: PriceZone;
+  vatPct: number;
+  /** NOK per kWh incl. VAT */
+  fixedNokPerKwh: number;
+  /** grid energy charge, taxes etc. in NOK per kWh */
+  otherChargesNok: number;
+  /** 2 = other charges default to Lede's current grid energy charge and taxes */
+  defaultsVersion: number;
+  maxOverheatC: number;
+  coastDropC: number;
+}
+
+export interface ZoneConfig {
+  id: string;
+  name: string;
+  enabled: boolean;
+  heatingType: HeatingType;
+  preset: ThermalPreset;
+  /** null = use preset seed */
+  coastHours: number | null;
+  heatUpHours: number | null;
+  thermostats: ThermostatRef[];
+  contacts: ContactRef[];
+  motionDeviceIds: string[];
+  tempSensorId: string | null;
+  rule: PresenceRule;
+  /** 2 = defaults were last applied with away 17 and holiday 12 */
+  setpointsVersion: number;
+  /**
+   * Home: a temperature for each hour (index = local hour), one table for weekdays (Mon-Fri) and one for weekends (Sat-Sun).
+   * Away and holiday: one temperature for the whole period.
+   */
+  setpoints: { home: number[]; homeWeekend: number[]; away: number; holiday: number };
+  minTemp: number;
+  maxTemp: number;
+  /** null = global window setpoint */
+  windowSetpoint: number | null;
+  weather: { scale: number; relaxOnWarmDays: boolean };
+  shed: ZoneShedConfig;
+}
+
+export interface CurvePoint {
+  /** smoothed outdoor temperature, °C */
+  t: number;
+  /** setpoint offset, °C */
+  offset: number;
+}
+
+export interface ClimateConfig {
+  outdoorDeviceId: string | null;
+  useForecast: boolean;
+  curve: CurvePoint[];
+  seasonEnabled: boolean;
+}
+
+export interface Config {
+  version: 1;
+  persons: PersonConfig[];
+  zones: ZoneConfig[];
+  presence: {
+    awayDelayMin: number;
+    holidayAfterHours: number;
+    forcedHomeHours: number;
+  };
+  climate: ClimateConfig;
+  /** 2 = both delays default to 120 seconds, so people can pass through a door or air briefly */
+  windows: { openDelaySec: number; closeDelaySec: number; setpoint: number; defaultsVersion: number };
+  manualOverrideMinutes: number;
+  modeOverrideHours: number;
+  boostHours: number;
+  /** 2 = manual temperature and boost last 4 hours by default */
+  overridesVersion: number;
+  capacity: CapacityConfig;
+  price: PriceConfig;
+  learning: { enabled: boolean };
+  /** heat pump efficiency (COP) for water-floor heating; electric floors are 1 by definition */
+  savings: { copHydronic: number };
+  /** the setup wizard has been completed */
+  onboarded: boolean;
+}
+
+export interface PersonState {
+  id: string;
+  name: string;
+  state: Mode;
+  /** ms epoch when the person entered this state */
+  since: number;
+  /** raw presence from the source, null = unknown */
+  present: boolean | null;
+  /** when the person left, while they are away (or in the grace period before counting as away) */
+  leftAt: number | null;
+  countsForHouse: boolean;
+}
+
+export type HouseSource = 'persons' | 'forced' | 'none';
+
+export interface HouseState {
+  mode: Mode;
+  since: number;
+  source: HouseSource;
+}
+
+export type ReasonCode =
+  | 'base'
+  | 'rule.house'
+  | 'rule.people.home'
+  | 'rule.people.notHome'
+  | 'rule.minPeople.ok'
+  | 'rule.minPeople.low'
+  | 'rule.micro.active'
+  | 'rule.micro.idle'
+  | 'override.mode'
+  | 'override.boost'
+  | 'preheat'
+  | 'weather.offset'
+  | 'weather.relax'
+  | 'window.open'
+  | 'window.drop'
+  | 'rule.micro.recent'
+  | 'rule.micro.never'
+  | 'rule.micro.holiday'
+  | 'manual.target'
+  | 'shed.capacity'
+  | 'price.cheap'
+  | 'price.expensive'
+  | 'clamp.min'
+  | 'clamp.max'
+  | 'disabled'
+  | 'warn.tempStale'
+  | 'warn.noPersons'
+  | 'warn.outdoorStale'
+  | 'warn.noThermostat'
+  | 'warn.thermostatUnavailable'
+  | 'warn.deviceUnavailable';
+
+export interface Reason {
+  code: ReasonCode;
+  params?: Record<string, string | number>;
+}
+
+export interface Decision {
+  target: number;
+  state: ZoneState;
+  /** the mode before overrides: what the presence rule says */
+  zoneMode: Mode;
+  reasons: Reason[];
+  warnings: Reason[];
+  /** target before a capacity shed was applied (same as target when not shed) */
+  unshedTarget: number;
+  /** index into reasons of the decisive one (headline) */
+  headline: number;
+}
+
+export interface OverrideMode {
+  mode: Mode | 'boost';
+  until: number;
+}
+
+export interface OverrideTarget {
+  target: number;
+  until: number;
+}

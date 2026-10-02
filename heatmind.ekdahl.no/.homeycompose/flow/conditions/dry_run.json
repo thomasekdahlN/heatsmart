@@ -1,0 +1,11 @@
+{
+  "title": {
+    "en": "Heatmind is in dry-run",
+    "no": "Heatmind er i prøvekjøring"
+  },
+  "titleFormatted": {
+    "en": "Heatmind !{{is|is not}} in dry-run",
+    "no": "Heatmind !{{er|er ikke}} i prøvekjøring"
+  },
+  "hidden": true
+}

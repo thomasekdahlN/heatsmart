@@ -1,0 +1,13 @@
+{
+  "title": { "en": "A room changed state or target", "no": "Et rom endret status eller måltemperatur" },
+  "titleFormatted": { "en": "[[zone]] changed state or target", "no": "[[zone]] endret status eller måltemperatur" },
+  "args": [
+    { "type": "autocomplete", "name": "zone", "placeholder": { "en": "Room", "no": "Rom" } }
+  ],
+  "tokens": [
+    { "name": "zone", "type": "string", "title": { "en": "Room", "no": "Rom" }, "example": { "en": "Livingroom", "no": "Stue" } },
+    { "name": "state", "type": "string", "title": { "en": "State", "no": "Status" }, "example": { "en": "away", "no": "away" } },
+    { "name": "target", "type": "number", "title": { "en": "Target temperature", "no": "Måltemperatur" }, "example": 21 },
+    { "name": "reason", "type": "string", "title": { "en": "Reason", "no": "Årsak" }, "example": { "en": "Away 18°C. House is away since 08:12", "no": "Borte 18°C. Huset er borte siden 08:12" } }
+  ]
+}
