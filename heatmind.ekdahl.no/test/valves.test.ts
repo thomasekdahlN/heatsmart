@@ -122,8 +122,8 @@ describe('Director drop detection (automatic without a window sensor)', () => {
       await vi.advanceTimersByTimeAsync(MIN);
     }
     expect(d.getSnapshot('living')?.state).toBe('window');
-    expect(d.getSnapshot('living')?.reasonShort).toMatch(/fell quickly/);
-    expect(d.getLog()[0].text).toMatch(/12°C\. Open window assumed/); // the log says why
+    expect(d.getSnapshot('living')?.reasonShort).toMatch(/Open window \(sudden temperature drop\)/);
+    expect(d.getLog()[0].text).toMatch(/12°C\. Open window \(sudden temperature drop\)/); // the log says why
     await d.stop();
   });
 

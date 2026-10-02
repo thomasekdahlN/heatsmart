@@ -171,8 +171,8 @@ function viewOverview() {
   for (const z of st.zones.filter((x) => x.enabled)) {
     const tr = trend(z);
     html += `<div class="card" style="border-left:4px solid ${tr.color}"><div class="row"><b class="grow">${esc(z.name)}</b>
-      <span>${z.roomTemp === null ? '–' : z.roomTemp.toFixed(1)}°C → <b>${z.target === null ? '–' : z.target + '°C'}</b></span>${tr.html}<span class="badge ${z.state === 'window' || z.state === 'manual' ? 'warn' : ''}">${esc(z.stateLabel)}</span></div>
-      <div class="muted">${esc(T('ui.room.mode', { mode: T('ui.mode.' + z.modeChoice) }))} · ${esc(z.reasonShort)}</div>`;
+      <span>${z.roomTemp === null ? '–' : z.roomTemp.toFixed(1)}°C → <b>${z.target === null ? '–' : z.target + '°C'}</b></span>${tr.html}</div>
+      <div class="muted">${esc(z.reasonShort)}</div>`;
     if (z.enabled) {
       html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary><ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}${z.warnings.map((r) => `<li>⚠ ${esc(r)}</li>`).join('')}</ul></details>`;
     }
@@ -367,7 +367,7 @@ function roomCard(z, i) {
   let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleRoom" data-id="${esc(z.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(z.name)}</b>${chk(p + '.enabled', z.enabled, T('ui.enabled'))}</div>`;
   const snap = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   if (snap && snap.enabled) {
-    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}<span class="badge ${snap.state === 'window' || snap.state === 'manual' ? 'warn' : ''}">${esc(snap.stateLabel)}</span></div><div class="muted">${esc(snap.reasonShort)}</div>`;
+    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>`;
     h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : ''}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}</div>`;
   }
   if (!open) return h + '</div>';

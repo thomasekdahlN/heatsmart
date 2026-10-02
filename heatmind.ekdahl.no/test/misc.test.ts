@@ -149,17 +149,36 @@ describe('i18n and reasons', () => {
   });
   it('renders a decision in both languages', () => {
     const d = evaluateZone(ctx({ windowActive: true, windowSince: Date.parse('2026-01-14T10:50:00Z') }));
-    expect(renderDecision('en', d).short).toMatch(/^Window open 12°C\. Window open since 11:50/);
-    expect(renderDecision('no', d).short).toMatch(/^Vindu åpent 12°C\./);
+    expect(renderDecision('en', d).short).toBe('Someone is home · Window open');
+    expect(renderDecision('no', d).short).toBe('Noen er hjemme · Åpent vindu');
   });
 
   it('says who is home instead of "the house is home"', () => {
     const r = (lang: 'en' | 'no', source: string, mode: string, since = '08:12') => renderReason(lang, { code: 'rule.house', params: { mode, source, since } });
-    expect(r('en', 'persons', 'home')).toBe('Someone is home (since 08:12)');
-    expect(r('no', 'persons', 'home')).toBe('Noen er hjemme (siden 08:12)');
-    expect(r('no', 'persons', 'away')).toBe('Ingen er hjemme (siden 08:12)');
-    expect(r('no', 'persons', 'holiday')).toBe('Ingen har vært hjemme på lenge (siden 08:12)');
-    expect(r('no', 'forced', 'away')).toBe('Husmodus satt manuelt til Borte (siden 08:12)');
-    expect(r('en', 'none', 'home', '–')).toMatch(/No people are set up/);
+    expect(r('en', 'persons', 'home')).toBe('Someone is home');
+    expect(r('no', 'persons', 'home')).toBe('Noen er hjemme');
+    expect(r('no', 'persons', 'away')).toBe('Ingen er hjemme');
+    expect(r('no', 'persons', 'holiday')).toBe('Ferie');
+    expect(r('no', 'forced', 'away')).toBe('Satt manuelt til Borte');
+    expect(r('en', 'none', 'home', '–')).toBe('No people set up');
+    // the house card still says since when
+    const house = renderReason('no', { code: 'rule.house', params: { mode: 'home', source: 'persons', since: '08:12' } }, false);
+    expect(house).toBe('Noen er hjemme (siden 08:12)');
+  });
+
+  it('the short status is the presence reason plus at most one small extra, with no times', () => {
+    const home = { mode: 'home' as const, since: Date.UTC(2026, 0, 14, 7), source: 'persons' as const };
+    const plain = renderDecision('no', evaluateZone(ctx({ house: home })));
+    expect(plain.short).toBe('Noen er hjemme');
+    const boost = renderDecision('no', evaluateZone(ctx({ house: home, modeOverride: { mode: 'boost', until: Date.UTC(2030, 0, 1) } })));
+    expect(boost.short).toBe('Noen er hjemme · Boost');
+    const shed = renderDecision('no', evaluateZone(ctx({ house: home, shed: { dropC: 2, projectedKw: 6, limitKw: 5 } })));
+    expect(shed.short).toBe('Noen er hjemme · Senket for å holde effektgrensen');
+    const people = renderDecision('no', evaluateZone(ctx({ persons: [{ id: 'l', name: 'Lilje', state: 'home', since: 1, present: true, leftAt: null, countsForHouse: true }] }, { rule: { type: 'people', personIds: ['l'], match: 'any', otherwise: 'follow' } })));
+    expect(people.short).toBe('Lilje er hjemme');
+    const any = [plain, boost, shed, people].map((x) => x.short).join(' ');
+    expect(any).not.toMatch(/\d{1,2}:\d{2}|siden|kl\./);
+    for (const x of [plain, boost, shed, people]) expect((x.short.match(/hjemme/gi) ?? []).length).toBeLessThanOrEqual(1); // never repeated within one status
+    expect(any).not.toMatch(/Modus|modus/);
   });
 });

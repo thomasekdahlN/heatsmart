@@ -585,7 +585,7 @@ export class Director {
       since: this.house.since,
       source: this.house.source,
       forced: this.house.source === 'forced',
-      reason: renderReason(lang, { code: 'rule.house', params: { mode: this.house.mode, source: this.house.source, since: this.house.since > 0 ? formatWhen(this.house.since, this.now(), tz) : '–' } }),
+      reason: renderReason(lang, { code: 'rule.house', params: { mode: this.house.mode, source: this.house.source, since: this.house.since > 0 ? formatWhen(this.house.since, this.now(), tz) : '–' } }, false),
       persons: this.personStates.map((p) => ({ id: p.id, name: p.name, state: p.state, since: p.since, present: p.present, leftAt: p.leftAt })),
       projectedKw: this.guard.getSnapshot().projectedKw,
       monthPeakKw: this.guard.getSnapshot().monthPeakWithCurrentKw,

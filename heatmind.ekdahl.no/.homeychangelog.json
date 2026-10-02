@@ -130,5 +130,9 @@
   "0.6.1": {
     "en": "Manual changes and the away delay are set in hours, manual home mode moved to manual changes, trash icon in the curve table, numbers right-aligned.",
     "no": "Manuelle endringer og tid før borte settes i timer, manuell hjemme-modus flyttet til manuelle endringer, søppelkasseikon i kurvetabellen og tall høyrejustert."
+  },
+  "0.7.0": {
+    "en": "Short status per room: who is home, plus a small extra when the window, power limit, boost or similar changed the temperature. No times or repeated mode names.",
+    "no": "Kort status per rom: hvem som er hjemme, pluss en liten ekstra tekst når vindu, effektgrense, boost eller lignende har endret temperaturen. Ingen klokkeslett eller gjentatte modusnavn."
   }
 }

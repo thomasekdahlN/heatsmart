@@ -1,16 +1,24 @@
 import { Decision, Lang, Reason, ZoneState } from './types';
 import { t } from './i18n';
 
-/** Translates a single reason; params named "mode" are localized state names. */
-export function renderReason(lang: Lang, reason: Reason): string {
+/**
+ * Translates a single reason; params named "mode" are localized state names.
+ * `rule.house` says who is home (never "the house is home") and only mentions since when `withSince` is set.
+ */
+export function renderReason(lang: Lang, reason: Reason, short = true): string {
   if (reason.code === 'rule.house') {
-    // says who is home, never that "the house is home"
     const p = reason.params ?? {};
     const mode = String(p.mode);
-    const since = p.since && p.since !== '–' ? ` (${t(lang, 'house.since', { since: String(p.since) })})` : '';
-    if (p.source === 'none') return t(lang, 'house.none');
-    if (p.source === 'forced') return `${t(lang, 'house.forced', { mode: t(lang, `state.${mode}`) })}${since}`;
-    return `${t(lang, `house.state.${mode}`)}${since}`;
+    if (!short) {
+      // the house card: who is home, and since when
+      const since = p.since && p.since !== '–' ? ` (${t(lang, 'house.since', { since: String(p.since) })})` : '';
+      if (p.source === 'none') return t(lang, 'house.none');
+      if (p.source === 'forced') return `${t(lang, 'house.forced', { mode: t(lang, `state.${mode}`) })}${since}`;
+      return `${t(lang, `house.state.${mode}`)}${since}`;
+    }
+    if (p.source === 'none') return t(lang, 'reason.rule.house.none');
+    if (p.source === 'forced') return t(lang, 'reason.rule.house.forced', { mode: t(lang, `state.${mode}`) });
+    return t(lang, `reason.rule.house.${mode}`);
   }
   const vars: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(reason.params ?? {})) {
@@ -31,10 +39,19 @@ export interface RenderedDecision {
   warnings: string[];
 }
 
+/** Reasons that change the temperature on top of who is home; they get a small extra text. */
+const EXTRA = new Set(['override.mode', 'override.boost', 'preheat', 'price.cheap', 'price.expensive', 'window.open', 'window.drop', 'shed.capacity', 'manual.target']);
+
+/**
+ * Short status: why the room is at this temperature, in as few words as possible: the presence reason
+ * ("Lilje er hjemme", "Ingen bevegelse i rommet"), plus one small extra when something else changed the temperature
+ * (window, power limit, boost, manual, preheat, price). No times, no repeated mode names.
+ */
 export function renderDecision(lang: Lang, d: Decision): RenderedDecision {
-  const head = d.reasons[d.headline] ?? d.reasons[0];
   const warnings = d.warnings.map((w) => renderReason(lang, w));
-  let short = `${stateLabel(lang, d.state)} ${d.target}°C. ${head ? renderReason(lang, head) : ''}`.trim();
-  if (short.length > 140) short = `${short.slice(0, 137)}...`;
-  return { short, full: d.reasons.map((r) => renderReason(lang, r)), warnings };
+  const parts: string[] = [];
+  if (d.reasons[0]) parts.push(renderReason(lang, d.reasons[0]));
+  const head = d.reasons[d.headline];
+  if (head && d.headline > 0 && EXTRA.has(head.code)) parts.push(renderReason(lang, head));
+  return { short: parts.join(' · '), full: d.reasons.map((r) => renderReason(lang, r)), warnings };
 }
