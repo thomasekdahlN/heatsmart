@@ -1,20 +1,20 @@
 # Heatmind: specification and implementation (as built)
 
-Status: **v0.5.0, 2026-10-02.** This document describes what is actually implemented in `heatmind.ekdahl.no/`, not what was once planned. Earlier ideas that were built and then removed are listed in section 14.
+Status: **v0.6.1, 2026-10-02.** This document describes what is actually implemented in `heatmind.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
-- App id `no.ekdahl.heatmind`, Homey Pro (local platform), Apps SDK v3, TypeScript, `homey:manager:api`.
+- App id `no.ekdahl.heatmind`, Homey Pro (local platform), Apps SDK v3, TypeScript, permission `homey:manager:api`.
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
-- Installed on the owner's Homey Pro (2023). Tests: 147 unit tests (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`.
-- Store images are generated placeholders.
+- Source: <https://github.com/thomasekdahlN/heatmind> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not published in the Homey App Store.
+- Tests: 156 unit tests (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
 Heatmind lowers the electricity bill in a Norwegian home in two ways: fewer kWh (setpoints follow who is home, weather, open windows, price) and lower peak kW (the monthly capacity tariff, "kapasitetsledd").
 
-- **Director, not thermostat.** Heatmind only sets the **target temperature** on existing thermostats, physical and virtual. The thermostat (or its floor sensor logic) stays in charge of the heating itself. Heatmind never switches valves or relays.
+- **Director, not thermostat.** Heatmind only sets the **target temperature** on existing thermostats, physical and virtual. The thermostat (or its own floor-sensor logic) stays in charge of the heating itself. Heatmind never switches valves or relays.
 - **Always explainable.** Every room has an ordered list of reasons; the most decisive one is the headline. Warnings are shown only in the "Why this temperature?" details.
 - **Active by default.** Heatmind controls every room that is added and enabled, as soon as the app is installed. There is no dry-run mode.
-- **Manual wins for a limited time.** A change made by hand is respected for a configurable time, then Heatmind takes over again.
+- **Manual wins for a limited time.** A change made by hand is respected for a configurable number of hours, then Heatmind takes over again.
 - **Fail safe.** Writes are rounded to the device step, rate-limited and use hysteresis; unreachable thermostats are backed off; a disabled or removed room gets its original setpoint back.
 
 ## 2. Architecture
@@ -23,15 +23,15 @@ Heatmind lowers the electricity bill in a Norwegian home in two ways: fewer kWh 
 app.ts, api.ts                      wiring, settings-page endpoints
 lib/Director.ts                     orchestrates everything: tick every minute + on events
 lib/engine/pipeline.ts              pure decision pipeline (room context -> target + reasons)
-lib/engine/{climate,thermal,window,drop}.ts   curve math, thermal seeds, debounce, drop detector
+lib/engine/{climate,thermal,setpoints,window,drop}.ts   curve math, room model use, weekday/weekend table, debounce, drop detector
 lib/presence/{PresenceModel,schedule}.ts      person/house state, odd/even-week schedules
 lib/capacity/{HourAccumulator,peaks,shedPlanner,CapacityGuard}.ts   power limit guard
 lib/price/PriceService.ts           spot prices (hvakosterstrommen.no) or fixed price
 lib/climate/{ClimateService,met}.ts outdoor sensor + MET forecast
-lib/learning/{analyze,LearningService}.ts     thermal learning, 5-minute samples
+lib/learning/{model,analyze,LearningService}.ts   room model, hourly fit, samples
 lib/savings.ts                      savings ledger and estimate
 lib/Actuator.ts                     writes target temperatures, restore on release
-lib/adapters/thermostat.ts          thermostat families, heating-type suggestion, contact-name suggestion
+lib/adapters/thermostat.ts          thermostat families, heating-type suggestion, contact-name suggestion, Heatmind's own devices
 lib/gateway/{DeviceGateway,HomeyApiGateway}.ts   the only door to other devices (homey-api)
 lib/{config,types,messages,uiMessages,i18n,Reasons,EventLog,time}.ts
 drivers/room, drivers/house         room device (tile) and house device
@@ -42,6 +42,7 @@ settings/index.html                 settings page, vanilla JS, no build step
 - The Director starts quickly (returns when the device list is loaded) and runs the first evaluation in the background, so the settings page is reachable at once. Writes to all rooms run in parallel; a thermostat that fails to answer is not retried for 5 minutes.
 - All times use the **Homey time zone** (`homey.clock.getTimezone()`, falling back to UTC); the settings page receives the time zone from the app and formats every time with it. Times on other days show the date (`dd.mm HH:mm`).
 - Persisted state: `config`, `runtime` (person timers, overrides, original setpoints), `log`, `climate`, `capacity`, `prices`, `savings` in `homey.settings`; learning samples in `/userdata/learning.json`.
+- Heatmind's own room and house devices are never listed or used as inputs (they look like thermostats but are Heatmind's output).
 
 ## 2b. Diagrams
 
@@ -63,6 +64,8 @@ flowchart LR
   DIR["Director\n(tick every minute + on events)"]
   ENG["Pipeline\n(pure decision per room)"]
   GUARD["CapacityGuard\n(every 10 s)"]
+  LEARN["LearningService\n(room model, refit hourly)"]
+  SAV["Savings ledger"]
   ACT["Actuator\n(set target temperature)"]
   UI["Settings page,\nroom + house devices,\nflow cards"]
   TH --> GW
@@ -75,11 +78,39 @@ flowchart LR
   DIR --> ENG
   ENG --> DIR
   DIR <--> GUARD
+  DIR <--> LEARN
+  DIR --> SAV
   DIR --> ACT
   ACT --> GW
   GW --> TH
   DIR --> UI
   UI --> DIR
+```
+
+### Start-up and one evaluation round
+
+```mermaid
+sequenceDiagram
+  participant H as Homey
+  participant A as App
+  participant D as Director
+  participant G as Gateway
+  H->>A: onInit
+  A->>D: start (background)
+  D->>G: load devices, zones, users
+  G-->>D: device list
+  D->>D: drop own devices, dedupe thermostats,\nprune rooms without a thermostat
+  D-->>A: ready (settings page and devices work now)
+  loop every minute and on device events
+    D->>G: refresh users (full refresh every 5 min)
+    D->>D: climate, price, people, house state
+    D->>D: pipeline for every enabled room
+    D->>G: write target temperatures (rooms in parallel)
+    D->>D: log a changed temperature + reason,\nsample for learning, add savings
+  end
+  loop every 10 s
+    D->>D: power guard reads the meter
+  end
 ```
 
 ### Decision pipeline for one room
@@ -89,7 +120,7 @@ flowchart TD
   A["1. Presence rule\nhouse / people / min people / motion"] --> B["2. Chip override on the room?\nHome, Away, Holiday, Boost"]
   B --> C["3. Base setpoint\nHome: weekday or weekend table by hour\nAway / Holiday: one value"]
   C --> D{"4. Room not Home and\nan arrival is expected?"}
-  D -- "yes, within lead time" --> D1["Preheat to the Home\ntemperature of the arrival day"]
+  D -- "now is later than arrival minus\nthe room model's heat-up time" --> D1["Preheat to the Home temperature\nof the arrival day"]
   D -- no --> E
   D1 --> E["5. Weather: outdoor curve,\nseason, warm-morning relax\n(not Holiday / Boost)"]
   E --> F{"6. Spot price and\nHigh heat storage?"}
@@ -110,13 +141,30 @@ flowchart TD
   J --> K["Target + ordered reasons\n(headline = decisive reason)"]
 ```
 
+### The room model: learning and preheating
+
+```mermaid
+flowchart TD
+  S["Every 5 min per room:\nactual room temperature,\nwanted temperature,\noutdoor temperature,\nis it heating?"] --> R["Samples, kept 14 days\n(window open = excluded)"]
+  R --> F["Every hour: fit the model on 30-minute windows\nΔT/Δt = H · heating − k · (T − Tout)\nnewer data weighs more (half-life 7 days),\nthe preset acts as prior"]
+  SIG{"Heating signal?"} -- "yes (vt_onoff, thermostat_state, power)" --> R
+  SIG -- "no" --> INF["Wanted temperature decides:\nclearly below = heating,\nabove = not heating"] --> R
+  F --> U{"Enough data with and without heating?"}
+  U -- yes --> M["Learned k and H\n(shown as 'learned')"]
+  U -- no --> P["Preset k and H\n(from the thermal storage choice)"]
+  PIN["Hours typed by the user"] --> O["Pinned values win"]
+  M --> O
+  P --> O
+  O --> L["Preheat lead time =\ntime for the model to take the room from\nthe actual temperature to the wanted one\nat today's outdoor temperature\n+10 % + 15 min, max 12 h"]
+```
+
 ### Who is home
 
 ```mermaid
 stateDiagram-v2
   [*] --> Home
-  Home --> Home: leaves, but back within 30 min\n(shown as home since the last arrival)
-  Home --> Away: absent for 30 min\n(counted from when they left)
+  Home --> Home: leaves, but back within 0.5 h\n(shown as home since the last arrival)
+  Home --> Away: absent for 0.5 h\n(counted from when they left)
   Away --> Holiday: absent for 12 h
   Away --> Home: arrives
   Holiday --> Home: arrives
@@ -166,7 +214,21 @@ sequenceDiagram
   T-->>D: target_temperature event
   D->>D: not an echo of Heatmind's own write?\ndiffers from what Heatmind would set?
   D->>R: "Set by hand to 22 °C. Heatmind takes over at 13:40"
-  Note over D: after 4 h (configurable) the pipeline\nsets the temperature again
+  Note over D: after 4 hours (configurable) the pipeline\nsets the temperature again
+```
+
+### Settings page
+
+```mermaid
+flowchart LR
+  OV["Overview\nmode, who is home, power gauge,\nsavings, charts, active rooms\n(warming / cooling / on target)"]
+  RM["Rooms\nstatus + mode chips,\nall room settings,\ncoloured weekday and weekend tables"]
+  PE["People\nsources, odd/even-week\nschedules, exceptions"]
+  EN["Energy\npower limits, tariff table,\nprice, other charges, COP, learning"]
+  CL["Climate & timing\noutdoor sensor, curve table + graph,\npresence timers, window delays,\nmanual changes (hours)"]
+  LG["Log\nset-temperature changes\nand why, CSV"]
+  SU["Setup\nsetup guide, backup"]
+  OV --- RM --- PE --- EN --- CL --- LG --- SU
 ```
 
 ## 3. Rooms (zones)
@@ -174,15 +236,15 @@ sequenceDiagram
 - A Heatmind room is a Homey zone **with at least one thermostat placed directly in it**. A thermostat belongs to one room only (the zone it is placed in, never its parent). **A room without a thermostat never exists**: it is pruned at start and on save, never listed, never selectable, and cannot be created.
 - A room controls **all** its thermostats (each can be switched off). It can be switched off as a whole; its thermostats then get their original setpoints back.
 - Per room: heating type (**hydronic** = water floor, **electric**, other; suggested from the thermostat family and confirmed by the user), thermal storage preset (**High** concrete/tile, **Medium** parquet on concrete/light screed, **Low** wood/laminate/vinyl) with optional pinned heat-up and cool-down hours, presence rule, comfort temperatures, limits, window setpoint, weather scale, power-guard settings.
-- Comfort temperatures: **Home** has a table of 24 hourly values for **weekdays (Mon–Fri)** and a separate table for **weekends (Sat–Sun)**; in the settings every hour cell is coloured from the room's coldest (blue) to warmest (red) hour, and there are buttons to copy one table to the other. **Away** and **Holiday** are one value each for the whole period. Defaults: Home 21 °C 06–23 and 19 °C at night in both tables, **Away 17 °C, Holiday 12 °C**; min 10, max 26. Preheat uses the table of the arrival day.
-- Sensors (suggested from the Homey zone including child zones; every pick-list shows when a device was last seen, or "unavailable"): window/door contacts classified as **Window**, **Exterior door** or **Interior door** (suggested from the name, confirmed by the user; interior doors are ignored for heating), motion sensors, optional room-temperature sensor (otherwise the thermostats' readings).
-- Room device (driver `room`, class thermostat): target temperature (setting it by hand = manual override), measured temperature, mode picker (Auto/Home/Away/Holiday/Boost), state and a short reason line. Optional; added via Devices > + > Heatmind > Room. Control works without it.
+- Comfort temperatures: **Home** has a table of 24 hourly values for **weekdays (Mon–Fri)** and a separate table for **weekends (Sat–Sun)**; in the settings every hour cell is coloured from the room's coldest (blue) to warmest (red) hour. **Away** and **Holiday** are one value each for the whole period. Defaults: Home 21 °C 06–23 and 19 °C at night in both tables, **Away 17 °C, Holiday 12 °C**; min 10, max 26. Preheat uses the table of the arrival day.
+- Sensors (suggested from the Homey zone including child zones; every pick-list shows when a device was last seen, or "unavailable"; names show only the room, never the floor): window/door contacts classified as **Window**, **Exterior door** or **Interior door** (suggested from the name, confirmed by the user; interior doors are ignored for heating), motion sensors, optional room-temperature sensor (otherwise the thermostats' readings).
+- Room device (driver `room`, class thermostat): target temperature (setting it by hand = manual override), measured temperature, mode picker (Auto/Home/Away/Holiday/Boost), state and a short reason line. Optional; added in Homey via Devices > + > **Heatmind** (listed under "Dine merker") > Room. Control works without it.
 - House device (driver `house`): mode picker (Auto/Home/Away/Holiday), state sentence, reason, expected hour average, month peak, number of rooms lowered.
 
 ## 4. People and house state
 
 - Person sources: **Homey user** (`present`), **presence device** (any device with a boolean `presence`, e.g. Smart Presence; `lastseen_datetime` seeds the departure time), **manual** (set from flows).
-- A person is **home** while present; after leaving they stay "home" for the away delay (default 30 min, jitter guard), then **away**; after the holiday delay (default 12 h) **holiday**. Away and holiday count from the moment the person left. During the grace period "home since" is the last arrival, never the departure. Unknown source counts as home.
+- A person is **home** while present; after leaving they stay "home" for the away delay (default **0.5 h**, jitter guard), then **away**; after the holiday delay (default 12 h) **holiday**. Away and holiday count from the moment the person left. During the grace period "home since" is the last arrival, never the departure. Unknown source counts as home.
 - **House state** = the most present person that counts for the house. No people configured: home. Texts say **who** is home ("Noen er hjemme (siden 08:12)", "Ingen er hjemme", "Ingen har vært hjemme på lenge"), never "the house is home".
 - **House mode override**: Auto / Home / Away / Holiday from the house device, the settings page or a flow; Home lasts the configured time (default 6 h) and ends when someone arrives; Away/Holiday last until changed.
 - **Schedules per person** for arrivals and departures: every week / odd / even ISO weeks, arrival and departure weekday + time, plus date exceptions. Used for preheat.
@@ -203,12 +265,12 @@ One rule per room:
 1. **Presence rule** (section 5) gives the room mode: Home / Away / Holiday.
 2. **Chip override** on the room (Home/Away/Holiday for a configurable time, default 4 h; Boost = Home + 1 °C, default 4 h).
 3. **Base setpoint** for the mode (Home: weekday or weekend table by local hour; Away/Holiday single value).
-4. **Preheat** when the room mode is not Home: start early enough (learned/pinned/preset heat-up time, colder outdoors = earlier, +15 min) for the next expected arrival from schedules, "coming home" or a flow action.
+4. **Preheat** when the room mode is not Home: the room model (section 8) gives the time needed to take the room from its actual temperature to the Home temperature of the arrival day at today's outdoor temperature (+10 % and 15 min, at most 12 h); preheating starts that long before the next expected arrival from schedules, "coming home" or a flow action.
 5. **Weather**: outdoor curve (offset by smoothed outdoor temperature, table + graph, defaults −15°:+0.5 … 18°:−1.5), seasonal shift (7-day mean), optional warm-morning relaxation (forecast); not for Holiday or Boost.
 6. **Price shifting (automatic, spot price only, rooms with High thermal storage)**: store up to +1 °C when power is in the cheapest quarter of the next 24 h; coast −1 °C in the most expensive quarter if the room is warm enough, has ≥ 4 h coast time and has not coasted too long. Skipped when the spread is small. Always named as the reason.
 7. **Open window**: any window/exterior-door contact open for 120 s lowers the room to the window setpoint (default 12 °C); restored 120 s after all are closed. **Rooms without any window/exterior-door sensor detect open windows automatically from a sudden temperature drop** (≥ 0.5 °C in a few minutes, ≥ 5 °C colder outside, not after Heatmind itself lowered the setpoint; clears on recovery or after 30 min). The reason names the cause.
 8. **Capacity shed** (section 9): bounded drop; never in Manual, Boost, Window or Holiday.
-9. **Manual temperature**: a temperature set by hand on a thermostat (physical or virtual) or the room tile wins until it expires (default 4 h); the reason says it was set by hand and when Heatmind takes over. A repeated or rounding-equal event is not mistaken for a manual change. Manual temperatures do not survive an app restart.
+9. **Manual temperature**: a temperature set by hand on a thermostat (physical or virtual) or the room tile wins until it expires (default 4 hours); the reason says it was set by hand and when Heatmind takes over. A repeated or rounding-equal event is not mistaken for a manual change. Manual temperatures do not survive an app restart.
 10. **Clamp** to the room's min/max.
 
 Each stage appends a reason; the **headline** is the stage that determined the result. Reason texts exist in English and Norwegian and are rendered at display time.
@@ -217,16 +279,18 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 
 `Actuator` writes `target_temperature`: rounded to the device step/range, 0.5 °C hysteresis, 10-minute rate limit (urgent changes bypass), original setpoint remembered and restored on release, writes to an unreachable thermostat backed off for 5 minutes. A change seen on the thermostat that Heatmind did not make (and that differs from what Heatmind would have set) becomes a manual override.
 
-## 8. Thermal behaviour and learning
+## 8. Room model and learning
 
-- Seeds per heating type and preset (hours to gain/lose 2 °C); pinned values beat learned values beat the seed.
-- Learning: 5-minute samples (room temp, target, outdoor, heating signal) kept 14 days; heating signal from `vt_onoff`, `thermostat_state`, `thermofloor_onoff` or metered power. Cool-down constant and heating gain are fitted from idle and heating segments; learned heat-up and coast hours show on the room with their source (pinned/learned/preset).
+- **One model** drives both learning and preheating: `dT/dt = H·u − k·(T − Tout)`. T is the actual room temperature, Tout the outdoor temperature, u whether the room is heating (the wanted temperature decides this when the thermostat gives no signal), H how fast the room warms at full heating, k how fast it loses heat. Preset (thermal storage choice) and learned values are both expressed as (k, H); typed hours pin the corresponding number.
+- **Samples** every 5 minutes per room: actual temperature, wanted temperature, outdoor temperature and the heating signal (`vt_onoff`, `thermostat_state`, `thermofloor_onoff` or metered power; otherwise inferred from the wanted temperature: clearly below = heating, above = not heating). Kept 14 days in `/userdata`; samples with an open window are excluded.
+- **Fit** every hour: weighted, regularised least squares on 30-minute windows; newer data counts more (half-life one week) so the model follows the seasons; the preset is the prior until there is enough data. The result is used only when there are enough windows with and without heating; the room then shows "learned" next to the heat-up and cool-down hours (hours to gain/lose 2 °C at 0 °C outside).
+- The same hours are used for price coasting eligibility and shown in the room settings.
 
 ## 9. Power limit guard (capacity tariff)
 
 - Meter: any device with `measure_power` (Tibber Pulse suggested). Hourly accumulator, **month peak = average of the highest hour on each of the 3 highest different days** (the national rule for customers under 100,000 kWh/year). Projected hour mean drives the guard: shed when it exceeds limit × (1 − buffer, default 10 %), restore one room at a time (90 s apart) when it falls below 75 % and the hour stays under the limit.
 - **Limits per month**, defaults **10 kW in Nov–Mar, 5 kW otherwise**.
-- **Tariff steps** are editable (table: From / To / Price per month); defaults are **Lede's prices incl. VAT, valid from 2026-05-01**: 0–5 268.75, 5–10 458.75, 10–15 647.50, 15–20 837.50, 20–25 1027.50, 25–50 1596.25 kr/month. A step starts at its From value and ends just below the next one (5.00 kW is already in 5–10). "Reset to Lede prices" restores the defaults. Overview shows month peak, step, distance to the next step and what crossing it costs.
+- **Tariff steps** are editable (table: From / To / Price, trash icon to delete, whole kroner); defaults are **Lede's prices incl. VAT, valid from 2026-05-01, rounded**: 0–5 269, 5–10 459, 10–15 648, 15–20 838, 20–25 1028, 25–50 1596 kr/month. A step starts at its From value and ends just below the next one (5.00 kW is already in 5–10). "Reset to Lede prices" restores the defaults. Overview shows month peak, step, distance to the next step and what crossing it costs.
 - **Shedding** lowers the target by a bounded drop (default 2 °C, max 120 min, cooldown after), choosing rooms by comfort cost per kW freed (away before home, high mass before low, occupied motion rooms last). **Water floors react late** (the heat pump follows only when it no longer has to heat the room): each room has an effect delay (defaults: water floor 10–30 min by storage, electric 2 min), reductions already started are credited, and late in the hour fast (electric) rooms are preferred.
 - **Estimated freed power per room**: a thermostat that measures its own power is used as measured (any heating type, no COP); otherwise the room's heat output (kW, "Varmeeffekt") is converted to electricity — divided by the heat-pump COP for water floors, 1:1 for electric; without it a share of the optional heating-plant power or a default. A room known not to be calling for heat counts ~30 %.
 - If heating alone cannot free enough, the guard says so and fires a flow trigger so the user can shed other loads (EV, boiler) in flows.
@@ -239,7 +303,7 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 
 ## 11. Settings page
 
-Tabs: **Overview** (house mode with chips, who is home and for how long, outdoor, power gauge, savings, price and power charts, one card per **active** room with temperature → target, a red ▲ "warming up", blue ▼ "cooling down" or green "on target" indicator, mode line and "Why this temperature?"), **Rooms** (status, warming/cooling indicator, mode chips, all room settings incl. the coloured weekday and weekend tables; add rooms), **People** (sources, schedules, exceptions), **Energy** (power limit, tariff table, price, COP, learning), **Climate & timing** (outdoor sensor, curve table + graph, presence timers, window delays, manual-change durations), **Log**, **Setup & backup** (setup guide, time zone, download/restore settings). A setup guide runs on first start (rooms, people, price, meter). The log records **only changes of a room's set temperature and why**; it can be downloaded as CSV (Homey time zone). Tabs open instantly and refresh in the background; "Why" details stay open across refreshes.
+Tabs: **Overview** (house mode with chips, who is home and for how long, outdoor, power gauge, savings, price and power charts, one card per **active** room with temperature → target, a red ▲ "warming up", blue ▼ "cooling down" or green "on target" indicator, mode line and "Why this temperature?"), **Rooms** (status, warming/cooling indicator, mode chips, all room settings incl. the coloured weekday and weekend tables; add rooms), **People** (sources, schedules, exceptions), **Energy** (power limit, tariff table, price, COP, learning), **Climate & timing** (outdoor sensor, curve table + graph, presence timers in hours, window delays in seconds, **manual changes, all in hours**: temperature changed on a thermostat, home mode set on the house, mode chosen on a room, boost), **Log**, **Setup** (setup guide, backup: download/restore settings). A setup guide tab runs on first start (rooms, people, price, meter). The log records **only changes of a room's set temperature and why**; it can be downloaded as CSV (Homey time zone). Tabs open instantly and refresh in the background; "Why" details stay open across refreshes. Numbers in input fields are right-aligned.
 
 ## 12. Flow cards
 
@@ -250,18 +314,18 @@ Tokens: expected hour average, month peak, limit, sheddable kW.
 
 ## 13. Defaults at a glance
 
-Away delay 30 min · holiday after 12 h · "I'm coming home" 6 h · window open/close delay 120 s · window setpoint 12 °C · manual temperature 4 h · mode chip 4 h · boost 4 h · Home 21/19, Away 17, Holiday 12 · power limit 10 kW (Nov–Mar) / 5 kW · buffer 10 % · price Fixed 0.50 NOK/kWh · other charges 0.2442 NOK/kWh · heat-pump COP 3. Old untouched defaults are migrated once (limits, setpoints, override durations, window delays, other charges).
+Away after 0.5 h · holiday after 12 h · "I'm coming home" 6 h · window open/close delay 120 s · window setpoint 12 °C · manual temperature 4 h · mode chip 4 h · boost 4 h · Home 21/19, Away 17, Holiday 12 · power limit 10 kW (Nov–Mar) / 5 kW · buffer 10 % · price Fixed 0.50 NOK/kWh · other charges 0.2442 NOK/kWh · heat-pump COP 3 · learning refit every hour. Old untouched defaults are migrated once (limits, setpoints, override durations, window delays, other charges); settings that used minutes are converted to hours.
 
 ## 14. Built and later removed
 
 - **Dry-run mode** (removed: Heatmind is active as soon as it is installed and a room is enabled).
 - **Direct valve control** of water-floor relays (removed: only target temperatures are set).
-- **Humidity guard**, **"motion in several rooms means someone is home"**, per-room "motion keeps home temperature" and "also keep Home while someone is home" options, per-thermostat heating-type override, per-room price-shifting opt-in, separate COP for electric floors, drop-detection checkbox, hourly Away/Holiday grids.
+- **Humidity guard**, **"motion in several rooms means someone is home"**, per-room "motion keeps home temperature" and "also keep Home while someone is home" options, per-thermostat heating-type override, per-room price-shifting opt-in, separate COP for electric floors, drop-detection checkbox, hourly Away/Holiday grids, copy buttons between the weekday and weekend tables, time zone card in the setup tab.
 
 ## 15. Known limits and next steps
 
-- Not yet verified on hardware: whether lowering water-floor rooms reduces heat-pump power as modelled (the effect delay and the plant-power option are the tuning knobs); the learning signals for every thermostat family; the exact `homey-api` behaviour on all device types.
-- Heatmind's drivers (`room`, `house`) are registered and ready on the Homey, but they may not show in the mobile app's "Add device" list until the Homey app is closed fully and reopened (or the web app is used). Control does not depend on them.
+- Not yet verified on hardware: whether lowering water-floor rooms reduces heat-pump power as modelled (the effect delay and the plant-power option are the tuning knobs); how well the learned room model fits each room after a few days of data (the room settings show "learned" once it is used); the exact `homey-api` behaviour on all device types.
+- The model ignores sun and wind; rooms without any heating signal learn mainly from set-back periods (night / away).
+- Heatmind's drivers (`room`, `house`) are registered and ready on the Homey. Installed brands are listed under "Dine merker" in the add-device screen; the search box only searches the community catalogue.
 - Housekeeping the tooling denied: `lib/control/valves.ts` (empty), `test/valves.test.ts` (now the drop-detector tests), `.homeycompose/capabilities/heatmind_active.json` (unused) and the hidden `dry_run` flow card can be deleted by hand.
-- Adding devices: the mobile app search for "Heatmind" returned no units for the owner although Homey reports both drivers as ready and structured like other apps' drivers; the room and house devices are optional.
-- Phase ideas not built: a chart of outdoor temperature over time, other loads (EV, boiler) as controlled loads, additional DSO tariff presets, real store artwork, store submission.
+- Ideas not built: a chart of outdoor temperature over time, other loads (EV, boiler) as controlled loads, forecast and solar in the room model, additional DSO tariff presets, real store artwork, store submission.
