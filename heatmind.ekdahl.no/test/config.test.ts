@@ -65,18 +65,22 @@ describe('config', () => {
     expect(uneven.setpoints.holiday).toBe(13);
   });
 
-  it('defaults manual temperature and boost to 4 hours, and moves untouched old defaults once', () => {
+  it('counts manual changes in hours (4 h by default) and converts older settings that used minutes', () => {
     const fresh = sanitizeConfig({});
-    expect(fresh.manualOverrideMinutes).toBe(240);
+    expect(fresh.manualOverrideHours).toBe(4);
     expect(fresh.boostHours).toBe(4);
-    const old = sanitizeConfig({ manualOverrideMinutes: 120, boostHours: 2 });
-    expect(old.manualOverrideMinutes).toBe(240);
+    expect(fresh.presence.awayDelayHours).toBe(0.5);
+    const old = sanitizeConfig({ manualOverrideMinutes: 120, boostHours: 2 }); // untouched old defaults
+    expect(old.manualOverrideHours).toBe(4);
     expect(old.boostHours).toBe(4);
     const custom = sanitizeConfig({ manualOverrideMinutes: 90, boostHours: 3 });
-    expect(custom.manualOverrideMinutes).toBe(90);
+    expect(custom.manualOverrideHours).toBe(1.5);
     expect(custom.boostHours).toBe(3);
-    const saved = sanitizeConfig({ overridesVersion: 2, manualOverrideMinutes: 120, boostHours: 2 });
-    expect(saved.manualOverrideMinutes).toBe(120);
+    const saved = sanitizeConfig({ overridesVersion: 2, manualOverrideMinutes: 240, boostHours: 2, presence: { awayDelayMin: 45 } });
+    expect(saved.manualOverrideHours).toBe(4);
+    expect(saved.boostHours).toBe(2);
+    expect(saved.presence.awayDelayHours).toBe(0.75);
+    expect(sanitizeConfig({ manualOverrideHours: 6, presence: { awayDelayHours: 1 } })).toMatchObject({ manualOverrideHours: 6, presence: { awayDelayHours: 1 } });
   });
 
   it('waits 120 seconds before reacting to an open window and before restoring, and moves untouched old defaults once', () => {

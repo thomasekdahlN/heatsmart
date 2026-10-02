@@ -158,14 +158,14 @@ export interface Config {
   persons: PersonConfig[];
   zones: ZoneConfig[];
   presence: {
-    awayDelayMin: number;
+    awayDelayHours: number;
     holidayAfterHours: number;
     forcedHomeHours: number;
   };
   climate: ClimateConfig;
   /** 2 = both delays default to 120 seconds, so people can pass through a door or air briefly */
   windows: { openDelaySec: number; closeDelaySec: number; setpoint: number; defaultsVersion: number };
-  manualOverrideMinutes: number;
+  manualOverrideHours: number;
   modeOverrideHours: number;
   boostHours: number;
   /** 2 = manual temperature and boost last 4 hours by default */

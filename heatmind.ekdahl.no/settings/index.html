@@ -28,12 +28,12 @@
     button.icon { padding: 5px 8px; line-height: 0; color: #c92a2a; border-color: transparent; }
     button.danger.arm { background: #c92a2a; color: #fff; }
     input, select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; max-width: 100%; }
-    input[type=number] { width: 80px; }
+    input[type=number] { width: 80px; text-align: right; }
     input[type=time] { width: 100px; }
     input[type=checkbox] { width: auto; }
     label.inline { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
     .grid24 { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; }
-    .grid24 input { width: 100%; padding: 3px 2px; text-align: center; font-size: 12px; }
+    .grid24 input { width: 100%; padding: 3px 4px; text-align: right; font-size: 12px; }
     .grid24 span { font-size: 10px; color: var(--muted); text-align: center; }
     .reason li { margin: 2px 0; }
     .trend { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
@@ -156,7 +156,7 @@ function viewOverview() {
     <div><b>${esc(T('ui.house.mode', { choice: T('ui.mode.' + (h.forced ? h.mode : 'auto')) }))}</b></div><div class="muted">${esc(h.reason)}</div>`;
   html += h.persons.map((p) => {
     const grace = p.state === 'home' && p.present === false && p.leftAt;
-    const left = grace ? Math.max(0, Math.ceil(((S.config.presence.awayDelayMin * 60000) - (st.now - p.leftAt)) / 60000)) : 0;
+    const left = grace ? Math.max(0, Math.ceil(((S.config.presence.awayDelayHours * 3600000) - (st.now - p.leftAt)) / 60000)) : 0;
     const note = grace ? T('ui.person.left', { time: fmtWhen(p.leftAt), min: left }) : p.since ? T('ui.since', { time: fmtWhen(p.since), dur: fmtDur(st.now - p.since) }) : '';
     return `<div class="row"><b>${esc(p.name)}</b><span class="badge">${esc(T('ui.mode.' + p.state))}</span><span class="muted">${esc(note)}</span></div>`;
   }).join('');
@@ -450,13 +450,15 @@ function viewClimate() {
   let h = `<h2>${esc(T('ui.outdoorSource'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.outdoorSensor'))}</span>${sel('climate.outdoorDeviceId', c.outdoorDeviceId || '', [['', T('ui.none')], ...S.disc.outdoorCandidates.map((d) => [d.id, `${d.name} (${d.zone})`])], 'nullstr')}</div>
     <div class="row">${chk('climate.useForecast', c.useForecast, T('ui.useForecast'))}${chk('climate.seasonEnabled', c.seasonEnabled, T('ui.season'))}</div><div class="muted">${esc(T('ui.climate.help'))}</div></div>`;
   h += `<h2>${esc(T('ui.curve'))}</h2><div class="card"><div class="muted">${esc(T('ui.curve.help'))}</div>`;
-  h += `<table class="curve-table"><thead><tr><th>${esc(T('ui.curve.colTemp'))}</th><th>${esc(T('ui.curve.colOffset'))}</th><th></th></tr></thead><tbody>${c.curve.map((pt, k) => `<tr><td>${num(`climate.curve.${k}.t`, pt.t, 'step="1"')}</td><td>${num(`climate.curve.${k}.offset`, pt.offset, 'step="0.1"')}</td><td><button data-act="rmpoint" data-k="${k}" title="${esc(T('ui.delete'))}">✕ ${esc(T('ui.delete'))}</button></td></tr>`).join('')}</tbody></table>`;
+  h += `<table class="curve-table"><thead><tr><th>${esc(T('ui.curve.colTemp'))}</th><th>${esc(T('ui.curve.colOffset'))}</th><th></th></tr></thead><tbody>${c.curve.map((pt, k) => `<tr><td>${num(`climate.curve.${k}.t`, pt.t, 'step="1"')}</td><td>${num(`climate.curve.${k}.offset`, pt.offset, 'step="0.1"')}</td><td><button class="icon" data-act="rmpoint" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table>`;
   h += `<div class="row"><button data-act="addpoint">${esc(T('ui.addPoint'))}</button></div>${curveChart(c.curve, S.status && S.status.outdoor ? S.status.outdoor.temp : null)}</div>`;
-  h += `<h2>${esc(T('ui.presenceTimers'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.awayDelay'))}</span>${num('presence.awayDelayMin', pr.awayDelayMin, 'min="1"')}<span>${esc(T('ui.holidayAfter'))}</span>${num('presence.holidayAfterHours', pr.holidayAfterHours, 'min="1"')}<span>${esc(T('ui.forcedHome'))}</span>${num('presence.forcedHomeHours', pr.forcedHomeHours, 'step="0.5" min="0.5"')}</div></div>`;
+  h += `<h2>${esc(T('ui.presenceTimers'))}</h2><div class="card"><div class="row"><span class="grow">${esc(T('ui.awayDelay'))}</span>${num('presence.awayDelayHours', pr.awayDelayHours, 'step="0.25" min="0.05" max="12"')}<span class="muted">${esc(T('ui.unit.hours'))}</span></div>
+    <div class="row"><span class="grow">${esc(T('ui.holidayAfter'))}</span>${num('presence.holidayAfterHours', pr.holidayAfterHours, 'min="1" max="720"')}<span class="muted">${esc(T('ui.unit.hours'))}</span></div></div>`;
   h += `<h2>${esc(T('ui.windowsSection'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.openDelay'))}</span>${num('windows.openDelaySec', w.openDelaySec, 'min="0"')}<span>${esc(T('ui.closeDelay'))}</span>${num('windows.closeDelaySec', w.closeDelaySec, 'min="0"')}<span>${esc(T('ui.windowSetpointGlobal'))}</span>${num('windows.setpoint', w.setpoint, 'step="0.5"')}</div></div>`;
   const row = (labelKey, path, value, extra, unitKey, note = '') => `<div class="row"><span class="grow">${esc(T(labelKey))}</span>${num(path, value, extra)}<span class="muted">${esc(T(unitKey))}${note}</span></div>`;
   h += `<h2>${esc(T('ui.overrides'))}</h2><div class="card"><div class="muted">${esc(T('ui.overrides.help'))}</div>
-    ${row('ui.ovr.temp', 'manualOverrideMinutes', S.config.manualOverrideMinutes, 'min="5" max="1440" step="5"', 'ui.unit.minutes', ` (${Math.round((S.config.manualOverrideMinutes / 60) * 10) / 10} ${T('ui.unit.hours')})`)}
+    ${row('ui.ovr.temp', 'manualOverrideHours', S.config.manualOverrideHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
+    ${row('ui.ovr.home', 'presence.forcedHomeHours', S.config.presence.forcedHomeHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
     ${row('ui.ovr.mode', 'modeOverrideHours', S.config.modeOverrideHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
     ${row('ui.ovr.boost', 'boostHours', S.config.boostHours, 'min="0.5" max="12" step="0.5"', 'ui.unit.hours')}</div>`;
   return h;

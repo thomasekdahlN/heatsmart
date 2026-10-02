@@ -3,7 +3,7 @@ import { computeHouseState, computePersonState, parseLastSeen } from '../lib/pre
 import { personCfg, person } from './helpers/ctx';
 import { zonedToUtc } from '../lib/time';
 
-const timers = { awayDelayMin: 30, holidayAfterHours: 12 };
+const timers = { awayDelayHours: 0.5, holidayAfterHours: 12 };
 const H = 3600000;
 const M = 60000;
 

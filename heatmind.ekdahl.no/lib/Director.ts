@@ -441,7 +441,7 @@ export class Director {
     const zone = this.config.zones.find((z) => z.id === zoneId);
     if (!zone || !Number.isFinite(value)) return false;
     const rt = this.zrt(zoneId);
-    rt.manualTarget = { target: Math.min(30, Math.max(5, value)), until: this.now() + this.config.manualOverrideMinutes * MIN };
+    rt.manualTarget = { target: Math.min(30, Math.max(5, value)), until: this.now() + this.config.manualOverrideHours * HOUR };
     rt.modeOverride = null;
     this.requestTick(0);
     return true;

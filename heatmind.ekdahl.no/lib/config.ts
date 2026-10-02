@@ -104,10 +104,10 @@ export function defaultConfig(): Config {
     version: 1,
     persons: [],
     zones: [],
-    presence: { awayDelayMin: 30, holidayAfterHours: 12, forcedHomeHours: 6 },
+    presence: { awayDelayHours: 0.5, holidayAfterHours: 12, forcedHomeHours: 6 },
     climate: defaultClimate(),
     windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
-    manualOverrideMinutes: 240,
+    manualOverrideHours: 4,
     modeOverrideHours: 4,
     boostHours: 4,
     overridesVersion: 2,
@@ -334,16 +334,18 @@ function windowDelay(w: any, key: 'openDelaySec' | 'closeDelaySec', oldDefault: 
 
 /**
  * Manual temperature and boost default to 4 hours. Old settings that still hold the old untouched defaults
- * (120 minutes and 2 hours) are moved to the new ones once.
+ * (2 hours and 2 hours) are moved to the new ones once.
  */
 function overrideDurations(raw: any, d: Config) {
-  let manual = num(raw?.manualOverrideMinutes, d.manualOverrideMinutes, 5, 1440);
+  // older settings counted this in minutes
+  const hours = raw?.manualOverrideHours !== undefined ? raw.manualOverrideHours : raw?.manualOverrideMinutes !== undefined ? Number(raw.manualOverrideMinutes) / 60 : d.manualOverrideHours;
+  let manual = num(hours, d.manualOverrideHours, 0.1, 72);
   let boost = num(raw?.boostHours, d.boostHours, 0.5, 12);
   if (!(raw?.overridesVersion >= 2)) {
-    if (manual === 120) manual = d.manualOverrideMinutes;
+    if (manual === 2) manual = d.manualOverrideHours;
     if (boost === 2) boost = d.boostHours;
   }
-  return { manualOverrideMinutes: manual, modeOverrideHours: num(raw?.modeOverrideHours, d.modeOverrideHours, 0.5, 72), boostHours: boost, overridesVersion: 2 };
+  return { manualOverrideHours: manual, modeOverrideHours: num(raw?.modeOverrideHours, d.modeOverrideHours, 0.5, 72), boostHours: boost, overridesVersion: 2 };
 }
 
 /** Validates and clamps any raw object into a complete Config. Never throws. */
@@ -368,7 +370,7 @@ export function sanitizeConfig(raw: any): Config {
     persons,
     zones,
     presence: {
-      awayDelayMin: num(raw?.presence?.awayDelayMin, d.presence.awayDelayMin, 1, 720),
+      awayDelayHours: num(raw?.presence?.awayDelayHours !== undefined ? raw.presence.awayDelayHours : raw?.presence?.awayDelayMin !== undefined ? Number(raw.presence.awayDelayMin) / 60 : d.presence.awayDelayHours, d.presence.awayDelayHours, 0.05, 12), // older settings counted minutes
       holidayAfterHours: num(raw?.presence?.holidayAfterHours, d.presence.holidayAfterHours, 1, 720),
       forcedHomeHours: num(raw?.presence?.forcedHomeHours, d.presence.forcedHomeHours, 0.5, 72),
     },

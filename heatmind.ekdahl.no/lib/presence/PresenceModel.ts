@@ -10,7 +10,7 @@ export interface PersonRuntime {
 }
 
 export interface PresenceTimers {
-  awayDelayMin: number;
+  awayDelayHours: number;
   holidayAfterHours: number;
 }
 
@@ -21,7 +21,6 @@ export interface ForcedHouse {
   startedAt: number;
 }
 
-const MIN = 60000;
 const HOUR = 3600000;
 
 /**
@@ -34,7 +33,7 @@ export function computePersonState(person: PersonConfig, rt: PersonRuntime | und
   if (!rt || rt.present === null) return { ...base, state: 'home', since: rt?.since ?? now, present: null, leftAt: null };
   if (rt.present) return { ...base, state: 'home', since: rt.since, present: true, leftAt: null };
   const absentMs = now - rt.since;
-  const awayMs = timers.awayDelayMin * MIN;
+  const awayMs = timers.awayDelayHours * HOUR;
   const holidayMs = timers.holidayAfterHours * HOUR;
   // away and holiday count from the moment the person left; during the short grace period the person is still
   // "home", and that has lasted since the last arrival (never since the departure)

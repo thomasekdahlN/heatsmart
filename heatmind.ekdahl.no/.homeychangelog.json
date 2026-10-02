@@ -126,5 +126,9 @@
   "0.6.0": {
     "en": "Preheating uses the learned room model (actual indoor temperature, wanted temperature and outdoor temperature), and the model is refitted every hour with newer data weighing more.",
     "no": "Forvarmingen bruker den lærte romtmodellen (faktisk innetemperatur, ønsket temperatur og utetemperatur), og modellen tilpasses hver time der nyere data teller mest."
+  },
+  "0.6.1": {
+    "en": "Manual changes and the away delay are set in hours, manual home mode moved to manual changes, trash icon in the curve table, numbers right-aligned.",
+    "no": "Manuelle endringer og tid før borte settes i timer, manuell hjemme-modus flyttet til manuelle endringer, søppelkasseikon i kurvetabellen og tall høyrejustert."
   }
 }
