@@ -219,6 +219,7 @@ export type ReasonCode =
   | 'rule.micro.recent'
   | 'rule.micro.never'
   | 'rule.micro.holiday'
+  | 'rule.micro.nobody'
   | 'manual.target'
   | 'shed.capacity'
   | 'price.cheap'
@@ -231,7 +232,8 @@ export type ReasonCode =
   | 'warn.outdoorStale'
   | 'warn.noThermostat'
   | 'warn.thermostatUnavailable'
-  | 'warn.deviceUnavailable';
+  | 'warn.deviceUnavailable'
+  | 'warn.motionStuck';
 
 export interface Reason {
   code: ReasonCode;

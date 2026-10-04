@@ -1,6 +1,6 @@
 {
   "id": "no.ekdahl.heatmind",
-  "version": "0.7.0",
+  "version": "0.7.3",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",

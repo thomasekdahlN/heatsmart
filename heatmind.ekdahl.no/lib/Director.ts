@@ -7,7 +7,7 @@ import { SavingsLedger, savingsStep } from './savings';
 import { ClimateService } from './climate/ClimateService';
 import { defaultConfig, defaultZone, sanitizeConfig, SETTINGS_KEYS } from './config';
 import { evaluateZone } from './engine/pipeline';
-import { zoneThermal } from './engine/thermal';
+import { seedModel, zoneThermal } from './engine/thermal';
 import { DropDetector } from './engine/drop';
 import { homeSetpointAt } from './engine/setpoints';
 import { newWindowRuntime, updateWindow, WindowRuntime } from './engine/window';
@@ -69,12 +69,14 @@ export interface ZoneSnapshot {
   state: ZoneState | 'disabled';
   stateLabel: string;
   modeChoice: ZoneModeChoice;
+  /** the mode the presence rule gives the room right now (what Auto means) */
+  zoneMode: Mode | null;
   reasonShort: string;
   reasonFull: string[];
   warnings: string[];
   roomTemp: number | null;
   thermostats: Array<{ deviceId: string; name: string; target: number | null; available: boolean }>;
-  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'pinned' | 'learned' | 'preset'; coast: 'pinned' | 'learned' | 'preset' }; idleSegments: number; heatSegments: number } | null;
+  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'pinned' | 'learned' | 'preset'; coast: 'pinned' | 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; presetK: number; presetH: number; usable: boolean } | null;
 }
 
 export interface HouseSnapshot {
@@ -136,7 +138,16 @@ export interface DirectorDeps {
 }
 
 const MIN = 60000;
+/** Motion that has stayed "on" longer than this is a stuck sensor. */
+const MOTION_STUCK_MS = 30 * 60000;
 const HOUR = 3600000;
+
+/** When a motion sensor started saying "motion" without ever letting go, or null if it is behaving. */
+function motionStuckSince(d: DeviceInfo | undefined, now: number): number | null {
+  if (!d || d.values.alarm_motion !== true) return null;
+  const since = d.updated?.alarm_motion;
+  return since !== undefined && now - since > MOTION_STUCK_MS ? since : null;
+}
 const FULL_REFRESH_MS = 5 * MIN;
 
 export class Director {
@@ -400,7 +411,7 @@ export class Director {
         contacts: inZone
           .filter((d) => d.capabilities.includes('alarm_contact'))
           .map((d) => ({ ...brief(d), suggestedKind: suggestContactKind(d.name), open: d.values.alarm_contact === true })),
-        motion: inZone.filter((d) => d.capabilities.includes('alarm_motion')).map(brief),
+        motion: inZone.filter((d) => d.capabilities.includes('alarm_motion')).map((d) => ({ ...brief(d), stuckSince: motionStuckSince(d, this.now()) })),
         tempSensors: inZone.filter((d) => d.capabilities.includes('measure_temperature') && !isThermostatCandidate(d.class, d.capabilities)).map(brief),
       };
     }
@@ -560,7 +571,7 @@ export class Director {
   }
 
   getHistory(zoneId: string) {
-    return this.deps.learning.recent(zoneId, 24);
+    return this.deps.learning.recent(zoneId, 48);
   }
 
   getCurves() {
@@ -603,6 +614,7 @@ export class Director {
       state: 'disabled',
       stateLabel: stateLabel(lang, 'disabled'),
       modeChoice: 'auto',
+      zoneMode: null,
       reasonShort: t(lang, 'reason.disabled'),
       reasonFull: [t(lang, 'reason.disabled')],
       warnings: [],
@@ -705,11 +717,14 @@ export class Director {
       const prev = this.rt.persons[p.id];
       if (!prev) {
         this.rt.persons[p.id] = { present: raw.present, since: raw.present === false && raw.seed !== null ? raw.seed : now, arrivedAt: raw.present === true ? now : null };
+      } else if (raw.present === null && prev.present !== null) {
+        // an unreadable value (device briefly unavailable, restart, empty reading) is not a change: keep the last known state
       } else if (prev.present !== raw.present) {
         if (raw.present === true && prev.present === false && this.rt.forced?.mode === 'home' && p.countsForHouse) {
           this.rt.forced = null;
         }
-        this.rt.persons[p.id] = { present: raw.present, since: now, arrivedAt: raw.present === true ? now : prev.arrivedAt ?? null };
+        const since = raw.present === false && prev.present === null && raw.seed !== null ? raw.seed : now;
+        this.rt.persons[p.id] = { present: raw.present, since, arrivedAt: raw.present === true ? now : prev.arrivedAt ?? null };
       }
       const st = computePersonState(p, this.rt.persons[p.id], this.config.presence, now);
       states.push(st);
@@ -782,10 +797,17 @@ export class Director {
     rt.window = w.rt;
 
     // motion
+    // a sensor that has said "motion" for longer than any real movement lasts is stuck, not a person
     let motionActive = false;
     for (const id of zone.motionDeviceIds) {
       const d = gw.getDevice(id);
-      if (d && d.available && d.values.alarm_motion === true) motionActive = true;
+      if (!d || !d.available || d.values.alarm_motion !== true) continue;
+      const stuck = motionStuckSince(d, now);
+      if (stuck !== null) {
+        warnings.push({ code: 'warn.motionStuck', params: { name: d.name, since: formatWhen(stuck, now, tz) } });
+        continue;
+      }
+      motionActive = true;
     }
     if (motionActive) rt.lastMotionAt = now;
 
@@ -880,6 +902,7 @@ export class Director {
       state: decision.state,
       stateLabel: stateLabel(lang, decision.state),
       modeChoice: rt.modeOverride ? (rt.modeOverride.mode === 'boost' ? 'boost' : rt.modeOverride.mode) : 'auto',
+      zoneMode: decision.zoneMode,
       reasonShort: rendered.short,
       reasonFull: rendered.full,
       warnings: rendered.warnings,
@@ -899,6 +922,11 @@ export class Director {
         },
         idleSegments: info?.idleSamples ?? 0,
         heatSegments: info?.heatSamples ?? 0,
+        k: thermal.k,
+        H: thermal.H,
+        presetK: seedModel(zone.preset, zone.heatingType).k,
+        presetH: seedModel(zone.preset, zone.heatingType).H,
+        usable: !!learned,
       },
     };
     this.publish(zone, snapshot);

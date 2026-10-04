@@ -1,11 +1,11 @@
 # Heatmind: specification and implementation (as built)
 
-Status: **v0.6.1, 2026-10-02.** This document describes what is actually implemented in `heatmind.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.7.3, 2026-10-04.** This document describes what is actually implemented in `heatmind.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatmind`, Homey Pro (local platform), Apps SDK v3, TypeScript, permission `homey:manager:api`.
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
 - Source: <https://github.com/thomasekdahlN/heatmind> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not published in the Homey App Store.
-- Tests: 156 unit tests (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 160 unit tests (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -173,6 +173,8 @@ stateDiagram-v2
     (Home beats Away beats Holiday).
     "I'm coming home" forces Home for 6 h
     and ends when someone arrives.
+    An unreadable presence value changes
+    nothing: the last known state is kept.
   end note
 ```
 
@@ -181,9 +183,11 @@ stateDiagram-v2
 ```mermaid
 flowchart TD
   S{"House state"} -- Holiday --> H["Holiday mode\n(whatever the motion)"]
-  S -- "Home or Away" --> M{"Motion now, or within\nthe hold time (20 min)?"}
+  S -- Away --> N["Away mode\nreason: nobody is home, motion ignored"]
+  S -- Home --> M{"Motion now, or within the hold time (20 min)?\nA sensor that has said 'motion' for over 30 min\nis stuck and does not count"}
   M -- yes --> HOME["Home mode\nreason: motion in the room"]
   M -- no --> AWAY["Away mode\nreason: no motion for N min"]
+  ST["Stuck sensor"] -.-> W["Warning on the room (overview)\nand a badge in the room settings"]
 ```
 
 ### Power limit guard (capacity tariff)
@@ -244,7 +248,7 @@ flowchart LR
 ## 4. People and house state
 
 - Person sources: **Homey user** (`present`), **presence device** (any device with a boolean `presence`, e.g. Smart Presence; `lastseen_datetime` seeds the departure time), **manual** (set from flows).
-- A person is **home** while present; after leaving they stay "home" for the away delay (default **0.5 h**, jitter guard), then **away**; after the holiday delay (default 12 h) **holiday**. Away and holiday count from the moment the person left. During the grace period "home since" is the last arrival, never the departure. Unknown source counts as home.
+- A person is **home** while present; after leaving they stay "home" for the away delay (default **0.5 h**, jitter guard), then **away**; after the holiday delay (default 12 h) **holiday**. Away and holiday count from the moment the person left. During the grace period "home since" is the last arrival, never the departure. A presence value that cannot be read (device briefly unavailable, restart, empty reading) never changes a known state and never restarts the away/holiday timers; only a person never seen at all counts as home.
 - **House state** = the most present person that counts for the house. No people configured: home. Texts say **who** is home ("Noen er hjemme (siden 08:12)", "Ingen er hjemme", "Ingen har vært hjemme på lenge"), never "the house is home".
 - **House mode override**: Auto / Home / Away / Holiday from the house device, the settings page or a flow; Home lasts the configured time (default 6 h) and ends when someone arrives; Away/Holiday last until changed.
 - **Schedules per person** for arrivals and departures: every week / odd / even ISO weeks, arrival and departure weekday + time, plus date exceptions. Used for preheat.
@@ -258,7 +262,7 @@ One rule per room:
 | Whenever the house is occupied (default) | follows the house state |
 | When specific people are home | any/all of the chosen people; otherwise follow their state, or Away/Holiday |
 | When at least N people are home | counted among everyone or selected people |
-| Home mode when there is motion in the room (otherwise Away) | motion (+ hold time, default 20 min) = Home; no motion = Away; **Holiday overrides motion**; the explanation always says why ("Motion in the room 10 min ago (hold time 20 min): Home mode") and never mentions who is home |
+| Home mode when there is motion in the room (otherwise Away) | motion (+ hold time, default 20 min) = Home; no motion = Away; **motion never overrides the house**: when nobody is home the room follows the house (Away, or Holiday) and says "Nobody is home, motion ignored"; the explanation otherwise says why ("Motion in the room 10 min ago (hold time 20 min): Home mode") and never mentions who is home. **Stuck sensors**: a motion sensor that has reported motion for more than 30 minutes without letting go is ignored, a warning appears on the room in the overview, and the sensor is marked "stuck since …" in the room settings |
 
 ## 6. Decision pipeline (per room, every evaluation)
 
@@ -285,6 +289,7 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 - **Samples** every 5 minutes per room: actual temperature, wanted temperature, outdoor temperature and the heating signal (`vt_onoff`, `thermostat_state`, `thermofloor_onoff` or metered power; otherwise inferred from the wanted temperature: clearly below = heating, above = not heating). Kept 14 days in `/userdata`; samples with an open window are excluded.
 - **Fit** every hour: weighted, regularised least squares on 30-minute windows; newer data counts more (half-life one week) so the model follows the seasons; the preset is the prior until there is enough data. The result is used only when there are enough windows with and without heating; the room then shows "learned" next to the heat-up and cool-down hours (hours to gain/lose 2 °C at 0 °C outside).
 - The same hours are used for price coasting eligibility and shown in the room settings.
+- **Learning graphs in the room settings** ("What the room has learned"): whether the model is learned or preset, its numbers (heat loss per hour, warming per hour at full heat, number of heating and idle periods); a 48-hour graph of the model's prediction against the measured temperature (the model is replayed on the logged outdoor temperature and heating, re-anchored every 3 h) with wanted temperature, outdoor temperature, heating periods and the average 3-hour error; and a graph of hours needed to warm the room 1/2/3/5 °C up to 21 °C by outdoor temperature (−20…+15 °C) against the preset. This lets the owner judge whether the learned model is right.
 
 ## 9. Power limit guard (capacity tariff)
 
@@ -303,7 +308,7 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 
 ## 11. Settings page
 
-Tabs: **Overview** (house mode with chips, who is home and for how long, outdoor, power gauge, savings, price and power charts, one card per **active** room with temperature → target, a red ▲ "warming up", blue ▼ "cooling down" or green "on target" indicator, mode line and "Why this temperature?"), **Rooms** (status, warming/cooling indicator, mode chips, all room settings incl. the coloured weekday and weekend tables; add rooms), **People** (sources, schedules, exceptions), **Energy** (power limit, tariff table, price, COP, learning), **Climate & timing** (outdoor sensor, curve table + graph, presence timers in hours, window delays in seconds, **manual changes, all in hours**: temperature changed on a thermostat, home mode set on the house, mode chosen on a room, boost), **Log**, **Setup** (setup guide, backup: download/restore settings). A setup guide tab runs on first start (rooms, people, price, meter). The log records **only changes of a room's set temperature and why**; it can be downloaded as CSV (Homey time zone). Tabs open instantly and refresh in the background; "Why" details stay open across refreshes. Numbers in input fields are right-aligned.
+Tabs: **Overview** (house mode with chips, who is home and for how long, outdoor, power gauge, savings, price and power charts, one card per **active** room with temperature → target, a red ▲ "warming up", blue ▼ "cooling down" or green "on target" indicator, a short status line ("Lilje er hjemme", plus one small extra for boost, window, price or power saving), visible warnings such as a stuck motion sensor, and "Why this temperature?"), **Rooms** (status, warming/cooling indicator, mode chips, all room settings incl. the coloured weekday and weekend tables with cells wide enough for two digits and a decimal; learning graphs; add rooms), **People** (sources, schedules, exceptions), **Energy** (power limit, tariff table, price, COP, learning), **Climate & timing** (outdoor sensor, curve table + graph, presence timers in hours, window delays in seconds, **manual changes, all in hours**: temperature changed on a thermostat, home mode set on the house, mode chosen on a room, boost), **Log**, **Setup** (setup guide, backup: download/restore settings). A setup guide tab runs on first start (rooms, people, price, meter). The log records **only changes of a room's set temperature and why**; it can be downloaded as CSV (Homey time zone). Tabs open instantly and refresh in the background; "Why" details stay open across refreshes. Numbers in input fields are right-aligned. **Mode chips** (house on the overview, rooms in the room list): a filled chip with ✓ is the user's choice (Auto when nothing is chosen), an outlined chip with ● is the mode Auto has picked right now; rooms also show "Now: <state>" (manual, window, lowered ...). A pressed chip lights up immediately.
 
 ## 12. Flow cards
 

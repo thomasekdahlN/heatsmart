@@ -23,7 +23,10 @@
     .badge.ok { background: var(--ok); color: #fff; }
     button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    button.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.chip.on::before { content: '✓ '; }
+    button.chip.eff { border: 2px solid var(--accent); color: var(--accent); font-weight: 600; padding: 5px 11px; }
+    button.chip.eff::before { content: '● '; font-size: 10px; }
     button.danger { border-color: #c92a2a; color: #c92a2a; }
     button.icon { padding: 5px 8px; line-height: 0; color: #c92a2a; border-color: transparent; }
     button.danger.arm { background: #c92a2a; color: #fff; }
@@ -32,9 +35,11 @@
     input[type=time] { width: 100px; }
     input[type=checkbox] { width: auto; }
     label.inline { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
-    .grid24 { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; }
-    .grid24 input { width: 100%; padding: 3px 4px; text-align: right; font-size: 12px; }
-    .grid24 span { font-size: 10px; color: var(--muted); text-align: center; }
+    .grid24 { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 6px 4px; margin: 6px 0; }
+    .hcell { display: flex; flex-direction: column; }
+    .hcell span { font-size: 10px; color: var(--muted); text-align: center; }
+    .hcell input { width: 100%; padding: 4px 6px; text-align: right; font-size: 14px; min-width: 0; -moz-appearance: textfield; }
+    .hcell input::-webkit-outer-spin-button, .hcell input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
     .reason li { margin: 2px 0; }
     .trend { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
     .trend.heat { color: #e03131; background: rgba(224,49,49,.12); }
@@ -150,9 +155,9 @@ function renderView() {
 function viewOverview() {
   const st = S.status; if (!st) return '';
   const h = st.house;
-  const chips = (cur, act, vals, extra = '') => vals.map((m) => `<button class="chip ${cur === m ? 'on' : ''}" data-act="${act}" data-v="${m}" ${extra}>${esc(T('ui.mode.' + m))}</button>`).join('');
+  const chips = (cur, act, vals, extra = '', eff = null) => vals.map((m) => `<button class="chip ${cur === m ? 'on' : cur === 'auto' && eff === m ? 'eff' : ''}" aria-pressed="${cur === m}" data-act="${act}" data-v="${m}" ${extra}>${esc(T('ui.mode.' + m))}</button>`).join('');
   let html = '';
-  html += `<h2>${esc(T('ui.house'))}</h2><div class="card"><div class="row">${chips(h.forced ? h.mode : 'auto', 'house', ['auto', 'home', 'away', 'holiday'])}</div>
+  html += `<h2>${esc(T('ui.house'))}</h2><div class="card"><div class="row">${chips(h.forced ? h.mode : 'auto', 'house', ['auto', 'home', 'away', 'holiday'], '', h.mode)}</div><div class="muted">${esc(T('ui.modeLegend'))}</div>
     <div><b>${esc(T('ui.house.mode', { choice: T('ui.mode.' + (h.forced ? h.mode : 'auto')) }))}</b></div><div class="muted">${esc(h.reason)}</div>`;
   html += h.persons.map((p) => {
     const grace = p.state === 'home' && p.present === false && p.leftAt;
@@ -172,9 +177,9 @@ function viewOverview() {
     const tr = trend(z);
     html += `<div class="card" style="border-left:4px solid ${tr.color}"><div class="row"><b class="grow">${esc(z.name)}</b>
       <span>${z.roomTemp === null ? '–' : z.roomTemp.toFixed(1)}°C → <b>${z.target === null ? '–' : z.target + '°C'}</b></span>${tr.html}</div>
-      <div class="muted">${esc(z.reasonShort)}</div>`;
+      <div class="muted">${esc(z.reasonShort)}</div>${z.warnings.map((r) => `<div><span class="badge warn">⚠</span> <span class="muted">${esc(r)}</span></div>`).join('')}`;
     if (z.enabled) {
-      html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary><ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}${z.warnings.map((r) => `<li>⚠ ${esc(r)}</li>`).join('')}</ul></details>`;
+      html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary><ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
     }
     html += `</div>`;
   }
@@ -250,17 +255,75 @@ function homeRange(z) { const all = [...z.setpoints.home, ...z.setpoints.homeWee
 /** One day type as two rows of 12 hours, each cell coloured by temperature. */
 function tempGrid(z, i, key, title) {
   const [lo, hi] = homeRange(z);
-  let h = `<div class="row"><b class="grow">${esc(title)}</b><span class="muted">${esc(T('ui.setAll'))}</span><input type="number" step="0.5" style="width:70px" data-act="fillrow" data-room="${i}" data-key="${key}"></div>`;
-  for (let r = 0; r < 2; r++) {
-    const hrs = Array.from({ length: 12 }, (_, k) => r * 12 + k);
-    h += `<div class="grid24">${hrs.map((hr) => `<span>${String(hr).padStart(2, '0')}</span>`).join('')}${hrs.map((hr) => `<input type="number" step="0.5" class="tcell" data-room="${i}" data-bind="zones.${i}.setpoints.${key}.${hr}" data-type="number" value="${z.setpoints[key][hr]}" style="background:${tempColor(z.setpoints[key][hr], lo, hi)}">`).join('')}</div>`;
-  }
-  return h;
+  let out = `<div class="row"><b class="grow">${esc(title)}</b><span class="muted">${esc(T('ui.setAll'))}</span><input type="number" step="0.5" style="width:70px" data-act="fillrow" data-room="${i}" data-key="${key}"></div>`;
+  out += `<div class="grid24">${Array.from({ length: 24 }, (_, hr) => `<div class="hcell"><span>${String(hr).padStart(2, '0')}</span><input type="number" step="0.5" class="tcell" data-room="${i}" data-bind="zones.${i}.setpoints.${key}.${hr}" data-type="number" value="${z.setpoints[key][hr]}" style="background:${tempColor(z.setpoints[key][hr], lo, hi)}"></div>`).join('')}</div>`;
+  return out;
 }
 /** Recolours every hour cell of a room after one value changed (the scale is the room's own range). */
 function recolor(roomIndex) {
   const z = S.config.zones[roomIndex]; if (!z) return; const [lo, hi] = homeRange(z);
   document.querySelectorAll(`input.tcell[data-room="${roomIndex}"]`).forEach((el) => { el.style.background = tempColor(Number(el.value), lo, hi); });
+}
+
+/** Hours the room model needs to go from t0 to wanted at outdoor temperature tout (null = cannot get there). */
+function hoursToReachJs(m, t0, wanted, tout) {
+  if (wanted <= t0) return 0;
+  const a = m.H - m.k * (t0 - tout), b = m.H - m.k * (wanted - tout);
+  if (b <= 0.02 || a <= b) return null;
+  return Math.log(a / b) / m.k;
+}
+/** Replays the room model on the logged outdoor temperatures and heating, re-anchored to the real temperature every 3 hours. */
+function modelReplay(rows, m) {
+  const pts = []; let err = 0, n = 0; let T = null; let anchor = null;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (T === null || r.t - anchor >= 3 * 3600000) { T = r.temp; anchor = r.t; }
+    pts.push([r.t, T]);
+    if (anchor !== r.t) { err += Math.abs(T - r.temp); n++; }
+    const next = rows[i + 1]; if (!next) break;
+    const dt = Math.min(15, (next.t - r.t) / 60000) / 60;
+    const u = r.heating === true ? 1 : r.heating === false ? 0 : (r.target - r.temp >= 0.3 ? 1 : 0);
+    const out = r.outdoor === null ? 5 : r.outdoor;
+    T += (m.H * u - m.k * (T - out)) * dt;
+  }
+  return { pts, mae: n ? err / n : null, n };
+}
+/** Simple x/y line chart: series = [{pts: [[x, y]], color, dash, label}]. */
+function xyChart(w, hgt, xmin, xmax, ymin, ymax, series, xStep, unit) {
+  const px = (x) => 34 + ((x - xmin) / (xmax - xmin || 1)) * (w - 44), py = (y) => hgt - 22 - ((y - ymin) / (ymax - ymin || 1)) * (hgt - 32);
+  let out = `<svg viewBox="0 0 ${w} ${hgt}" width="100%" style="max-width:${w}px;display:block">`;
+  for (let x = Math.ceil(xmin / xStep) * xStep; x <= xmax; x += xStep) out += `<line x1="${px(x)}" y1="${py(ymin)}" x2="${px(x)}" y2="${py(ymax)}" stroke="currentColor" opacity=".08"/><text x="${px(x)}" y="${hgt - 8}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".7">${x}${unit || ''}</text>`;
+  const ystep = ymax - ymin > 8 ? 4 : 2;
+  for (let y = Math.ceil(ymin / ystep) * ystep; y <= ymax; y += ystep) out += `<line x1="${px(xmin)}" y1="${py(y)}" x2="${px(xmax)}" y2="${py(y)}" stroke="currentColor" opacity=".08"/><text x="30" y="${py(y) + 3}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${y}</text>`;
+  for (const s of series) out += `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="5 4"' : ''} points="${s.pts.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
+  return out + '</svg>';
+}
+/** What the room learned: how well the model follows the real room, and how long warming up takes at different outdoor temperatures. */
+function modelSection(z, snap) {
+  const l = snap && snap.learned; if (!l) return '';
+  const src = l.usable ? T('ui.src.learned') : T('ui.src.preset');
+  let out = `<h3>${esc(T('ui.model.title'))}</h3><div class="muted">${esc(T('ui.model.help'))}</div>`;
+  out += `<div class="row"><span class="badge ${l.usable ? 'ok' : ''}">${esc(src)}</span><span class="muted">${esc(T('ui.learned', { up: l.heatUpHours, coast: l.coastHours, upSrc: T('ui.src.' + l.source.heatUp), coastSrc: T('ui.src.' + l.source.coast) }))}</span></div>`;
+  out += `<div class="muted">${esc(T('ui.model.params', { k: l.k.toFixed(3), H: l.H.toFixed(2), a: l.heatSegments, b: l.idleSegments }))}</div>`;
+  const rows = S.history[z.id];
+  if (rows && rows.length > 6) {
+    const rep = modelReplay(rows, { k: l.k, H: l.H });
+    const x0 = rows[0].t, x1 = rows[rows.length - 1].t; const all = [...rows.map((r) => r.temp), ...rows.map((r) => r.target), ...rep.pts.map((p) => p[1])];
+    const y0 = Math.floor(Math.min(...all)) - 1, y1 = Math.ceil(Math.max(...all)) + 1;
+    const heat = []; let st = null;
+    rows.forEach((r, i) => { const on = r.heating === true || (r.heating === null && r.target - r.temp >= 0.3); if (on && st === null) st = r.t; if ((!on || i === rows.length - 1) && st !== null) { heat.push({ x0: st, x1: r.t }); st = null; } });
+    out += `<div class="muted"><b>${esc(T('ui.model.fitTitle'))}</b></div>` + chart(560, 160, x0, x1, y0, y1, [{ type: 'band', items: heat, color: COL.amber }, { type: 'line', pts: rows.filter((r) => r.outdoor !== null).map((r) => [r.t, r.outdoor]), color: COL.grey, width: 1 }, { type: 'line', pts: rows.map((r) => [r.t, r.target]), color: COL.blue, dash: true, width: 1.2 }, { type: 'line', pts: rep.pts, color: '#7048e8', width: 2, dash: true }, { type: 'line', pts: rows.map((r) => [r.t, r.temp]), color: COL.accent, width: 2 }], 6)
+      + `<div class="muted"><span style="color:${COL.accent}">━</span> ${esc(T('ui.model.measured'))} · <span style="color:#7048e8">┅</span> ${esc(T('ui.model.predicted'))} · <span style="color:${COL.blue}">┅</span> ${esc(T('ui.chart.target'))} · <span style="color:${COL.grey}">━</span> ${esc(T('ui.chart.outdoor'))} · <span style="color:${COL.amber}">▬</span> ${esc(T('ui.chart.heating'))}</div>`
+      + `<div class="muted">${esc(rep.mae === null ? T('ui.model.noFit') : T('ui.model.fit', { mae: rep.mae.toFixed(2) }))}</div>`;
+  } else out += `<div class="muted">${esc(T('ui.chart.noData'))}</div>`;
+  // time needed to warm the room by 1, 2, 3 and 5 degrees to 21 °C, by outdoor temperature
+  const cur = { k: l.k, H: l.H }; const pre = { k: l.presetK, H: l.presetH }; const gaps = [[1, '#2b8a3e'], [2, '#f08c00'], [3, '#e8590c'], [5, '#c92a2a']];
+  const hrs = (m, gap, tout) => { const v = hoursToReachJs(m, 21 - gap, 21, tout); return v === null ? 12 : Math.min(12, v); };
+  const series = gaps.map(([g, c]) => ({ color: c, pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(cur, g, -20 + i)]) }));
+  series.push({ color: COL.grey, dash: true, width: 1.5, pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(pre, 3, -20 + i)]) });
+  out += `<div class="muted" style="margin-top:8px"><b>${esc(T('ui.model.heatTitle'))}</b></div>` + xyChart(560, 170, -20, 15, 0, 12, series, 5, '°')
+    + `<div class="muted">${gaps.map(([g, c]) => `<span style="color:${c}">━</span> +${g}°`).join(' · ')} · <span style="color:${COL.grey}">┅</span> ${esc(T('ui.model.presetLine'))}</div><div class="muted">${esc(T('ui.model.heatHelp'))}</div>`;
+  return out;
 }
 
 function roomChart(zoneId) {
@@ -368,7 +431,7 @@ function roomCard(z, i) {
   const snap = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   if (snap && snap.enabled) {
     h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>`;
-    h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : ''}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}</div>`;
+    h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : snap.modeChoice === 'auto' && snap.zoneMode === m ? 'eff' : ''}" aria-pressed="${snap.modeChoice === m}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}<span class="badge">${esc(T('ui.modeNow', { state: snap.stateLabel }))}</span></div><div class="muted">${esc(T('ui.modeLegend'))}</div>`;
   }
   if (!open) return h + '</div>';
   const types = [['hydronic', T('ui.type.hydronic')], ['electric', T('ui.type.electric')], ['other', T('ui.type.other')]];
@@ -383,7 +446,7 @@ function roomCard(z, i) {
   h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || ''; const sug = c.suggestedKind ? ` (${T('ui.suggested')}: ${T('ui.kind.' + c.suggestedKind)})` : '';
     return `<div class="row"><span class="grow">${esc(devLabel(c))}<span class="muted">${esc(sug)}</span></span><select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.sensors'))}</h3>`;
-  h += `<div class="row"><span>${esc(T('ui.motion'))}</span>${dd.motion.map((m) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}" ${z.motionDeviceIds.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>`).join('') || `<span class="muted">${esc(T('ui.none'))}</span>`}</div>`;
+  h += `<div class="row"><span>${esc(T('ui.motion'))}</span>${dd.motion.map((m) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}" ${z.motionDeviceIds.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>${m.stuckSince ? `<span class="badge warn">⚠ ${esc(T('ui.motionStuck', { when: fmtWhen(m.stuckSince) }))}</span>` : ''}`).join('') || `<span class="muted">${esc(T('ui.none'))}</span>`}</div>`;
   h += `<div class="row"><span>${esc(T('ui.tempSensor'))}</span>${sel(p + '.tempSensorId', z.tempSensorId || '', [['', T('ui.useThermostat')], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr')}</div>`;
   h += `<h3>${esc(T('ui.whenHeat'))}</h3>` + ruleEditor(z, i);
   h += `<h3>${esc(T('ui.comfort'))}</h3><div class="muted">${esc(T('ui.comfortHelp'))}</div>`;
@@ -394,7 +457,7 @@ function roomCard(z, i) {
   if (!z.contacts.some((c) => c.kind !== 'interiorDoor')) h += `<div class="muted">${esc(T('ui.dropAuto'))}</div>`;
   h += `<h3>${esc(T('ui.chart.room'))}</h3>${roomChart(z.id)}`;
   const zs = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
-  if (zs && zs.learned) h += `<div class="muted">${esc(T('ui.learned', { up: zs.learned.heatUpHours, coast: zs.learned.coastHours, upSrc: T('ui.src.' + zs.learned.source.heatUp), coastSrc: T('ui.src.' + zs.learned.source.coast) }))}</div>`;
+  h += modelSection(z, zs);
   h += `<h3>${esc(T('ui.shed'))}</h3><div class="muted">${esc(T('ui.shed.help'))}</div><div class="row">${chk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}<span>${esc(T('ui.shed.priority'))}</span>${num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true)}</div>
     <div class="row"><span>${esc(T('ui.shed.maxMinutes'))}</span>${num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"')}<span>${esc(T('ui.shed.maxDrop'))}</span>${num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"')}<span>${esc(T('ui.shed.nominal'))}</span>${num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true)}<span>${esc(T('ui.shed.lag'))}</span>${num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true)}</div><div class="muted">${esc(T('ui.shed.nominalHelp'))}</div><div class="muted">${esc(T('ui.shed.lagHelp'))}</div>`;
   h += `<h3>${esc(T('ui.limits'))}</h3><div class="row"><span>${esc(T('ui.min'))}</span>${num(p + '.minTemp', z.minTemp, 'step="0.5"')}<span>${esc(T('ui.max'))}</span>${num(p + '.maxTemp', z.maxTemp, 'step="0.5"')}
@@ -507,6 +570,7 @@ document.addEventListener('click', async (ev) => {
   const act = el.dataset.act, v = el.dataset.v;
   try {
     if (act === 'tab') { S.tab = v; render(); loadTab(v); return; }
+    if (act === 'house' || act === 'zonemode') { const row = el.closest('.row'); if (row) { row.querySelectorAll('.chip').forEach((c) => c.classList.remove('on', 'eff')); el.classList.add('on'); } }
     if (act === 'house') { await api('POST', '/house-mode', { mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'zonemode') { await api('POST', '/zone-mode', { zoneId: el.dataset.id, mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); } renderView(); return; }

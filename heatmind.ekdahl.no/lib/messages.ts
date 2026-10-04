@@ -24,6 +24,7 @@ export const RUNTIME_MESSAGES: Messages = {
   'reason.rule.micro.recent': { en: 'Recent motion in the room', no: 'Nylig bevegelse i rommet' },
   'reason.rule.micro.idle': { en: 'No motion in the room', no: 'Ingen bevegelse i rommet' },
   'reason.rule.micro.never': { en: 'No motion in the room', no: 'Ingen bevegelse i rommet' },
+  'reason.rule.micro.nobody': { en: 'Nobody is home, motion ignored', no: 'Ingen er hjemme, bevegelse ignoreres' },
   'reason.rule.micro.holiday': { en: 'Holiday', no: 'Ferie' },
   'reason.override.mode': { en: 'Set to {mode}', no: 'Satt til {mode}' },
   'reason.override.boost': { en: 'Boost', no: 'Boost' },
@@ -48,6 +49,7 @@ export const RUNTIME_MESSAGES: Messages = {
   'reason.warn.outdoorStale': { en: 'Outdoor sensor is stale: using forecast', no: 'Utesensoren er utdatert: bruker prognose' },
   'reason.warn.noThermostat': { en: 'No thermostat is set up for this room', no: 'Ingen termostat er satt opp for dette rommet' },
   'reason.warn.thermostatUnavailable': { en: 'The thermostat is not responding: {names}', no: 'Termostaten svarer ikke: {names}' },
+  'reason.warn.motionStuck': { en: 'Motion sensor {name} looks stuck (reported motion since {since}) and is ignored', no: 'Bevegelsessensoren {name} ser fastlåst ut (har meldt bevegelse siden {since}) og ignoreres' },
   'reason.warn.deviceUnavailable': { en: '{name} is unavailable', no: '{name} er utilgjengelig' },
 
   'mode.auto': { en: 'Auto', no: 'Auto' },

@@ -60,6 +60,10 @@ describe('pipeline: base and presence', () => {
     expect(evaluateZone(ctx({ motion: { active: false, lastAt: null } }, zone)).reasons[0].code).toBe('rule.micro.never');
     // the house being occupied does not matter, unless the room is told to follow it
     expect(evaluateZone(ctx({ house: { mode: 'home', since: 1, source: 'persons' }, motion: { active: false, lastAt: null } }, zone)).state).toBe('away');
+    // motion never overrides an empty house: it is a false trigger and the room follows the house
+    const empty = evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'persons' }, motion: { active: true, lastAt: now } }, zone));
+    expect(empty).toMatchObject({ state: 'away', target: 17 });
+    expect(empty.reasons[0].code).toBe('rule.micro.nobody');
     // holiday wins over motion
     const holiday = evaluateZone(ctx({ house: { mode: 'holiday', since: 1, source: 'persons' }, motion: { active: true, lastAt: now } }, zone));
     expect(holiday).toMatchObject({ state: 'holiday', target: 12 });

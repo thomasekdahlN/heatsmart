@@ -88,6 +88,66 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('an unreadable presence value never turns an empty house into a home one', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: false } });
+    await director.start();
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    gw.getDevice('dev-p')!.values.presence = null; // the device reports nothing for a moment
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    gw.getDevice('dev-p')!.values.presence = false; // and is back, still away: the timers have not restarted
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    await vi.advanceTimersByTimeAsync(12 * 3600000);
+    expect(director.getStatus().house.mode).toBe('holiday');
+    director.stop();
+  });
+
+  it('motion in a motion room does not bring it home while nobody is home, and a stuck sensor is ignored', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+      c.zones[0].rule = { type: 'micro', holdMinutes: 20 };
+      c.zones[0].motionDeviceIds = ['pir'];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: true } });
+    gw.addDevice({ id: 'pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } });
+    await director.start();
+    gw.emit('dev-p', 'presence', false);
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    gw.emit('pir', 'alarm_motion', true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 17 });
+    // somebody is home again: a sensor that has been "on" for hours is stuck, not a person
+    gw.emit('dev-p', 'presence', true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getSnapshot('living')?.state).toBe('home'); // fresh motion counts
+    gw.emit('pir', 'alarm_motion', true);
+    await vi.advanceTimersByTimeAsync(2 * 3600000); // no further change from the sensor
+    expect(director.getSnapshot('living')?.state).toBe('away');
+    director.stop();
+  });
+
+  it('points out a stuck motion sensor, in the room status and in discovery', async () => {
+    const { gw, director } = setup((c) => {
+      c.zones[0].motionDeviceIds = ['pir'];
+    });
+    gw.addDevice({ id: 'pir', name: 'Sensor stue', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: true } });
+    gw.getDevice('pir')!.updated.alarm_motion = Date.now() - 3 * 86400000; // "motion" for three days
+    await director.start();
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).toMatch(/Sensor stue.*(stuck|fastlåst)/);
+    const found = (await director.discover()).zoneDevices.living.motion.find((m: any) => m.id === 'pir');
+    expect(found?.stuckSince).toBeLessThan(Date.now() - 86400000);
+    gw.emit('pir', 'alarm_motion', false); // it lets go: the warning is gone
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).not.toMatch(/Sensor stue/);
+    director.stop();
+  });
+
   it('forced home brings the house home and ends when a person arrives', async () => {
     const { gw, director } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
@@ -332,7 +392,10 @@ describe('Director', () => {
   it('shows learned thermal values and their source on the room snapshot', async () => {
     const { director } = setup();
     await director.start();
-    expect(director.getSnapshot('living')?.learned).toMatchObject({ heatUpHours: 5, coastHours: 12, source: { heatUp: 'preset', coast: 'preset' } });
+    const l = director.getSnapshot('living')?.learned;
+    expect(l).toMatchObject({ heatUpHours: 5, coastHours: 12, source: { heatUp: 'preset', coast: 'preset' }, usable: false });
+    expect(l?.k).toBeCloseTo(l!.presetK, 9); // no learning yet: the model in use is the preset
+    expect(l?.H).toBeCloseTo(l!.presetH, 9);
     director.stop();
   });
 

@@ -134,5 +134,17 @@
   "0.7.0": {
     "en": "Short status per room: who is home, plus a small extra when the window, power limit, boost or similar changed the temperature. No times or repeated mode names.",
     "no": "Kort status per rom: hvem som er hjemme, pluss en liten ekstra tekst når vindu, effektgrense, boost eller lignende har endret temperaturen. Ingen klokkeslett eller gjentatte modusnavn."
+  },
+  "0.7.1": {
+    "en": "Hour cells show two digits, and every room shows what it has learned: the model against the real temperature over 48 hours and the time needed to warm up by outdoor temperature.",
+    "no": "Timecellene viser to sifre, og hvert rom viser hva det har lært: modellen mot faktisk temperatur siste 48 timer og tiden det tar å varme opp etter utetemperatur."
+  },
+  "0.7.2": {
+    "en": "Fixes: motion no longer brings a room home while nobody is home, a stuck motion sensor is ignored, and an unreadable presence value no longer makes the house count as home.",
+    "no": "Feilrettinger: bevegelse gjør ikke lenger et rom hjemme når ingen er hjemme, en fastlåst bevegelsessensor ignoreres, og en uleselig tilstedeværelsesverdi får ikke lenger huset til å regnes som hjemme."
+  },
+  "0.7.3": {
+    "en": "Stuck motion sensors are marked in the overview and in the room settings. Mode buttons show your choice (filled) and the mode Auto has picked (outline).",
+    "no": "Fastlåste bevegelsessensorer markeres på oversikten og i romoppsettet. Modusknappene viser ditt valg (fylt) og modusen Auto har valgt (ramme)."
   }
 }

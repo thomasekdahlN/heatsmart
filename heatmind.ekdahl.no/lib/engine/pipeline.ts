@@ -79,8 +79,10 @@ function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
     return { mode, reasons: [{ code: 'rule.minPeople.low', params: { count, min: rule.min, mode } }] };
   }
   if (rule.type === 'micro') {
-    // Home mode only while there is motion (plus the hold time); otherwise Away; Holiday when nobody has been home for long.
+    // Home mode only while there is motion (plus the hold time); otherwise Away. Motion never overrides the house:
+    // when nobody is home it is a false trigger (pet, sun, flaky sensor), so the room follows the house.
     if (house.mode === 'holiday') return { mode: 'holiday', reasons: [{ code: 'rule.micro.holiday' }] };
+    if (house.mode === 'away') return { mode: 'away', reasons: [{ code: 'rule.micro.nobody' }] };
     const minAgo = ctx.motion.lastAt === null ? null : Math.max(0, Math.round((now - ctx.motion.lastAt) / 60000));
     const hold = rule.holdMinutes;
     if (ctx.motion.active) return { mode: 'home', reasons: [{ code: 'rule.micro.active' }] };
