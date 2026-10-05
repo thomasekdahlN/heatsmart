@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <script type="text/javascript" src="/homey.js" data-origin="settings"></script>
   <style>
-    :root { color-scheme: light dark; --accent: #e8590c; --muted: #7a7a7a; --line: rgba(128,128,128,.28); --card: rgba(128,128,128,.08); --ok: #2b8a3e; --warn: #e67700; }
+    :root { color-scheme: light dark; --accent: #e8590c; --muted: #7a7a7a; --line: rgba(128,128,128,.28); --card: rgba(128,128,128,.08); --ok: #2b8a3e; --warn: #e67700; --sel: #1c7ed6; --selring: rgba(28,126,214,.35); --field: rgba(128,128,128,.6); }
     * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 12px 14px 80px; font-size: 14px; }
     h1 { font-size: 20px; margin: 4px 0 10px; }
@@ -23,14 +23,18 @@
     .badge.ok { background: var(--ok); color: #fff; }
     button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    button.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.chip.on { background: var(--sel); border-color: var(--sel); color: #fff; font-weight: 700; box-shadow: 0 0 0 3px var(--selring); }
     button.chip.on::before { content: '✓ '; }
-    button.chip.eff { border: 2px solid var(--accent); color: var(--accent); font-weight: 600; padding: 5px 11px; }
+    button.chip.eff { border: 2px solid var(--sel); color: var(--sel); font-weight: 700; padding: 5px 11px; }
     button.chip.eff::before { content: '● '; font-size: 10px; }
     button.danger { border-color: #c92a2a; color: #c92a2a; }
     button.icon { padding: 5px 8px; line-height: 0; color: #c92a2a; border-color: transparent; }
     button.danger.arm { background: #c92a2a; color: #fff; }
-    input, select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; max-width: 100%; }
+    input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--field); background: rgba(128,128,128,.1); color: inherit; max-width: 100%; }
+    input:focus, select:focus { outline: 2px solid var(--sel); outline-offset: 0; background: transparent; }
+    input[type=text] { min-width: 180px; }
+    .field { display: flex; flex-direction: column; gap: 2px; }
+    .field > span { font-size: 12px; color: var(--muted); }
     input[type=number] { width: 80px; text-align: right; }
     input[type=time] { width: 100px; }
     input[type=checkbox] { width: auto; }
@@ -117,10 +121,13 @@ async function loadTab(v) {
   const fresh = {};
   const jobs = [];
   if (v === 'log') jobs.push(api('GET', '/log').then((r) => (fresh.log = r)));
-  if (v === 'rooms' || v === 'overview') jobs.push(api('GET', '/status').then((r) => (fresh.status = r)));
+  if (v === 'rooms' || v === 'overview' || v === 'people' || v === 'system') jobs.push(api('GET', '/status').then((r) => (fresh.status = r)));
   if (v === 'overview') jobs.push(api('GET', '/curves').then((r) => (fresh.curves = r)));
-  if (v === 'rooms' || v === 'people' || v === 'climate' || v === 'energy') jobs.push(api('GET', '/discovery').then((r) => (fresh.disc = r)));
+  if (v === 'rooms' || v === 'people' || v === 'system' || v === 'energy') jobs.push(api('GET', '/discovery').then((r) => (fresh.disc = r)));
   await Promise.allSettled(jobs);
+  // after the device list was refreshed the app may have dropped removed devices or activated new thermostats
+  if (v === 'rooms') { try { fresh.config = await api('GET', '/config'); } catch (e) { /* keep what we have */ } }
+  if (fresh.config) adoptServerDevices(fresh.config);
   if (fresh.log) S.log = fresh.log;
   if (fresh.status) S.status = fresh.status;
   if (fresh.curves) S.curves = fresh.curves;
@@ -133,7 +140,7 @@ function isEditing() { const a = document.activeElement; return a && (a.tagName 
 
 // ───────── rendering ─────────
 function render() {
-  const tabs = [...(S.config && !S.config.onboarded || S.tab === 'setup' ? [['setup', 'ui.tab.setup']] : []), ['overview', 'ui.tab.overview'], ['rooms', 'ui.tab.rooms'], ['people', 'ui.tab.people'], ['energy', 'ui.tab.energy'], ['climate', 'ui.tab.climate'], ['log', 'ui.tab.log'], ['system', 'ui.tab.system']];
+  const tabs = [...(S.config && !S.config.onboarded || S.tab === 'setup' ? [['setup', 'ui.tab.setup']] : []), ['overview', 'ui.tab.overview'], ['rooms', 'ui.tab.rooms'], ['people', 'ui.tab.people'], ['energy', 'ui.tab.energy'], ['log', 'ui.tab.log'], ['system', 'ui.tab.system']];
   $('#tabs').innerHTML = tabs.map(([id, k]) => `<div class="tab ${S.tab === id ? 'on' : ''}" data-act="tab" data-v="${id}">${esc(T(k))}</div>`).join('');
   renderView(); renderSaveBar();
 }
@@ -147,7 +154,6 @@ function renderView() {
   else if (S.tab === 'rooms') v.innerHTML = viewRooms();
   else if (S.tab === 'people') v.innerHTML = viewPeople();
   else if (S.tab === 'energy') v.innerHTML = viewEnergy();
-  else if (S.tab === 'climate') v.innerHTML = viewClimate();
   else if (S.tab === 'system') v.innerHTML = viewSystem();
   else v.innerHTML = viewLog();
 }
@@ -163,7 +169,7 @@ function viewOverview() {
     const grace = p.state === 'home' && p.present === false && p.leftAt;
     const left = grace ? Math.max(0, Math.ceil(((S.config.presence.awayDelayHours * 3600000) - (st.now - p.leftAt)) / 60000)) : 0;
     const note = grace ? T('ui.person.left', { time: fmtWhen(p.leftAt), min: left }) : p.since ? T('ui.since', { time: fmtWhen(p.since), dur: fmtDur(st.now - p.since) }) : '';
-    return `<div class="row"><b>${esc(p.name)}</b><span class="badge">${esc(T('ui.mode.' + p.state))}</span><span class="muted">${esc(note)}</span></div>`;
+    return `<div class="row"><b>${esc(p.name)}</b>${p.unresolved ? `<span class="badge warn">⚠ ${esc(T('ui.noSourceShort'))}</span>` : `<span class="badge">${esc(T('ui.mode.' + p.state))}</span><span class="muted">${esc(note)}</span>`}</div>`;
   }).join('');
   html += `</div>`;
   const o = st.outdoor;
@@ -440,7 +446,7 @@ function roomCard(z, i) {
     <div class="row"><span>${esc(T('ui.heatUpHours'))}</span>${num(p + '.heatUpHours', z.heatUpHours, 'step="0.25" min="0.25" placeholder="auto"', true)}
     <span>${esc(T('ui.coastHours'))}</span>${num(p + '.coastHours', z.coastHours, 'step="0.5" min="0.5" placeholder="auto"', true)}</div><div class="muted">${esc(T('ui.thermalHelp'))}</div>`;
   h += `<h3>${esc(T('ui.thermostats'))}</h3>`;
-  h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return `<div class="row">${chk(`${p}.thermostats.${k}.enabled`, t.enabled, info ? devLabel(info) : t.deviceId)}
+  h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return `<div class="row">${chk(`${p}.thermostats.${k}.enabled`, t.enabled, info ? devLabel(info) : T('ui.deviceGone'))}
     <span class="muted">${info ? esc(T('ui.family.' + info.family)) : ''}</span></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.windowsDoors'))}</h3><div class="muted">${esc(T('ui.contactHelp'))}</div>`;
   h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || ''; const sug = c.suggestedKind ? ` (${T('ui.suggested')}: ${T('ui.kind.' + c.suggestedKind)})` : '';
@@ -485,11 +491,17 @@ function viewPeople() {
     const p = `persons.${i}`; const open = S.openPerson === pp.id;
     h += `<div class="card"><div class="row"><b class="grow" data-act="togglePerson" data-id="${esc(pp.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(pp.name)}</b>${chk(p + '.countsForHouse', pp.countsForHouse, T('ui.countsForHouse'))}</div>`;
     if (open) {
-      h += `<div class="row"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(pp.name)}">
-        <span>${esc(T('ui.source'))}</span><select data-act="srcType" data-person="${i}">${[['user', T('ui.src.user')], ['device', T('ui.src.device')], ['manual', T('ui.src.manual')]].map(([v, l]) => `<option value="${v}" ${pp.source.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-      if (pp.source.type === 'user') h += sel(p + '.source.id', pp.source.id, [['', '–'], ...S.disc.users.map((u) => [u.id, u.name])]);
-      if (pp.source.type === 'device') h += sel(p + '.source.id', pp.source.id, [['', '–'], ...S.disc.presenceDevices.map((u) => [u.id, devLabel(u)])]);
-      h += `</div><h3>${esc(T('ui.schedule'))}</h3><div class="muted">${esc(T('ui.schedule.help'))}</div>`;
+      h += `<div class="row"><label class="field grow"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(pp.name)}" placeholder="${esc(T('ui.newPerson'))}"></label>
+        <label class="field"><span>${esc(T('ui.source'))}</span><select data-act="srcType" data-person="${i}">${[['user', T('ui.src.user')], ['device', T('ui.src.device')], ['manual', T('ui.src.manual')]].map(([v, l]) => `<option value="${v}" ${pp.source.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+      if (pp.source.type === 'user') h += `<label class="field"><span>${esc(T('ui.src.user'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.users.map((u) => [u.id, u.name])])}</label>`;
+      if (pp.source.type === 'device') h += `<label class="field"><span>${esc(T('ui.src.device'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.presenceDevices.map((u) => [u.id, devLabel(u)])])}</label>`;
+      h += `</div>`;
+      if (pp.source.type !== 'manual' && !pp.source.id) h += `<div><span class="badge warn">⚠</span> <span class="muted">${esc(T('ui.noSource'))}</span></div>`;
+      if (pp.source.type === 'manual') {
+        const live = S.status && S.status.house.persons.find((x) => x.id === pp.id);
+        h += live ? `<div class="row"><span>${esc(T('ui.manualNow'))}</span>${[['home', true], ['away', false]].map(([m, val]) => `<button class="chip ${(live.present !== false) === val ? 'on' : ''}" data-act="personpresent" data-person-id="${esc(pp.id)}" data-v="${val}">${esc(T('ui.mode.' + m))}</button>`).join('')}</div><div class="muted">${esc(T('ui.manualHelp'))}</div>` : `<div class="muted">${esc(T('ui.manualSaveFirst'))}</div>`;
+      }
+      h += `<h3>${esc(T('ui.schedule'))}</h3><div class="muted">${esc(T('ui.schedule.help'))}</div>`;
       pp.schedule.forEach((e, k) => { const q = `${p}.schedule.${k}`; const days = [0, 1, 2, 3, 4, 5, 6].map((d) => [d, dayName(d)]);
         h += `<div class="row">${chk(q + '.enabled', e.enabled, '')}${sel(q + '.weeks', e.weeks, [['every', T('ui.weeks.every')], ['odd', T('ui.weeks.odd')], ['even', T('ui.weeks.even')]])}
           <span>${esc(T('ui.arrives'))}</span>${sel(q + '.arrivalDay', e.arrivalDay, days, 'number')}<input type="time" data-bind="${q}.arrivalTime" data-type="text" value="${esc(e.arrivalTime)}">
@@ -534,7 +546,7 @@ function viewLog() {
 }
 
 function viewSystem() {
-  return `<h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="muted">${esc(T('ui.system.setupHelp'))}</div><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
+  return viewClimate() + `<h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="muted">${esc(T('ui.system.setupHelp'))}</div><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
     <h2>${esc(T('ui.system.backup'))}</h2><div class="card"><div class="muted">${esc(T('ui.system.backupHelp'))}</div><div class="row"><button data-act="exportcfg">${esc(T('ui.export.config'))}</button><label class="inline">${esc(T('ui.import.config'))} <input type="file" id="importfile" accept="application/json"></label></div></div>`;
 }
 
@@ -577,6 +589,7 @@ document.addEventListener('click', async (ev) => {
     if (act === 'togglePerson') { S.openPerson = S.openPerson === el.dataset.id ? null : el.dataset.id; renderView(); return; }
     if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; renderView(); renderSaveBar(); return; }
     if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones.splice(el.dataset.room, 1); S.armed = null; S.openRoom = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
+    if (act === 'personpresent') { await api('POST', '/person-present', { personId: el.dataset.personId, present: v === 'true' }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'addperson') { const id = 'p' + uid(); S.config.persons.push({ id, name: T('ui.newPerson'), source: { type: 'manual', id }, countsForHouse: true, schedule: [], exceptions: [] }); S.openPerson = id; renderView(); renderSaveBar(); return; }
     if (act === 'rmperson') { if (S.armed === 'person' + el.dataset.person) { S.config.persons.splice(el.dataset.person, 1); S.armed = null; } else { S.armed = 'person' + el.dataset.person; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
     if (act === 'addsched') { S.config.persons[el.dataset.person].schedule.push({ id: 's' + uid(), enabled: true, weeks: 'odd', arrivalDay: 5, arrivalTime: '16:00', departureDay: 0, departureTime: '18:00' }); renderView(); renderSaveBar(); return; }
@@ -610,7 +623,22 @@ function newRoom(d) {
     motionDeviceIds: dd.motion.map((m) => m.id), tempSensorId: null, rule: { type: 'house' }, setpoints: sp,
     minTemp: 10, maxTemp: 26, windowSetpoint: null, weather: { scale: 1, relaxOnWarmDays: false }, shed: { enabled: true, priority: null, maxMinutes: 120, maxDropC: 2, nominalKw: null, lagMinutes: null } };
 }
-function syncRoom(z) { if (!z) return; const d = S.disc.zones.find((x) => x.id === z.id); if (!d) return; for (const t of d.thermostats) if (!z.thermostats.some((x) => x.deviceId === t.id)) z.thermostats.push({ deviceId: t.id, enabled: false }); }
+/** The app drops removed devices and activates new thermostats on its own: follow that, keeping any unsaved edits. */
+function adoptServerDevices(server) {
+  if (!S.config) return;
+  if (!dirty()) { S.config = clone(server); S.saved = clone(server); return; }
+  const sv = new Map(server.zones.map((z) => [z.id, z]));
+  S.config.zones = S.config.zones.filter((z) => sv.has(z.id));
+  for (const z of S.config.zones) {
+    const s = sv.get(z.id);
+    z.thermostats = [...z.thermostats.filter((t) => s.thermostats.some((x) => x.deviceId === t.deviceId)), ...s.thermostats.filter((x) => !z.thermostats.some((t) => t.deviceId === x.deviceId))];
+    z.contacts = z.contacts.filter((c) => s.contacts.some((x) => x.deviceId === c.deviceId));
+    z.motionDeviceIds = z.motionDeviceIds.filter((m) => s.motionDeviceIds.includes(m));
+    if (z.tempSensorId && z.tempSensorId !== s.tempSensorId && s.tempSensorId === null) z.tempSensorId = null;
+  }
+  S.saved = clone(server);
+}
+function syncRoom(z) { if (!z) return; const d = S.disc.zones.find((x) => x.id === z.id); if (!d) return; for (const t of d.thermostats) if (!z.thermostats.some((x) => x.deviceId === t.id)) z.thermostats.push({ deviceId: t.id, enabled: true }); }
 
 function download(name, content, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 

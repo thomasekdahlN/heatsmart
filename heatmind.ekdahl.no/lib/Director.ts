@@ -45,6 +45,7 @@ import {
   PersonState,
   Reason,
   ZoneConfig,
+  ContactRef,
   ZoneModeChoice,
   ZoneState,
 } from './types';
@@ -85,7 +86,7 @@ export interface HouseSnapshot {
   source: HouseState['source'];
   forced: boolean;
   reason: string;
-  persons: Array<{ id: string; name: string; state: Mode; since: number; present: boolean | null; leftAt: number | null }>;
+  persons: Array<{ id: string; name: string; state: Mode; since: number; present: boolean | null; leftAt: number | null; unresolved: boolean }>;
   projectedKw: number | null;
   monthPeakKw: number;
   shedCount: number;
@@ -121,6 +122,8 @@ interface PersistedRuntime {
   forced: ForcedHouse | null;
   zones: Record<string, Pick<ZoneRuntime, 'modeOverride' | 'manualTarget' | 'arrivalOverride' | 'lastMotionAt'>>;
   actuator: ActuatorRuntime;
+  /** window/door and motion sensors Heatmind has already seen; null until the first look. Anything new is added to its room. */
+  knownSensors: string[] | null;
 }
 
 export interface DirectorDeps {
@@ -189,6 +192,7 @@ export class Director {
       forced: raw.forced ?? null,
       zones: raw.zones ?? {},
       actuator: { originals: raw.actuator?.originals ?? {}, lastWrite: raw.actuator?.lastWrite ?? {} },
+      knownSensors: Array.isArray(raw.knownSensors) ? raw.knownSensors : null,
     };
     this.actuator = new Actuator(deps.gateway, this.rt.actuator, deps.log, () => this.now());
     this.eventLog = new EventLog(deps.store, SETTINGS_KEYS.log, () => this.now());
@@ -228,6 +232,7 @@ export class Director {
     } catch (err) {
       this.deps.log(`[director] initial refresh failed: ${(err as Error).message}`);
     }
+    this.reconcileDevices();
     await this.dedupeThermostats();
     this.pruneZonesWithoutThermostat();
     this.syncSubscriptions();
@@ -316,6 +321,74 @@ export class Director {
     this.deps.store.set(SETTINGS_KEYS.config, this.config);
   }
 
+  /**
+   * Keeps the room list true to Homey: devices that were removed (or replaced) disappear from the rooms, and a
+   * thermostat that was added to a room Heatmind controls starts out active. Nothing is touched when the device list
+   * could not be read, so a failed refresh never empties a room.
+   */
+  reconcileDevices(): boolean {
+    const gw = this.deps.gateway;
+    const all = gw.getDevices();
+    if (all.length === 0) return false;
+    const own = (d: DeviceInfo) => isHeatmindDevice(d.driverId, d.capabilities);
+    const exists = (id: string) => all.some((d) => d.id === id && !own(d));
+    const configured = new Set(this.config.zones.map((z) => z.id));
+    // a thermostat that now sits in another room Heatmind controls moves there
+    const moved = (z: ZoneConfig, t: { deviceId: string }) => {
+      const d = all.find((x) => x.id === t.deviceId);
+      return !!d && d.zoneId !== z.id && configured.has(d.zoneId);
+    };
+    const taken = new Set(this.config.zones.flatMap((z) => z.thermostats.filter((t) => !moved(z, t)).map((t) => t.deviceId)));
+    let changed = false;
+    // sensors that appeared since the last look go to the room they are placed in (or the nearest room Heatmind controls above it)
+    const isSensor = (d: DeviceInfo) => !own(d) && (d.capabilities.includes('alarm_motion') || d.capabilities.includes('alarm_contact'));
+    const sensors = all.filter(isSensor);
+    const known = new Set(this.rt.knownSensors ?? sensors.map((d) => d.id)); // the first look only takes stock
+    const newSensors = sensors.filter((d) => !known.has(d.id));
+    const parentOf = new Map(gw.getZones().map((zn) => [zn.id, zn.parent]));
+    const roomFor = (zoneId: string): string | null => {
+      for (let id: string | null | undefined = zoneId, hops = 0; id && hops < 20; id = parentOf.get(id), hops++) if (configured.has(id)) return id;
+      return null;
+    };
+    const newMotion = new Map<string, string[]>();
+    const newContacts = new Map<string, ContactRef[]>();
+    for (const d of newSensors) {
+      const room = roomFor(d.zoneId);
+      if (!room) continue;
+      if (d.capabilities.includes('alarm_motion')) newMotion.set(room, [...(newMotion.get(room) ?? []), d.id]);
+      if (d.capabilities.includes('alarm_contact')) {
+        const kind = suggestContactKind(d.name) ?? 'window'; // not recognised from the name: treat as a window, the safe choice for heating
+        if (kind !== 'interiorDoor') newContacts.set(room, [...(newContacts.get(room) ?? []), { deviceId: d.id, kind }]);
+      }
+    }
+    this.rt.knownSensors = sensors.map((d) => d.id);
+    const zones = this.config.zones.map((z) => {
+      const added = all
+        .filter((d) => d.zoneId === z.id && !own(d) && isThermostatCandidate(d.class, d.capabilities) && !taken.has(d.id))
+        .map((d) => ({ deviceId: d.id, enabled: true }));
+      for (const t of added) taken.add(t.deviceId);
+      const thermostats = [...z.thermostats.filter((t) => exists(t.deviceId) && !moved(z, t)), ...added];
+      const addedContacts = (newContacts.get(z.id) ?? []).filter((c) => !z.contacts.some((x) => x.deviceId === c.deviceId));
+      const addedMotion = (newMotion.get(z.id) ?? []).filter((m) => !z.motionDeviceIds.includes(m));
+      const contacts = [...z.contacts.filter((c) => exists(c.deviceId)), ...addedContacts];
+      const motionDeviceIds = [...z.motionDeviceIds.filter(exists), ...addedMotion];
+      const tempSensorId = z.tempSensorId && !exists(z.tempSensorId) ? null : z.tempSensorId;
+      if (added.length === 0 && addedContacts.length === 0 && addedMotion.length === 0 && thermostats.length === z.thermostats.length && contacts.length === z.contacts.length && motionDeviceIds.length === z.motionDeviceIds.length && tempSensorId === z.tempSensorId) return z;
+      changed = true;
+      const gone = z.thermostats.filter((t) => !exists(t.deviceId) || moved(z, t)).length + (z.contacts.length - contacts.length) + (z.motionDeviceIds.length - motionDeviceIds.length) + (tempSensorId !== z.tempSensorId ? 1 : 0);
+      if (gone > 0) this.deps.log(`[director] ${z.name}: ${gone} removed device(s) dropped`);
+      if (addedContacts.length + addedMotion.length > 0) this.deps.log(`[director] ${z.name}: ${addedContacts.length + addedMotion.length} new sensor(s) added`);
+      if (added.length > 0) this.deps.log(`[director] ${z.name}: ${added.length} new thermostat(s) added and active`);
+      return { ...z, thermostats, contacts, motionDeviceIds, tempSensorId };
+    });
+    this.persist(false);
+    if (!changed) return false;
+    this.config = { ...this.config, zones };
+    this.deps.store.set(SETTINGS_KEYS.config, this.config);
+    this.pruneZonesWithoutThermostat();
+    return true;
+  }
+
   /** A room without any thermostat can do nothing: it is never kept, shown or selectable. */
   private pruneZonesWithoutThermostat(): void {
     const kept = this.config.zones.filter((z) => z.thermostats.length > 0);
@@ -334,12 +407,21 @@ export class Director {
     next.zones = this.dropOwnDevices(next.zones).filter((z) => z.thermostats.length > 0);
     const removed = this.config.zones.filter((z) => !next.zones.some((n) => n.id === z.id));
     for (const z of removed) await this.releaseZone(z);
+    // a person whose source changed starts from scratch: the old state belongs to the old source
+    for (const p of next.persons) {
+      const before = this.config.persons.find((x) => x.id === p.id);
+      if (before && (before.source.type !== p.source.type || before.source.id !== p.source.id)) {
+        delete this.rt.persons[p.id];
+        delete this.rt.manualPresence[p.id];
+      }
+    }
     this.config = next;
     this.deps.store.set(SETTINGS_KEYS.config, next);
-    for (const z of next.zones) if (!z.enabled) this.publish(z, this.disabledSnapshot(z));
+    this.reconcileDevices(); // a page that was open while a device was removed or added must not bring the old list back
+    for (const z of this.config.zones) if (!z.enabled) this.publish(z, this.disabledSnapshot(z));
     this.syncSubscriptions();
     this.requestTick(200);
-    return next;
+    return this.config;
   }
 
   /** Creates a default zone config for a Homey zone (called when a room device is added). */
@@ -372,6 +454,7 @@ export class Director {
     if (maxAgeMs > 0 && this.now() - this.lastRefresh < maxAgeMs) return;
     await this.deps.gateway.refresh();
     this.lastRefresh = this.now();
+    if (this.reconcileDevices()) this.requestTick(500);
     this.syncSubscriptions();
   }
 
@@ -597,7 +680,7 @@ export class Director {
       source: this.house.source,
       forced: this.house.source === 'forced',
       reason: renderReason(lang, { code: 'rule.house', params: { mode: this.house.mode, source: this.house.source, since: this.house.since > 0 ? formatWhen(this.house.since, this.now(), tz) : '–' } }, false),
-      persons: this.personStates.map((p) => ({ id: p.id, name: p.name, state: p.state, since: p.since, present: p.present, leftAt: p.leftAt })),
+      persons: this.personStates.map((p) => ({ id: p.id, name: p.name, state: p.state, since: p.since, present: p.present, leftAt: p.leftAt, unresolved: !!p.unresolved })),
       projectedKw: this.guard.getSnapshot().projectedKw,
       monthPeakKw: this.guard.getSnapshot().monthPeakWithCurrentKw,
       shedCount: this.guard.getSnapshot().shedRooms.length,
@@ -659,6 +742,7 @@ export class Director {
       if (now - this.lastRefresh >= FULL_REFRESH_MS) {
         await this.deps.gateway.refresh();
         this.lastRefresh = now;
+        this.reconcileDevices();
         this.syncSubscriptions();
       } else {
         await this.deps.gateway.refreshUsers();
@@ -703,7 +787,7 @@ export class Director {
       const u = this.deps.gateway.getUsers().find((x) => x.id === p.source.id);
       return { present: u ? u.present : null, seed: null };
     }
-    const dev = this.deps.gateway.getDevice(p.source.id);
+    const dev = p.source.id ? this.deps.gateway.getDevice(p.source.id) : undefined;
     const present = dev && typeof dev.values.presence === 'boolean' ? (dev.values.presence as boolean) : null;
     const tz = this.deps.getTimezone();
     const seed = parseLastSeen(dev?.values.lastseen_datetime, (y, m, d, h, mi) => zonedToUtc(y, m, d, h, mi, tz));
@@ -715,18 +799,25 @@ export class Director {
     for (const p of this.config.persons) {
       const raw = this.personRaw(p, now);
       const prev = this.rt.persons[p.id];
+      // someone first seen away has no known departure: no grace period, they count as away right away
+      const firstAway = raw.seed !== null ? raw.seed : now - this.config.presence.awayDelayHours * HOUR;
       if (!prev) {
-        this.rt.persons[p.id] = { present: raw.present, since: raw.present === false && raw.seed !== null ? raw.seed : now, arrivedAt: raw.present === true ? now : null };
+        this.rt.persons[p.id] = { present: raw.present, since: raw.present === false ? firstAway : now, arrivedAt: raw.present === true ? now : null };
       } else if (raw.present === null && prev.present !== null) {
         // an unreadable value (device briefly unavailable, restart, empty reading) is not a change: keep the last known state
       } else if (prev.present !== raw.present) {
         if (raw.present === true && prev.present === false && this.rt.forced?.mode === 'home' && p.countsForHouse) {
           this.rt.forced = null;
         }
-        const since = raw.present === false && prev.present === null && raw.seed !== null ? raw.seed : now;
+        const since = raw.present === false && prev.present === null ? firstAway : now;
         this.rt.persons[p.id] = { present: raw.present, since, arrivedAt: raw.present === true ? now : prev.arrivedAt ?? null };
       }
       const st = computePersonState(p, this.rt.persons[p.id], this.config.presence, now);
+      // without any reading the person cannot say anything about the house: leave them out and flag it
+      if (this.rt.persons[p.id].present === null) {
+        st.unresolved = true;
+        st.countsForHouse = false;
+      }
       states.push(st);
     }
     for (const id of Object.keys(this.rt.persons)) if (!this.config.persons.some((p) => p.id === id)) delete this.rt.persons[id];

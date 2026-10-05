@@ -1,19 +1,76 @@
 {
-  "title": { "en": "Set a room's mode", "no": "Sett modus for et rom" },
-  "titleFormatted": { "en": "Set [[zone]] to [[mode]] for [[hours]] hours (0 = default)", "no": "Sett [[zone]] til [[mode]] i [[hours]] timer (0 = standard)" },
+  "title": {
+    "en": "Set a room's mode",
+    "no": "Sett modus for et rom"
+  },
+  "titleFormatted": {
+    "en": "Set [[zone]] to [[mode]] for [[hours]] hours (0 = default)",
+    "no": "Sett [[zone]] til [[mode]] i [[hours]] timer (0 = standard)"
+  },
   "args": [
-    { "type": "autocomplete", "name": "zone", "placeholder": { "en": "Room", "no": "Rom" } },
+    {
+      "type": "autocomplete",
+      "name": "zone",
+      "placeholder": {
+        "en": "Room",
+        "no": "Rom"
+      }
+    },
     {
       "type": "dropdown",
       "name": "mode",
       "values": [
-        { "id": "auto", "label": { "en": "auto", "no": "auto" } },
-        { "id": "home", "label": { "en": "home", "no": "hjemme" } },
-        { "id": "away", "label": { "en": "away", "no": "borte" } },
-        { "id": "holiday", "label": { "en": "holiday", "no": "ferie" } },
-        { "id": "boost", "label": { "en": "boost", "no": "boost" } }
+        {
+          "id": "auto",
+          "label": {
+            "en": "auto",
+            "no": "auto"
+          }
+        },
+        {
+          "id": "home",
+          "label": {
+            "en": "home",
+            "no": "hjemme"
+          }
+        },
+        {
+          "id": "away",
+          "label": {
+            "en": "away",
+            "no": "borte"
+          }
+        },
+        {
+          "id": "holiday",
+          "label": {
+            "en": "holiday",
+            "no": "ferie"
+          }
+        },
+        {
+          "id": "boost",
+          "label": {
+            "en": "boost",
+            "no": "boost"
+          }
+        }
       ]
     },
-    { "type": "number", "name": "hours", "min": 0, "max": 72, "step": 0.5, "placeholder": { "en": "0", "no": "0" } }
-  ]
+    {
+      "type": "number",
+      "name": "hours",
+      "min": 0,
+      "max": 72,
+      "step": 0.5,
+      "placeholder": {
+        "en": "0",
+        "no": "0"
+      }
+    }
+  ],
+  "hint": {
+    "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given (0 = the default set under Setup).",
+    "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir (0 = standard fra Oppsett)."
+  }
 }

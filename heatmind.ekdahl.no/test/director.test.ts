@@ -148,6 +148,99 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('a person added without a source is left out, and changing the source starts from scratch', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: false } });
+    await director.start();
+    director.setPersonPresent('p', false);
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    // switching to a presence device that has not been picked yet: no source, so no say about the house
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.persons[0].source = { type: 'device', id: '' };
+    cfg.persons.push({ id: 'q', name: 'Quinn', source: { type: 'manual', id: 'q' }, countsForHouse: true, schedule: [], exceptions: [] });
+    await director.saveConfig(cfg);
+    expect(director.getConfig().persons[0].source).toEqual({ type: 'device', id: '' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getStatus().house.persons.find((p) => p.id === 'p')?.unresolved).toBe(true);
+    // pick the device (away): counts as away at once, with no 30 minute "still home" period
+    director.setPersonPresent('q', false);
+    cfg.persons[0].source = { type: 'device', id: 'dev-p' };
+    await director.saveConfig(cfg);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getStatus().house.persons.find((p) => p.id === 'p')).toMatchObject({ state: 'away', unresolved: false });
+    await vi.advanceTimersByTimeAsync(31 * 60000); // Quinn's own grace period is over
+    expect(director.getStatus().house.mode).toBe('away');
+    director.stop();
+  });
+
+  it('drops removed thermostats and sensors, and activates a new thermostat in a room it controls', async () => {
+    const { gw, director } = setup((c) => {
+      c.zones[0].motionDeviceIds = ['pir'];
+      c.zones[0].contacts = [{ deviceId: 'w1', kind: 'window' }];
+      c.zones[0].tempSensorId = 'ts';
+    });
+    gw.addDevice({ id: 'pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } });
+    gw.addDevice({ id: 'w1', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    gw.addDevice({ id: 'ts', zoneId: 'living', capabilities: ['measure_temperature'], values: { measure_temperature: 20 } });
+    await director.start();
+    expect(director.getConfig().zones[0].thermostats).toEqual([{ deviceId: 't1', enabled: true }]);
+    // the thermostat stops responding: it is deleted in Homey and added again
+    gw.devices.delete('t1');
+    gw.devices.delete('pir');
+    gw.devices.delete('w1');
+    gw.devices.delete('ts');
+    gw.addThermostat('t2', 'living', 20, 21);
+    await director.refreshDevices();
+    const z = director.getConfig().zones[0];
+    expect(z.thermostats).toEqual([{ deviceId: 't2', enabled: true }]);
+    expect(z.motionDeviceIds).toEqual([]);
+    expect(z.contacts).toEqual([]);
+    expect(z.tempSensorId).toBeNull();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(gw.writes.some((w) => w.deviceId === 't2')).toBe(true); // the new thermostat is controlled
+    // a second thermostat appears in the room
+    gw.addThermostat('t3', 'living', 20, 21);
+    await director.refreshDevices();
+    expect(director.getConfig().zones[0].thermostats).toEqual([{ deviceId: 't2', enabled: true }, { deviceId: 't3', enabled: true }]);
+    // a settings page that was open before the change and saves its old list does not bring the removed devices back
+    const stale = JSON.parse(JSON.stringify(director.getConfig()));
+    stale.zones[0].thermostats = [{ deviceId: 't1', enabled: true }, { deviceId: 't2', enabled: true }];
+    stale.zones[0].motionDeviceIds = ['pir'];
+    const saved = await director.saveConfig(stale);
+    expect(saved.zones[0].thermostats.map((t) => t.deviceId)).toEqual(['t2', 't3']);
+    expect(saved.zones[0].motionDeviceIds).toEqual([]);
+    // an unreadable device list never empties a room
+    gw.devices.clear();
+    await director.refreshDevices();
+    expect(director.getConfig().zones[0].thermostats.length).toBe(2);
+    director.stop();
+  });
+
+  it('adds new sensors to the room they are placed in, but never brings back one you left out', async () => {
+    const { gw, director } = setup();
+    gw.addDevice({ id: 'old-pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } }); // there before Heatmind looked, and not picked
+    await director.start();
+    expect(director.getConfig().zones[0].motionDeviceIds).toEqual([]);
+    gw.addDevice({ id: 'new-pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } });
+    gw.addDevice({ id: 'new-win', name: 'Vindu stue', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    gw.addDevice({ id: 'new-door', name: 'Innerdør stue', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    gw.addDevice({ id: 'elsewhere', zoneId: 'root', capabilities: ['alarm_motion'], values: { alarm_motion: false } }); // not in a room Heatmind controls
+    await director.refreshDevices();
+    const z = director.getConfig().zones[0];
+    expect(z.motionDeviceIds).toEqual(['new-pir']);
+    expect(z.contacts).toEqual([{ deviceId: 'new-win', kind: 'window' }]); // interior doors never count
+    // the user removes the new motion sensor from the room: it is not added again
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.zones[0].motionDeviceIds = [];
+    await director.saveConfig(cfg);
+    await director.refreshDevices();
+    expect(director.getConfig().zones[0].motionDeviceIds).toEqual([]);
+    director.stop();
+  });
+
   it('forced home brings the house home and ends when a person arrives', async () => {
     const { gw, director } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];

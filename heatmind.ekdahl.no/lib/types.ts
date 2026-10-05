@@ -190,6 +190,8 @@ export interface PersonState {
   /** when the person left, while they are away (or in the grace period before counting as away) */
   leftAt: number | null;
   countsForHouse: boolean;
+  /** the source has never given a reading (no device or user picked, or it no longer exists): the person is left out */
+  unresolved?: boolean;
 }
 
 export type HouseSource = 'persons' | 'forced' | 'none';

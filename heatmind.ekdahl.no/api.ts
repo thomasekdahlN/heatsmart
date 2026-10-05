@@ -30,6 +30,11 @@ module.exports = {
     (await director(homey)).setHouseMode(mode, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
     return { ok: true };
   },
+  async setPersonPresent({ homey, body }: { homey: any; body: { personId?: string; present?: boolean } }) {
+    if (typeof body?.present !== 'boolean') throw new Error('Invalid value');
+    if (!(await director(homey)).setPersonPresent(String(body.personId), body.present)) throw new Error('Unknown person');
+    return { ok: true };
+  },
   async setZoneMode({ homey, body }: { homey: any; body: { zoneId?: string; mode?: string; hours?: number } }) {
     const mode = body?.mode;
     if (!['auto', 'home', 'away', 'holiday', 'boost'].includes(mode ?? '')) throw new Error('Invalid mode');

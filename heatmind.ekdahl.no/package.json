@@ -1,6 +1,6 @@
 {
   "name": "no.ekdahl.heatmind",
-  "version": "0.7.3",
+  "version": "0.7.6",
   "private": true,
   "description": "Heatmind: intelligent room-by-room heating director for Homey Pro",
   "main": "app.js",

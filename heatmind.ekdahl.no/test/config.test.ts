@@ -114,4 +114,10 @@ describe('config', () => {
     const c = sanitizeConfig({ capacity: { tiers: [{ fromKw: 0, toKw: 5, priceNok: 268.75 }, { fromKw: 5, toKw: null, priceNok: 458.4 }] } });
     expect(c.capacity.tiers.map((x) => x.priceNok)).toEqual([269, 458]);
   });
+
+  it('keeps a presence device that has not been picked yet empty, instead of inventing one', () => {
+    const c = sanitizeConfig({ persons: [{ id: 'a', name: 'A', source: { type: 'device', id: '' } }, { id: 'b', name: 'B', source: { type: 'manual', id: 'whatever' } }] });
+    expect(c.persons[0].source).toEqual({ type: 'device', id: '' });
+    expect(c.persons[1].source).toEqual({ type: 'manual', id: 'b' });
+  });
 });

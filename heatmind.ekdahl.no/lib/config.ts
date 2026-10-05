@@ -183,7 +183,8 @@ function sanitizePerson(p: any, i: number): PersonConfig {
   return {
     id,
     name: str(p?.name, id),
-    source: { type, id: str(p?.source?.id, id) },
+    // a presence device or user that has not been picked yet stays empty; only manual persons are keyed by their own id
+    source: { type, id: type === 'manual' ? id : typeof p?.source?.id === 'string' ? p.source.id : '' },
     countsForHouse: bool(p?.countsForHouse, true),
     schedule: Array.isArray(p?.schedule) ? p.schedule.map(sanitizeSchedule) : [],
     exceptions: Array.isArray(p?.exceptions)

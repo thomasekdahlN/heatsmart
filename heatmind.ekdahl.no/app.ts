@@ -12,6 +12,9 @@ import { normalizeLang } from './lib/i18n';
 import { Lang, Mode, ZoneModeChoice } from './lib/types';
 import { localParts, parseHHMM, zonedToUtc } from './lib/time';
 
+/** Room choice in flow actions that means every enabled room. */
+const ALL_ROOMS = '*';
+
 type AutocompleteItem = { id: string; name: string };
 
 module.exports = class HeatmindApp extends Homey.App implements HeatmindAppRef {
@@ -171,6 +174,13 @@ module.exports = class HeatmindApp extends Homey.App implements HeatmindAppRef {
         .getConfig()
         .zones.filter((z) => z.thermostats.length > 0 && z.name.toLowerCase().includes((query ?? '').toLowerCase()))
         .map((z) => ({ id: z.id, name: z.name }));
+    // actions that change a room can also address every enabled room at once
+    const allRooms = (): AutocompleteItem => ({ id: ALL_ROOMS, name: this.homey.i18n.getLanguage() === 'no' ? 'Alle rom' : 'All rooms' });
+    const zoneOrAllAutocomplete = async (query: string): Promise<AutocompleteItem[]> => {
+      const rooms = await zoneAutocomplete(query);
+      const all = allRooms();
+      return all.name.toLowerCase().includes((query ?? '').toLowerCase()) ? [all, ...rooms] : rooms;
+    };
     const personAutocomplete = async (query: string): Promise<AutocompleteItem[]> =>
       director
         .getConfig()
@@ -201,8 +211,23 @@ module.exports = class HeatmindApp extends Homey.App implements HeatmindAppRef {
       const card = this.homey.flow.getActionCard('set_zone_mode');
       card.registerRunListener(async (args: any) => {
         if (!args.zone) throw new Error('No room selected');
+        if (args.zone.id === ALL_ROOMS) {
+          for (const z of director.getConfig().zones) if (z.enabled && z.thermostats.length > 0) director.setZoneMode(z.id, args.mode as ZoneModeChoice, hoursOf(args.hours));
+          return true;
+        }
         return director.setZoneMode(args.zone.id, args.mode as ZoneModeChoice, hoursOf(args.hours));
       });
+      card.registerArgumentAutocompleteListener('zone', zoneOrAllAutocomplete);
+    });
+    guard('house_mode_is_set', () => {
+      this.homey.flow.getConditionCard('house_mode_is_set').registerRunListener(async (args: any) => {
+        const h = director.getStatus().house;
+        return (h.forced ? h.mode : 'auto') === args.choice;
+      });
+    });
+    guard('zone_mode_is_set', () => {
+      const card = this.homey.flow.getConditionCard('zone_mode_is_set');
+      card.registerRunListener(async (args: any) => !!args.zone && director.getSnapshot(args.zone.id)?.modeChoice === args.choice);
       card.registerArgumentAutocompleteListener('zone', zoneAutocomplete);
     });
     guard('preheat_zone', () => {

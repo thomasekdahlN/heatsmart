@@ -146,5 +146,17 @@
   "0.7.3": {
     "en": "Stuck motion sensors are marked in the overview and in the room settings. Mode buttons show your choice (filled) and the mode Auto has picked (outline).",
     "no": "Fastlåste bevegelsessensorer markeres på oversikten og i romoppsettet. Modusknappene viser ditt valg (fylt) og modusen Auto har valgt (ramme)."
+  },
+  "0.7.4": {
+    "en": "Adding people works properly (a person without a source is left out, changing the source starts fresh, manual people can be set from the page), clearer input fields and selected mode buttons, Climate & timing moved into Setup, new flow conditions for the chosen house and room mode and an All rooms option for the room-mode action.",
+    "no": "Det fungerer å legge til personer (person uten kilde regnes ikke med, bytte av kilde starter på nytt, manuelle personer settes fra siden), tydeligere inputfelt og valgte modusknapper, Klima og tider flyttet til Oppsett, nye flow-betingelser for valgt hus- og rommodus og valget Alle rom i rommodus-handlingen."
+  },
+  "0.7.5": {
+    "en": "The room list follows Homey: removed thermostats and sensors disappear from the rooms, and a new thermostat added to a room Heatmind controls is active from the start.",
+    "no": "Romlisten følger Homey: fjernede termostater og sensorer forsvinner fra rommene, og en ny termostat i et rom Heatmind styrer er aktiv fra start."
+  },
+  "0.7.6": {
+    "en": "New window/door and motion sensors are added to their room automatically.",
+    "no": "Nye vindus-/dørsensorer og bevegelsessensorer legges automatisk til i rommet de står i."
   }
 }

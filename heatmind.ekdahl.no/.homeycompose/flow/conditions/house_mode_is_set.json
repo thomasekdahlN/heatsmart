@@ -1,0 +1,50 @@
+{
+  "title": {
+    "en": "House mode is set to",
+    "no": "Husmodus er satt til"
+  },
+  "titleFormatted": {
+    "en": "House mode !{{is|is not}} set to [[choice]]",
+    "no": "Husmodus !{{er|er ikke}} satt til [[choice]]"
+  },
+  "hint": {
+    "en": "What was chosen for the house (button, flow or the house device). Auto means nobody has chosen and the people decide. To ask what the house is right now, use \"House is\".",
+    "no": "Hva som er valgt for huset (knapp, flow eller husenheten). Auto betyr at ingen har valgt og personene bestemmer. For å spørre hva huset er akkurat nå, bruk «Huset er»."
+  },
+  "args": [
+    {
+      "type": "dropdown",
+      "name": "choice",
+      "values": [
+        {
+          "id": "auto",
+          "label": {
+            "en": "auto (decided by the people)",
+            "no": "auto (avgjort av personene)"
+          }
+        },
+        {
+          "id": "home",
+          "label": {
+            "en": "home",
+            "no": "hjemme"
+          }
+        },
+        {
+          "id": "away",
+          "label": {
+            "en": "away",
+            "no": "borte"
+          }
+        },
+        {
+          "id": "holiday",
+          "label": {
+            "en": "holiday",
+            "no": "ferie"
+          }
+        }
+      ]
+    }
+  ]
+}
