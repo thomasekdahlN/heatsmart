@@ -1,4 +1,5 @@
 import {
+  CalcStep,
   Config,
   Decision,
   HouseState,
@@ -37,6 +38,8 @@ export interface EvalContext {
   windowSince: number | null;
   /** how the open window was detected; defaults to a contact sensor */
   windowKind?: 'contact' | 'drop';
+  /** for a detected drop: how far the temperature fell (°C) and over how many minutes */
+  windowDrop?: { dropC: number; minutes: number } | null;
   modeOverride: OverrideMode | null;
   manualTarget: OverrideTarget | null;
   warnings: Reason[];
@@ -139,8 +142,13 @@ export function evaluateZone(ctx: EvalContext): Decision {
   }
 
   // base setpoint
+  const steps: CalcStep[] = [];
   let target = boost ? sp('home') + 1 : sp(zoneMode);
   reasons.push({ code: 'base', params: { target: r1(target), hour, mode: zoneMode } });
+  if (boost) {
+    steps.push({ kind: 'set', value: r1(sp('home')), code: 'base', params: { mode: 'home', hour } });
+    steps.push({ kind: 'add', value: 1, code: 'boost' });
+  } else steps.push({ kind: 'set', value: r1(target), code: 'base', params: { mode: zoneMode, hour } });
 
   // 3. preheat
   if (!ctx.modeOverride && zoneMode !== 'home') {
@@ -151,10 +159,35 @@ export function evaluateZone(ctx: EvalContext): Decision {
       const lead = preheatLeadMs(zone, current, homeTarget, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal);
       if (lead > 0 && now >= arrival - lead) {
         target = homeTarget;
+        steps.push({ kind: 'set', value: r1(target), code: 'preheat', params: { time: formatWhen(arrival, ctx.now, tz) } });
         state = 'preheat';
         reasons.push({ code: 'preheat', params: { time: formatWhen(arrival, ctx.now, tz) } });
         headline = reasons.length - 1;
       }
+    }
+  }
+
+  // 3b. the table is a time to BE warm, not a time to start heating: when a later hour of the Home table asks for a
+  // higher temperature, start early enough (room model) for the room to reach it at that hour
+  if (zoneMode === 'home' && !boost && state !== 'preheat') {
+    const startOfHour = now - (localParts(now, tz).minute * 60000 + (now % 60000));
+    const current = ctx.roomTemp ?? target;
+    const outdoorNow = ctx.outdoor.stale ? null : ctx.outdoor.temp;
+    let best: { at: number; wanted: number } | null = null;
+    for (let i = 1; i <= 12; i++) {
+      const boundary = startOfHour + i * 3600000;
+      const wanted = homeSetpointAt(zone, boundary, tz);
+      if (wanted <= target + 0.2 || (best && wanted <= best.wanted)) continue;
+      const lead = preheatLeadMs(zone, current, wanted, outdoorNow, ctx.thermal);
+      if (lead > 0 && now >= boundary - lead) best = { at: boundary, wanted };
+    }
+    if (best) {
+      target = best.wanted;
+      state = 'preheat';
+      const time = formatWhen(best.at, ctx.now, tz);
+      steps.push({ kind: 'set', value: r1(target), code: 'preheat.plan', params: { time } });
+      reasons.push({ code: 'preheat.plan', params: { time } });
+      headline = reasons.length - 1;
     }
   }
 
@@ -169,6 +202,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
       offset = Math.max(-3, Math.min(1.5, offset));
       if (Math.abs(offset) >= 0.1) {
         target += offset;
+        steps.push({ kind: 'add', value: r1(offset), code: offset > 0 ? 'weather.cold' : 'weather.mild', params: { temp: r1(outdoor) } });
         reasons.push({ code: 'weather.offset', params: { temp: r1(outdoor), offset: r1(offset) } });
       }
     }
@@ -176,6 +210,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
       const relax = warmDayRelax(ctx.forecastMax, hour) * zone.weather.scale;
       if (Math.abs(relax) >= 0.1) {
         target += relax;
+        steps.push({ kind: 'add', value: r1(relax), code: 'relax', params: { max: r1(ctx.forecastMax ?? 0) } });
         reasons.push({ code: 'weather.relax', params: { max: r1(ctx.forecastMax ?? 0), offset: r1(relax) } });
       }
     }
@@ -190,6 +225,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
       const add = Math.min(ctx.price.maxOverheatC, room);
       if (add >= 0.1) {
         target += add;
+        steps.push({ kind: 'add', value: r1(add), code: 'price.cheap', params: { price: ctx.price.nokPerKwh === null ? '–' : r1(ctx.price.nokPerKwh) } });
         reasons.push({ code: 'price.cheap', params: { price: ctx.price.nokPerKwh === null ? '–' : r1(ctx.price.nokPerKwh), offset: r1(add) } });
         headline = reasons.length - 1;
       }
@@ -200,6 +236,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
         const drop = Math.min(ctx.price.coastDropC, Math.max(0, target - zone.minTemp));
         if (drop >= 0.1) {
           target -= drop;
+          steps.push({ kind: 'add', value: r1(-drop), code: 'price.expensive', params: { price: ctx.price.nokPerKwh === null ? '–' : r1(ctx.price.nokPerKwh) } });
           reasons.push({ code: 'price.expensive', params: { price: ctx.price.nokPerKwh === null ? '–' : r1(ctx.price.nokPerKwh), offset: r1(-drop) } });
           headline = reasons.length - 1;
         }
@@ -209,10 +246,14 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // 6. window
   if (ctx.windowActive) {
+    const dropParams: Record<string, number> = ctx.windowKind === 'drop' && ctx.windowDrop ? { drop: ctx.windowDrop.dropC, min: ctx.windowDrop.minutes } : {};
     const ws = zone.windowSetpoint ?? ctx.config.windows.setpoint;
-    if (target > ws) target = ws;
+    if (target > ws) {
+      target = ws;
+      steps.push({ kind: 'set', value: r1(ws), code: ctx.windowKind === 'drop' ? 'window.drop' : 'window.open', params: dropParams });
+    }
     state = 'window';
-    reasons.push({ code: ctx.windowKind === 'drop' ? 'window.drop' : 'window.open', params: { since: ctx.windowSince ? formatWhen(ctx.windowSince, ctx.now, tz) : '–', target: r1(target) } });
+    reasons.push({ code: ctx.windowKind === 'drop' ? 'window.drop' : 'window.open', params: { since: ctx.windowSince ? formatWhen(ctx.windowSince, ctx.now, tz) : '–', target: r1(target), ...dropParams } });
     headline = reasons.length - 1;
   }
 
@@ -222,6 +263,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
     const lowered = Math.max(zone.minTemp, target - ctx.shed.dropC);
     if (lowered < target - 0.05) {
       target = lowered;
+      steps.push({ kind: 'add', value: r1(lowered - unshedTarget), code: 'shed' });
       state = 'shed';
       reasons.push({ code: 'shed.capacity', params: { kw: r1(ctx.shed.projectedKw), limit: r1(ctx.shed.limitKw), drop: r1(unshedTarget - lowered) } });
       headline = reasons.length - 1;
@@ -231,6 +273,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // 7. manual target beats everything but the clamp
   if (ctx.manualTarget && ctx.manualTarget.until > now) {
     target = ctx.manualTarget.target;
+    steps.push({ kind: 'set', value: r1(target), code: 'manual' });
     state = 'manual';
     reasons.push({ code: 'manual.target', params: { target: r1(target), until: formatWhen(ctx.manualTarget.until, ctx.now, tz) } });
     headline = reasons.length - 1;
@@ -239,11 +282,13 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // 8. clamp
   if (target < zone.minTemp) {
     target = zone.minTemp;
+    steps.push({ kind: 'set', value: r1(target), code: 'clamp.min' });
     reasons.push({ code: 'clamp.min', params: { min: zone.minTemp } });
   } else if (target > zone.maxTemp) {
     target = zone.maxTemp;
+    steps.push({ kind: 'set', value: r1(target), code: 'clamp.max' });
     reasons.push({ code: 'clamp.max', params: { max: zone.maxTemp } });
   }
 
-  return { target: r1(target), state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline };
+  return { target: r1(target), steps, state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline };
 }

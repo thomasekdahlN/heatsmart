@@ -1,6 +1,6 @@
 # Heatmind
 
-Smart room-by-room heating for Homey Pro (SDK v3, TypeScript). Saves energy by lowering temperatures when they are not needed, and keeps the home below your monthly power limit (Norwegian capacity tariff, "kapasitetsledd").
+Smart room-by-room heating for Homey Pro (SDK v3, TypeScript). Saves energy by lowering temperatures when they are not needed, and keeps the home below your monthly power limit (Norwegian capacity tariff, "kapasitetsledd"). Heatmind always learns how fast each room warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature, and uses that actively to start heating in time, so a room is warm at the hour you set, not just starting to warm up.
 
 ## Quick start
 
@@ -8,24 +8,146 @@ Smart room-by-room heating for Homey Pro (SDK v3, TypeScript). Saves energy by l
 2. Add the **Heatmind house** device and a **Room** device for each room (Devices > Add device > Heatmind).
 3. Heatmind controls every enabled room as soon as the app is installed. The Overview shows what each room is set to and why.
 
-## Concepts
+## User guide
 
-| Concept | Meaning |
-|---|---|
-| House mode | Home, away or holiday, from people. Away after 30 min, holiday after 12 h (configurable). |
-| Room rule | Whenever the house is occupied / specific people / at least N people / motion in the room. |
-| Preheat | Starts early enough for the room to be warm on arrival, using a schedule, a flow action or "coming home". |
-| Power guard | Lowers rooms briefly when the hour is heading above the monthly kW limit, restoring them one at a time. |
-| Price shifting | Automatic for rooms with high heat storage (spot price only). Stores up to 1 °C of heat when power is cheap and coasts when it is expensive, and the room says so as the reason. |
+The same text is on the **Help** tab in the settings (Norwegian version: [README.no.md](README.no.md)). It is written in `lib/help.ts`; `npm run docs` copies it here.
 
-## Flow cards
+<!-- guide:start -->
 
-**Triggers:** house mode changed · room changed state or target · starts/stops lowering rooms to save power · heating alone cannot keep under the limit · new monthly peak.
-**Conditions:** house is home/away/holiday · room is in a state · lowering rooms to save power · power price level is cheap/normal/expensive.
-**Actions:** set house mode · set a room's mode · preheat a room for an arrival · set a manual person present/absent · set this month's power limit.
-**Tokens:** expected hour average, month peak, limit and sheddable kW.
+### How Heatmind works
 
-### Examples
+Heatmind sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself. Every minute (and whenever something changes) it works out the right temperature for every room and explains why.
+
+The wanted temperature starts from who is home, the room's own table for the hour of the day and the weather, and is then adjusted for preheating before an arrival, cheap or expensive power, open windows, the power limit and anything you set by hand.
+
+Heatmind only heats. If a room is warmer than wanted, it simply does not heat it and says so; there is no cooling.
+
+The temperature is shown as a **sum**, for example "Plan 21° − 0.9° (mild weather) = 20.1°C": the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. "Why this temperature?" lists the same sum line by line. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup.
+
+The **Overview** shows the house mode, who is home, the power situation, savings and one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.
+
+### People and the house mode
+
+Everyone you add under People counts for the house. A person gets their presence from a **Homey user**, a **presence device** (for example Smart Presence) or is **manual** (set on the People tab or from a flow, and it stays as set).
+
+A person who leaves counts as home for the "away after" time (default 0.5 h) so a short trip does not matter, then as **away**. After the "holiday after" time (default 12 h) they count as **holiday**. A person whose source has not given a reading is left out and marked.
+
+**House mode** is the most present person: Home beats Away beats Holiday. With nobody added, the house counts as home.
+
+The house buttons on the Overview let you decide yourself. Home lasts the configured number of hours (default 6) and ends when someone arrives; Away and Holiday last until you change them. Auto hands the decision back to the people. A filled button is your choice; an outlined button is what Auto has picked.
+
+### Visits: arrival and departure times
+
+Add a visit to a person when they come and go on a pattern, for example children who are with you every other week. A visit has an arrival (weekday and time) and a departure (weekday and time), and which weeks it applies to: every week, odd weeks or even weeks. The week number is the ISO week of the arrival.
+
+The departure is the first matching weekday and time after the arrival. Arriving Sunday 19:00 in odd weeks and leaving Sunday 19:00 means a stay that lasts exactly one week. The page shows the coming visits so you can check the pattern.
+
+Date exceptions add or remove presence for a period (for example a holiday week).
+
+Visits are used to **preheat** the rooms that follow the person before the arrival. Presence itself always comes from the source.
+
+### Rooms and who they follow
+
+A room is a Homey zone with at least one thermostat placed directly in it. Add rooms under Rooms with **Add room**; **Remove room** stops Heatmind controlling it and gives the thermostat its original temperature back, and the settings are kept if you add it again.
+
+Each room follows one rule: the house (default), specific people, at least N people, or **motion in the room**. With the motion rule the room is Home while there is motion (plus a hold time) and Away otherwise, but motion never overrides the house: when nobody is home the room follows the house.
+
+A motion sensor that has reported motion for more than 30 minutes without letting go is treated as stuck. It is ignored and marked with a warning on the Overview and in the room settings, so you know which sensor to look at.
+
+### Temperatures
+
+**Home** has a temperature for each hour of the day, one table for weekdays (Mon–Fri) and one for weekends (Sat–Sun). **The hour in the table is when the room should be at that temperature, not when heating starts**: Heatmind starts heating early enough to be there on time. The colours run from the coldest hour (blue) to the warmest (red). **Away** and **Holiday** are one temperature each for the whole period. Defaults: Home 21 °C by day and 19 °C at night, Away 17 °C, Holiday 12 °C.
+
+Each room has a minimum and maximum, and a temperature used while a window is open.
+
+The **weather curve** (Setup) raises the wanted temperature when it is cold outside and lowers it when it is mild, using the smoothed outdoor temperature. The seasonal shift follows the 7-day mean. On warm mornings the forecast can relax the wanted temperature a little. Away, Holiday and Boost are not changed by the weather.
+
+The outdoor temperature comes from the outdoor sensor you pick, with the MET Norway forecast (the data behind Yr) as a reserve when the sensor is missing or older than three hours. The forecast is also used for the warmest temperature of the next ten hours.
+
+### Thermal storage, preheating and learning
+
+**Thermal storage** says how slowly a room warms up and cools down. **High**: heavy floors such as concrete or tile. **Medium**: parquet on concrete or a light screed. **Low**: wood, laminate or vinyl. It is only the starting point: Heatmind learns the real values for each room, and the learned values take over.
+
+**Preheating** starts early enough for the room to be at the wanted temperature on time, always and in every room, with nothing to switch on. It applies when someone arrives (from a visit, a flow or "coming home") and when the Home table steps up to a higher temperature, for example from 19 °C at night to 21 °C at 06:00: Heatmind looks up to 12 hours ahead and starts when the room model says the room needs the time that is left, plus 10 % and 15 minutes. A slow room (high thermal storage) starts earlier than a fast one, and a room that is already warm enough does not start at all. The reason says "Preheating to be warm at 06:00".
+
+**Learning is always on and part of how every room is controlled; there is nothing to switch.** Heatmind learns how fast each room warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature, and uses what it learns actively: for the start time of every preheat, for price coasting and for the power guard's estimates. One model per room, dT/dt = H·u − k·(T − outdoor), where T is the room temperature, u whether the room is heating, H how fast it warms at full heat and k how fast it loses heat. Every five minutes Heatmind records the room temperature, the wanted temperature, the outdoor temperature and whether it is heating, and refits the model every hour. Newer data counts more (half-life one week). Until there is enough data with and without heating the thermal storage choice is used as the starting point; from then on the learned values take over and keep following the seasons.
+
+In the room settings, "What the room has learned" shows the model against the measured temperature over 48 hours and how many hours the room needs to warm up by outdoor temperature, so you can judge whether the model is right.
+
+### Windows and doors
+
+Pick what each contact sensor in a room is: window, exterior door or interior door. Interior doors are ignored. When a window or exterior door has been open for the open delay (default 120 s) the room is lowered to its window temperature (default 12 °C), and restored after it has been closed for the close delay.
+
+**Rooms without a window or exterior door sensor** detect an open window automatically from the room temperature. Heatmind assumes a window is open when all of this is true:
+
+- the temperature has fallen **at least 1 °C within 10 minutes** (a thermostat that reports in steps of 0.5 °C therefore needs two steps down)
+- the fall is at least 3 °C per hour, and **at least four times faster than the room cools by itself**. Heatmind knows the room's own cooling from what it has learned (the loss rate times the difference to the outdoor temperature), so a leaky room or a very cold day does not fool it
+- it is at least 5 °C colder outside than in the room
+- Heatmind did not lower the temperature itself in the last 45 minutes (the room is then supposed to fall)
+The room is then treated like a room with an open window: it is lowered to the window temperature. It is considered closed again when the temperature is **back up at least 0.5 °C from the lowest point**, or after 30 minutes at the latest. After that the detection rests for 30 minutes so the room does not swing back and forth.
+
+The reason and the log say how big the fall was, for example "Open window (temperature fell 1.2° in 4 min)". If you get false alarms or missed windows, look at the size of the fall in the log, or add a window sensor to the room: a sensor always wins over the guess.
+
+### Power limit (capacity tariff)
+
+Your grid fee depends on the highest hourly average power on the three highest days of the month. Set the limit per month (default 10 kW November–March and 5 kW the rest of the year) and your tariff steps (defaults are Lede's prices including VAT). A step starts at its From value and ends just below the next one.
+
+When the hour is heading above the limit, Heatmind lowers rooms for a short time and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered. You can set a priority per room.
+
+Water floors react slowly: lowering a room does not cut the heat pump power at once, only after the pump no longer has to heat it. The delay setting tells the guard how long that takes. If the thermostat does not measure its own power, the kW number you give is used to estimate how much a room can save.
+
+### Price, savings and heat pump
+
+Choose **spot** price (zone NO1–NO5, prices from hvakosterstrommen.no, with VAT) or a **fixed** price (default 0.50 NOK/kWh). With spot price, rooms with high thermal storage automatically store up to 1 °C of heat when power is cheap and coast when it is expensive; the room says so as the reason.
+
+**Other charges** (grid energy charge and taxes, default 0.2442 NOK/kWh, Lede's prices including VAT) are used for the savings estimate. The savings use the heat pump COP (default 3): how many kWh of heat the pump delivers per kWh of electricity, typically 2 to 4. Electric floors always count as 1.
+
+### Manual changes and mode buttons
+
+If you change the temperature directly on a thermostat, Heatmind respects it for a number of hours (default 4) and says so as the reason. The mode buttons on a room (Auto, Home, Away, Holiday, Boost) last for a number of hours too (default 4); Boost heats 1 °C above the Home temperature for its hours (default 4). The times are set under Setup.
+
+On the buttons, a filled button with a check mark is your choice and an outlined button with a dot is what Auto has picked right now. The room also shows its state now, for example manual, window open or lowered.
+
+### Devices: adding and removing
+
+The room list follows Homey. Devices that no longer exist (thermostats, window and door contacts, motion sensors, room temperature sensor) are dropped from the rooms, a thermostat that has moved to another Heatmind room moves with it, and a **new thermostat in a room Heatmind controls is active from the start**.
+
+**New window/door contacts and motion sensors are added to the room they are placed in.** An unrecognised contact becomes a window and interior doors are skipped. A sensor you remove from a room is not added back. A room temperature sensor is never picked automatically.
+
+Optionally add the **Heatmind house** device and a **Room** device for each room in Homey (Devices, add device, Heatmind, listed under your brands) for tiles and flows. Control works without them.
+
+### Flow cards
+
+**Triggers:**
+
+- The house mode changed
+- A room changed state or target
+- Heatmind starts or stops lowering rooms to save power
+- Heating alone cannot keep under the limit
+- A new monthly peak
+**Conditions:**
+
+- House is home, away or holiday
+- House mode is set to (what was chosen: auto, home, away, holiday)
+- Room is in a state
+- Room mode is set to (what was chosen: auto, home, away, holiday, boost)
+- Heatmind is lowering rooms to save power
+- Power price level is cheap, normal or expensive
+**Actions:**
+
+- Set the house mode (optionally for a number of hours)
+- Set a room's mode, for one room or all rooms (optionally for a number of hours)
+- Preheat a room for an arrival at a time
+- Set a manual person present or absent
+- Set this month's power limit
+
+### Log, backup and the setup guide
+
+The **Log** records every change of a room's set temperature and why, and can be downloaded as CSV. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
+
+<!-- guide:end -->
+
+## Flow card examples
 
 - *"I am 15 minutes from home"*: when your phone enters a geofence, **Set the house to home for 0 hours** (default duration).
 - *"Shed the EV charger too"*: when **Heating alone cannot keep under the power limit**, turn the EV charger down.
@@ -38,6 +160,7 @@ npm ci
 npm run verify          # tsc + eslint + vitest
 homey app run           # run on your Homey
 homey app validate --level publish
+npm run docs            # copy the user guide from lib/help.ts into the README files
 ```
 
 Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English and Norwegian.

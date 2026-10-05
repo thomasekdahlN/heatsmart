@@ -43,11 +43,11 @@ export function seedModel(preset: ThermalPreset, heatingType: HeatingType): Room
   return { k, H: heatGainFromHeatUpHours(seed.heatUpHours, k) };
 }
 
-/** Pinned (user) values beat the learned model, which beats the preset. */
+/** The learned model, or the thermal storage choice until there is enough data. */
 export function zoneThermal(zone: ZoneConfig, learned?: LearnedThermal | null): ThermalParams {
   const seed = seedModel(zone.preset, zone.heatingType);
-  const k = zone.coastHours !== null ? kFromCoastHours(zone.coastHours) : learned?.k ?? seed.k;
-  const H = zone.heatUpHours !== null ? heatGainFromHeatUpHours(zone.heatUpHours, k) : learned?.H ?? seed.H;
+  const k = learned?.k ?? seed.k;
+  const H = learned?.H ?? seed.H;
   return { k, H, coastHours: coastHoursFromK(k), heatUpHours: heatUpHoursFrom({ k, H }) ?? 24 };
 }
 

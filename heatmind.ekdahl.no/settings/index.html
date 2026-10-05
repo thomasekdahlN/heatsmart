@@ -33,6 +33,14 @@
     input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--field); background: rgba(128,128,128,.1); color: inherit; max-width: 100%; }
     input:focus, select:focus { outline: 2px solid var(--sel); outline-offset: 0; background: transparent; }
     input[type=text] { min-width: 180px; }
+    .help p, .help li { margin: 6px 0; line-height: 1.45; }
+    .help ul { margin: 4px 0 4px 18px; padding: 0; }
+    .help summary { cursor: pointer; }
+    .formula { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
+    table.calc { border-collapse: collapse; margin: 4px 0 8px; font-size: 13px; }
+    table.calc td { padding: 2px 14px 2px 0; }
+    table.calc td.r { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.calc tr.sum td { border-top: 1px solid var(--field); font-weight: 700; padding-top: 3px; }
     .field { display: flex; flex-direction: column; gap: 2px; }
     .field > span { font-size: 12px; color: var(--muted); }
     input[type=number] { width: 80px; text-align: right; }
@@ -94,6 +102,7 @@ const fmtWhen = (ms) => {
   return `${parts.replace('/', '.')} ${t}`;
 };
 const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit', ...tzOpt() }) : '–');
+const fmtCompact = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const hh = S.lang === 'no' ? 't' : 'h'; return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + hh : Math.floor(m / 1440) + 'd' + (Math.floor((m % 1440) / 60) ? ' ' + Math.floor((m % 1440) / 60) + hh : ''); };
 const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : Math.floor(m / 1440) + ' d'; };
 const dirty = () => JSON.stringify(S.config) !== JSON.stringify(S.saved);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -106,7 +115,7 @@ function onHomeyReady(homey) {
   H = homey;
   Promise.all([api('GET', '/strings'), api('GET', '/config'), api('GET', '/status'), api('GET', '/discovery')])
     .then(([strings, config, status, disc]) => {
-      S.strings = strings.strings; S.lang = strings.lang; S.tz = strings.timezone || ''; S.config = config; S.saved = clone(config); S.status = status; S.disc = disc;
+      S.strings = strings.strings; S.help = strings.help || []; S.lang = strings.lang; S.tz = strings.timezone || ''; S.config = config; S.saved = clone(config); S.status = status; S.disc = disc;
       $('#discard').textContent = T('ui.discard'); $('#save').textContent = T('ui.save');
       if (!config.onboarded) S.tab = 'setup';
       api('GET', '/curves').then((c) => { S.curves = c; if (S.tab === 'overview') renderView(); }).catch(() => {});
@@ -140,7 +149,7 @@ function isEditing() { const a = document.activeElement; return a && (a.tagName 
 
 // ───────── rendering ─────────
 function render() {
-  const tabs = [...(S.config && !S.config.onboarded || S.tab === 'setup' ? [['setup', 'ui.tab.setup']] : []), ['overview', 'ui.tab.overview'], ['rooms', 'ui.tab.rooms'], ['people', 'ui.tab.people'], ['energy', 'ui.tab.energy'], ['log', 'ui.tab.log'], ['system', 'ui.tab.system']];
+  const tabs = [...(S.config && !S.config.onboarded || S.tab === 'setup' ? [['setup', 'ui.tab.setup']] : []), ['overview', 'ui.tab.overview'], ['rooms', 'ui.tab.rooms'], ['people', 'ui.tab.people'], ['energy', 'ui.tab.energy'], ['log', 'ui.tab.log'], ['system', 'ui.tab.system'], ['help', 'ui.tab.help']];
   $('#tabs').innerHTML = tabs.map(([id, k]) => `<div class="tab ${S.tab === id ? 'on' : ''}" data-act="tab" data-v="${id}">${esc(T(k))}</div>`).join('');
   renderView(); renderSaveBar();
 }
@@ -155,7 +164,16 @@ function renderView() {
   else if (S.tab === 'people') v.innerHTML = viewPeople();
   else if (S.tab === 'energy') v.innerHTML = viewEnergy();
   else if (S.tab === 'system') v.innerHTML = viewSystem();
+  else if (S.tab === 'help') v.innerHTML = viewHelp();
   else v.innerHTML = viewLog();
+  refreshStays();
+}
+
+/** "How the temperature is worked out": the plan plus what the weather, price and power limit added, line by line. */
+function calcTable(z) {
+  if (!z.calcLines || z.calcLines.length < 2) return '';
+  const rows = z.calcLines.map((l, i) => { const k = l.lastIndexOf(': '); const last = i === z.calcLines.length - 1; return `<tr class="${last ? 'sum' : ''}"><td>${esc(l.slice(0, k))}</td><td class="r">${esc(l.slice(k + 2))}</td></tr>`; }).join('');
+  return `<div class="muted" style="margin-top:6px"><b>${esc(T('ui.calc.title'))}</b></div><table class="calc">${rows}</table>`;
 }
 
 function viewOverview() {
@@ -168,7 +186,7 @@ function viewOverview() {
   html += h.persons.map((p) => {
     const grace = p.state === 'home' && p.present === false && p.leftAt;
     const left = grace ? Math.max(0, Math.ceil(((S.config.presence.awayDelayHours * 3600000) - (st.now - p.leftAt)) / 60000)) : 0;
-    const note = grace ? T('ui.person.left', { time: fmtWhen(p.leftAt), min: left }) : p.since ? T('ui.since', { time: fmtWhen(p.since), dur: fmtDur(st.now - p.since) }) : '';
+    const note = grace ? T('ui.person.left', { ago: fmtCompact(st.now - p.leftAt), min: left }) : p.since ? T('ui.ago', { dur: fmtCompact(st.now - p.since) }) : '';
     return `<div class="row"><b>${esc(p.name)}</b>${p.unresolved ? `<span class="badge warn">⚠ ${esc(T('ui.noSourceShort'))}</span>` : `<span class="badge">${esc(T('ui.mode.' + p.state))}</span><span class="muted">${esc(note)}</span>`}</div>`;
   }).join('');
   html += `</div>`;
@@ -183,9 +201,9 @@ function viewOverview() {
     const tr = trend(z);
     html += `<div class="card" style="border-left:4px solid ${tr.color}"><div class="row"><b class="grow">${esc(z.name)}</b>
       <span>${z.roomTemp === null ? '–' : z.roomTemp.toFixed(1)}°C → <b>${z.target === null ? '–' : z.target + '°C'}</b></span>${tr.html}</div>
-      <div class="muted">${esc(z.reasonShort)}</div>${z.warnings.map((r) => `<div><span class="badge warn">⚠</span> <span class="muted">${esc(r)}</span></div>`).join('')}`;
+      <div class="muted">${esc(z.reasonShort)}</div>${z.calcFormula ? `<div class="formula">${esc(z.calcFormula)}</div>` : ''}${z.warnings.map((r) => `<div><span class="badge warn">⚠</span> <span class="muted">${esc(r)}</span></div>`).join('')}`;
     if (z.enabled) {
-      html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary><ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
+      html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary>${calcTable(z)}<ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
     }
     html += `</div>`;
   }
@@ -213,11 +231,11 @@ function curvesCard() {
   if (c.price.length) {
     const col = { cheap: COL.green, normal: COL.grey, expensive: COL.red };
     const x0 = c.now - 3 * 3600000, x1 = Math.max(...c.price.map((p) => p.end)); const ymax = Math.max(...c.price.map((p) => p.nokPerKwh)) * 1.1;
-    h += `<h2>${esc(T('ui.chart.price'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.price.map((p) => ({ x0: Math.max(p.start, x0), x1: p.end, v: p.nokPerKwh, color: col[p.level || 'normal'] })) }, { type: 'vline', x: c.now, color: COL.accent }], 6)}<div class="muted">${esc(T('ui.chart.priceHelp'))}</div></div>`;
+    h += `<h2>${esc(T('ui.chart.price'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.price.map((p) => ({ x0: Math.max(p.start, x0), x1: p.end, v: p.nokPerKwh, color: col[p.level || 'normal'] })) }, { type: 'vline', x: c.now, color: COL.accent }], 6)}</div>`;
   }
   if (c.power.length) {
     const x0 = c.now - 48 * 3600000, x1 = c.now + 3600000; const ymax = Math.max(c.limitKw, ...c.power.map((p) => p.kw), 1) * 1.15;
-    h += `<h2>${esc(T('ui.chart.power'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.power.map((p) => ({ x0: p.hourStart, x1: p.hourStart + 3600000, v: p.kw, color: p.kw > c.limitKw && c.limitKw > 0 ? COL.red : COL.accent, opacity: p.partial ? 0.5 : 1 })) }, ...(c.limitKw > 0 ? [{ type: 'hline', y: c.limitKw, color: COL.red }] : [])], 6)}<div class="muted">${esc(T('ui.chart.powerHelp'))}</div></div>`;
+    h += `<h2>${esc(T('ui.chart.power'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.power.map((p) => ({ x0: p.hourStart, x1: p.hourStart + 3600000, v: p.kw, color: p.kw > c.limitKw && c.limitKw > 0 ? COL.red : COL.accent, opacity: p.partial ? 0.5 : 1 })) }, ...(c.limitKw > 0 ? [{ type: 'hline', y: c.limitKw, color: COL.red }] : [])], 6)}</div>`;
   }
   return h;
 }
@@ -247,7 +265,7 @@ function curveChart(curve, outdoor) {
     out += `<line x1="${px(outdoor)}" y1="${py(ymin)}" x2="${px(outdoor)}" y2="${py(ymax)}" stroke="${COL.blue}" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="${px(outdoor)}" cy="${py(o)}" r="5" fill="${COL.blue}"/>`;
     legend = `<div class="muted"><span style="color:${COL.blue}">●</span> ${esc(T('ui.chart.curveNow', { temp: Math.round(outdoor * 10) / 10, offset: (o > 0 ? '+' : '') + Math.round(o * 10) / 10 }))}</div>`;
   }
-  return out + '</svg>' + legend + `<div class="muted">${esc(T('ui.chart.curveHelp'))}</div>`;
+  return out + '</svg>' + legend + ``;
 }
 
 /** Blue (cold) to red (warm), relative to the room's own lowest and highest Home temperature. */
@@ -308,7 +326,7 @@ function xyChart(w, hgt, xmin, xmax, ymin, ymax, series, xStep, unit) {
 function modelSection(z, snap) {
   const l = snap && snap.learned; if (!l) return '';
   const src = l.usable ? T('ui.src.learned') : T('ui.src.preset');
-  let out = `<h3>${esc(T('ui.model.title'))}</h3><div class="muted">${esc(T('ui.model.help'))}</div>`;
+  let out = `<h3>${esc(T('ui.model.title'))}</h3>`;
   out += `<div class="row"><span class="badge ${l.usable ? 'ok' : ''}">${esc(src)}</span><span class="muted">${esc(T('ui.learned', { up: l.heatUpHours, coast: l.coastHours, upSrc: T('ui.src.' + l.source.heatUp), coastSrc: T('ui.src.' + l.source.coast) }))}</span></div>`;
   out += `<div class="muted">${esc(T('ui.model.params', { k: l.k.toFixed(3), H: l.H.toFixed(2), a: l.heatSegments, b: l.idleSegments }))}</div>`;
   const rows = S.history[z.id];
@@ -328,7 +346,7 @@ function modelSection(z, snap) {
   const series = gaps.map(([g, c]) => ({ color: c, pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(cur, g, -20 + i)]) }));
   series.push({ color: COL.grey, dash: true, width: 1.5, pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(pre, 3, -20 + i)]) });
   out += `<div class="muted" style="margin-top:8px"><b>${esc(T('ui.model.heatTitle'))}</b></div>` + xyChart(560, 170, -20, 15, 0, 12, series, 5, '°')
-    + `<div class="muted">${gaps.map(([g, c]) => `<span style="color:${c}">━</span> +${g}°`).join(' · ')} · <span style="color:${COL.grey}">┅</span> ${esc(T('ui.model.presetLine'))}</div><div class="muted">${esc(T('ui.model.heatHelp'))}</div>`;
+    + `<div class="muted">${gaps.map(([g, c]) => `<span style="color:${c}">━</span> +${g}°`).join(' · ')} · <span style="color:${COL.grey}">┅</span> ${esc(T('ui.model.presetLine'))}</div>`;
   return out;
 }
 
@@ -370,7 +388,7 @@ function savingsCard(st) {
   let h = `<h2>${esc(T('ui.savings'))}</h2><div class="card">${row('ui.savings.today', s.today)}${row('ui.savings.last7', s.last7)}${row('ui.savings.month', s.month)}${row('ui.savings.total', s.total)}`;
   const p = st.price;
   if (p) h += `<div class="muted">${esc(T('ui.price.now'))}: ${p.nokPerKwh === null ? '–' : p.nokPerKwh.toFixed(2) + ' kr/kWh'}${p.level ? ' · ' + esc(T('ui.level.' + p.level)) : ''}</div>`;
-  return h + `<div class="muted">${esc(T('ui.savings.help'))}</div></div>`;
+  return h + `</div>`;
 }
 
 const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>';
@@ -378,26 +396,25 @@ const LEDE = [[0, 5, 269], [5, 10, 459], [10, 15, 648], [15, 20, 838], [20, 25, 
 function viewEnergy() {
   const c = S.config.capacity; const pr = S.config.price; const locale = S.lang === 'no' ? 'nb-NO' : 'en-GB';
   const power = (S.disc.powerDevices || []).map((d) => [d.id, devLabel(d, true)]);
-  let h = `<h2>${esc(T('ui.capacity'))}</h2><div class="card"><div class="muted">${esc(T('ui.capacity.help'))}</div>
+  let h = `<h2>${esc(T('ui.capacity'))}</h2><div class="card">
     <div class="row">${chk('capacity.enabled', c.enabled, T('ui.capacity.enable'))}</div>
     <div class="row"><span>${esc(T('ui.meter'))}</span>${sel('capacity.meterDeviceId', c.meterDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</div>
     <div class="row"><span>${esc(T('ui.plant'))}</span>${sel('capacity.plantDeviceId', c.plantDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</div>
     <div class="row"><span>${esc(T('ui.buffer'))}</span>${num('capacity.bufferPct', c.bufferPct, 'min="0" max="40" step="1"')}%</div>
-    <h3>${esc(T('ui.limits.month'))}</h3><div class="muted">${esc(T('ui.limits.help'))}</div><div class="row">${c.limitsKw.map((v, m) => `<label class="inline" style="flex-direction:column;align-items:flex-start"><span class="muted">${esc(new Date(2024, m, 1).toLocaleDateString(locale, { month: 'short' }))}</span>${num('capacity.limitsKw.' + m, v, 'step="0.5" min="0" max="100" style="width:64px"')}</label>`).join('')}</div>
+    <h3>${esc(T('ui.limits.month'))}</h3><div class="row">${c.limitsKw.map((v, m) => `<label class="inline" style="flex-direction:column;align-items:flex-start"><span class="muted">${esc(new Date(2024, m, 1).toLocaleDateString(locale, { month: 'short' }))}</span>${num('capacity.limitsKw.' + m, v, 'step="0.5" min="0" max="100" style="width:64px"')}</label>`).join('')}</div>
     <h3>${esc(T('ui.tiers'))}</h3>`;
-  h += `<table class="curve-table tier-table"><thead><tr><th>${esc(T('ui.tier.colFrom'))}</th><th>${esc(T('ui.tier.colTo'))}</th><th>${esc(T('ui.tier.colPrice'))}</th><th></th></tr></thead><tbody>${c.tiers.map((t, k) => `<tr><td>${num(`capacity.tiers.${k}.fromKw`, t.fromKw, 'step="0.5" min="0"')}</td><td>${num(`capacity.tiers.${k}.toKw`, t.toKw, 'step="0.5" min="0" placeholder="∞"', true)}</td><td>${num(`capacity.tiers.${k}.priceNok`, Math.round(t.priceNok), 'step="1" min="0"')}</td><td><button class="icon" data-act="rmtier" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table><div class="muted">${esc(T('ui.tier.help'))}</div>`;
+  h += `<table class="curve-table tier-table"><thead><tr><th>${esc(T('ui.tier.colFrom'))}</th><th>${esc(T('ui.tier.colTo'))}</th><th>${esc(T('ui.tier.colPrice'))}</th><th></th></tr></thead><tbody>${c.tiers.map((t, k) => `<tr><td>${num(`capacity.tiers.${k}.fromKw`, t.fromKw, 'step="0.5" min="0"')}</td><td>${num(`capacity.tiers.${k}.toKw`, t.toKw, 'step="0.5" min="0" placeholder="∞"', true)}</td><td>${num(`capacity.tiers.${k}.priceNok`, Math.round(t.priceNok), 'step="1" min="0"')}</td><td><button class="icon" data-act="rmtier" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table>`;
   h += `<div class="row"><button data-act="addtier">${esc(T('ui.addTier'))}</button><button data-act="resetlede">${esc(T('ui.resetLede'))}</button></div></div>`;
 
   h += `<h2>${esc(T('ui.price'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.price.type'))}</span>${sel('price.type', pr.type, [['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]])}</div>`;
-  if (pr.type === 'fixed') h += `<div class="row"><span>${esc(T('ui.price.fixedValue'))}</span>${num('price.fixedNokPerKwh', pr.fixedNokPerKwh, 'step="0.01" min="0"')}<span class="muted">${esc(T('ui.price.fixedHelp'))}</span></div>`;
-  else h += `<div class="row"><span>${esc(T('ui.price.zone'))}</span>${sel('price.zone', pr.zone, ['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => [z, z]))}<span>${esc(T('ui.price.vat'))}</span>${num('price.vatPct', pr.vatPct, 'min="0" max="50"')}%</div><div class="muted">${esc(T('ui.price.zoneHelp'))}</div>
-    <div class="muted">${esc(T('ui.price.auto'))}</div>`;
-  h += `<div class="row"><span>${esc(T('ui.price.other'))}</span>${num('price.otherChargesNok', pr.otherChargesNok, 'step="0.0001" min="0"')}<span class="muted">${esc(T('ui.price.otherHelp'))}</span></div></div>`;
+  if (pr.type === 'fixed') h += `<div class="row"><span>${esc(T('ui.price.fixedValue'))}</span>${num('price.fixedNokPerKwh', pr.fixedNokPerKwh, 'step="0.01" min="0"')}</div>`;
+  else h += `<div class="row"><span>${esc(T('ui.price.zone'))}</span>${sel('price.zone', pr.zone, ['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => [z, z]))}<span>${esc(T('ui.price.vat'))}</span>${num('price.vatPct', pr.vatPct, 'min="0" max="50"')}%</div>
+    `;
+  h += `<div class="row"><span>${esc(T('ui.price.other'))}</span>${num('price.otherChargesNok', pr.otherChargesNok, 'step="0.0001" min="0"')}</div></div>`;
 
   const sv = S.config.savings;
-  h += `<h2>${esc(T('ui.savings'))}</h2><div class="card"><div class="muted">${esc(T('ui.savings.setupHelp'))}</div>
-    <div class="row"><span class="grow">${esc(T('ui.cop.hydronic'))}</span>${num('savings.copHydronic', sv.copHydronic, 'step="0.1" min="1" max="8"')}</div><div class="muted">${esc(T('ui.cop.help'))}</div>
-    <div class="row">${chk('learning.enabled', S.config.learning.enabled, T('ui.learning.enable'))}</div><div class="muted">${esc(T('ui.learning.help'))}</div></div>`;
+  h += `<h2>${esc(T('ui.savings'))}</h2><div class="card">
+    <div class="row"><span class="grow">${esc(T('ui.cop.hydronic'))}</span>${num('savings.copHydronic', sv.copHydronic, 'step="0.1" min="1" max="8"')}</div></div>`;
   return h;
 }
 
@@ -406,17 +423,20 @@ function trend(snap) {
   if (!snap || !snap.enabled || snap.roomTemp === null || snap.target === null) return { cls: 'none', html: '', color: 'var(--line)' };
   const d = Math.round((snap.target - snap.roomTemp) * 10) / 10;
   if (d >= 0.3) return { cls: 'heat', color: COL.red, html: `<span class="trend heat">▲ ${esc(T('ui.trend.heat', { d: '+' + d.toFixed(1) }))}</span>` };
-  if (d <= -0.3) return { cls: 'cool', color: COL.blue, html: `<span class="trend cool">▼ ${esc(T('ui.trend.cool', { d: d.toFixed(1) }))}</span>` };
+  if (d <= -0.3) return { cls: 'over', color: COL.blue, html: `<span class="trend cool">● ${esc(T('ui.trend.over'))}</span>` };
   return { cls: 'ok', color: COL.green, html: `<span class="trend ok">● ${esc(T('ui.trend.ok'))}</span>` };
 }
 
 const zoneOptions = () => S.disc.zones;
 function viewRooms() {
-  const cfg = S.config; let html = `<div class="muted">${esc(T('ui.rooms.help'))}</div>`;
-  cfg.zones.forEach((z, i) => { if (z.thermostats.length > 0) html += roomCard(z, i); }); // never a room without a thermostat
+  const cfg = S.config; let html = ``;
+  cfg.zones.forEach((z, i) => { if (z.thermostats.length > 0 && z.enabled) html += roomCard(z, i); }); // never a room without a thermostat
+  const off = cfg.zones.map((z, i) => [z, i]).filter(([z]) => z.thermostats.length > 0 && !z.enabled);
   const free = zoneOptions().filter((d) => !cfg.zones.some((z) => z.id === d.id));
   html += `<h2>${esc(T('ui.addRoom'))}</h2>`;
-  html += free.length ? free.map((d) => `<div class="row"><span class="grow">${esc(d.name)} <span class="muted">(${d.thermostats.length} ${esc(T('ui.thermostats'))})</span></span><button data-act="addroom" data-id="${esc(d.id)}">${esc(T('ui.add'))}</button></div>`).join('') : `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
+  const addRow = (name, n, attrs) => `<div class="row"><span class="grow">${esc(name)} <span class="muted">(${n} ${esc(T('ui.thermostats'))})</span></span><button ${attrs}>${esc(T('ui.addRoom'))}</button></div>`;
+  html += off.map(([z]) => addRow(z.name, z.thermostats.length, `data-act="enableroom" data-id="${esc(z.id)}"`)).join('') + free.map((d) => addRow(d.name, d.thermostats.length, `data-act="addroom" data-id="${esc(d.id)}"`)).join('');
+  if (!off.length && !free.length) html += `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
   return html;
 }
 
@@ -433,39 +453,37 @@ function chk(path, value, label) {
 function roomCard(z, i) {
   const open = S.openRoom === z.id; const disc = S.disc.zones.find((d) => d.id === z.id); const dd = (S.disc.zoneDevices || {})[z.id] || { contacts: [], motion: [], tempSensors: [] };
   const p = `zones.${i}`;
-  let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleRoom" data-id="${esc(z.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(z.name)}</b>${chk(p + '.enabled', z.enabled, T('ui.enabled'))}</div>`;
+  let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleRoom" data-id="${esc(z.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(z.name)}</b></div>`;
   const snap = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   if (snap && snap.enabled) {
-    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>`;
+    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>${snap.calcFormula ? `<div class="formula">${esc(snap.calcFormula)}</div>` : ''}`;
     h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : snap.modeChoice === 'auto' && snap.zoneMode === m ? 'eff' : ''}" aria-pressed="${snap.modeChoice === m}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}<span class="badge">${esc(T('ui.modeNow', { state: snap.stateLabel }))}</span></div><div class="muted">${esc(T('ui.modeLegend'))}</div>`;
   }
   if (!open) return h + '</div>';
   const types = [['hydronic', T('ui.type.hydronic')], ['electric', T('ui.type.electric')], ['other', T('ui.type.other')]];
   h += `<h3>${esc(T('ui.heating'))}</h3><div class="row"><span>${esc(T('ui.heatingType'))}</span>${sel(p + '.heatingType', z.heatingType, types)}
-    <span>${esc(T('ui.preset'))}</span>${sel(p + '.preset', z.preset, [['high', T('ui.preset.high')], ['medium', T('ui.preset.medium')], ['low', T('ui.preset.low')]])}</div>
-    <div class="row"><span>${esc(T('ui.heatUpHours'))}</span>${num(p + '.heatUpHours', z.heatUpHours, 'step="0.25" min="0.25" placeholder="auto"', true)}
-    <span>${esc(T('ui.coastHours'))}</span>${num(p + '.coastHours', z.coastHours, 'step="0.5" min="0.5" placeholder="auto"', true)}</div><div class="muted">${esc(T('ui.thermalHelp'))}</div>`;
+    <span>${esc(T('ui.preset'))}</span>${sel(p + '.preset', z.preset, [['high', T('ui.preset.high')], ['medium', T('ui.preset.medium')], ['low', T('ui.preset.low')]])}</div>`;
   h += `<h3>${esc(T('ui.thermostats'))}</h3>`;
   h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return `<div class="row">${chk(`${p}.thermostats.${k}.enabled`, t.enabled, info ? devLabel(info) : T('ui.deviceGone'))}
     <span class="muted">${info ? esc(T('ui.family.' + info.family)) : ''}</span></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
-  h += `<h3>${esc(T('ui.windowsDoors'))}</h3><div class="muted">${esc(T('ui.contactHelp'))}</div>`;
+  h += `<h3>${esc(T('ui.windowsDoors'))}</h3>`;
   h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || ''; const sug = c.suggestedKind ? ` (${T('ui.suggested')}: ${T('ui.kind.' + c.suggestedKind)})` : '';
     return `<div class="row"><span class="grow">${esc(devLabel(c))}<span class="muted">${esc(sug)}</span></span><select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.sensors'))}</h3>`;
   h += `<div class="row"><span>${esc(T('ui.motion'))}</span>${dd.motion.map((m) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}" ${z.motionDeviceIds.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>${m.stuckSince ? `<span class="badge warn">⚠ ${esc(T('ui.motionStuck', { when: fmtWhen(m.stuckSince) }))}</span>` : ''}`).join('') || `<span class="muted">${esc(T('ui.none'))}</span>`}</div>`;
   h += `<div class="row"><span>${esc(T('ui.tempSensor'))}</span>${sel(p + '.tempSensorId', z.tempSensorId || '', [['', T('ui.useThermostat')], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr')}</div>`;
   h += `<h3>${esc(T('ui.whenHeat'))}</h3>` + ruleEditor(z, i);
-  h += `<h3>${esc(T('ui.comfort'))}</h3><div class="muted">${esc(T('ui.comfortHelp'))}</div>`;
-  h += `<div class="muted">${esc(T('ui.comfort.colors'))}</div>`;
+  h += `<h3>${esc(T('ui.comfort'))}</h3>`;
+  h += ``;
   h += tempGrid(z, i, 'home', T('ui.cal.weekdays')) + tempGrid(z, i, 'homeWeekend', T('ui.cal.weekend'));
-  h += `<div class="row"><span class="grow"><b>${esc(T('ui.mode.away'))}</b> <span class="muted">${esc(T('ui.comfort.awayHelp'))}</span></span>${num(p + '.setpoints.away', z.setpoints.away, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>
-    <div class="row"><span class="grow"><b>${esc(T('ui.mode.holiday'))}</b> <span class="muted">${esc(T('ui.comfort.holidayHelp'))}</span></span>${num(p + '.setpoints.holiday', z.setpoints.holiday, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>`;
-  if (!z.contacts.some((c) => c.kind !== 'interiorDoor')) h += `<div class="muted">${esc(T('ui.dropAuto'))}</div>`;
+  h += `<div class="row"><span class="grow"><b>${esc(T('ui.mode.away'))}</b></span>${num(p + '.setpoints.away', z.setpoints.away, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>
+    <div class="row"><span class="grow"><b>${esc(T('ui.mode.holiday'))}</b></span>${num(p + '.setpoints.holiday', z.setpoints.holiday, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>`;
+  if (!z.contacts.some((c) => c.kind !== 'interiorDoor')) h += ``;
   h += `<h3>${esc(T('ui.chart.room'))}</h3>${roomChart(z.id)}`;
   const zs = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   h += modelSection(z, zs);
-  h += `<h3>${esc(T('ui.shed'))}</h3><div class="muted">${esc(T('ui.shed.help'))}</div><div class="row">${chk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}<span>${esc(T('ui.shed.priority'))}</span>${num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true)}</div>
-    <div class="row"><span>${esc(T('ui.shed.maxMinutes'))}</span>${num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"')}<span>${esc(T('ui.shed.maxDrop'))}</span>${num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"')}<span>${esc(T('ui.shed.nominal'))}</span>${num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true)}<span>${esc(T('ui.shed.lag'))}</span>${num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true)}</div><div class="muted">${esc(T('ui.shed.nominalHelp'))}</div><div class="muted">${esc(T('ui.shed.lagHelp'))}</div>`;
+  h += `<h3>${esc(T('ui.shed'))}</h3><div class="row">${chk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}<span>${esc(T('ui.shed.priority'))}</span>${num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true)}</div>
+    <div class="row"><span>${esc(T('ui.shed.maxMinutes'))}</span>${num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"')}<span>${esc(T('ui.shed.maxDrop'))}</span>${num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"')}<span>${esc(T('ui.shed.nominal'))}</span>${num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true)}<span>${esc(T('ui.shed.lag'))}</span>${num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true)}</div>`;
   h += `<h3>${esc(T('ui.limits'))}</h3><div class="row"><span>${esc(T('ui.min'))}</span>${num(p + '.minTemp', z.minTemp, 'step="0.5"')}<span>${esc(T('ui.max'))}</span>${num(p + '.maxTemp', z.maxTemp, 'step="0.5"')}
     <span>${esc(T('ui.windowSetpoint'))}</span>${num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true)}</div>`;
   h += `<h3>${esc(T('ui.weather'))}</h3><div class="row"><span>${esc(T('ui.weatherScale'))}</span>${num(p + '.weather.scale', z.weather.scale, 'step="0.1" min="0" max="2"')}${chk(p + '.weather.relaxOnWarmDays', z.weather.relaxOnWarmDays, T('ui.relaxWarm'))}</div>`;
@@ -485,11 +503,29 @@ function ruleEditor(z, i) {
   return h;
 }
 
+/** The coming visits of a person, from the app (it knows the rules), refreshed after every edit of the person. */
+const fmtStay = (ms) => new Date(ms).toLocaleString(loc(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...tzOpt() });
+function staysHtml(pp) {
+  const r = S.stays && S.stays[pp.id]; if (!r) return '';
+  const parity = T(r.week % 2 === 1 ? 'ui.parity.odd' : 'ui.parity.even');
+  const list = r.stays.length ? r.stays.map((s) => `<li>${esc(fmtStay(s.start))} → ${esc(fmtStay(s.end))}</li>`).join('') : '';
+  return `<div class="muted">${esc(T('ui.visit.weekNow', { n: r.week, parity }))}</div>` + (list ? `<div class="muted">${esc(T('ui.visit.upcoming'))}</div><ul class="stays">${list}</ul>` : `<div class="muted">${esc(T('ui.visit.none'))}</div>`);
+}
+async function refreshStays() {
+  if (S.tab !== 'people' || !S.openPerson || !S.config) return;
+  const pp = S.config.persons.find((x) => x.id === S.openPerson); if (!pp) return;
+  const sig = JSON.stringify([pp.schedule, pp.exceptions]);
+  S.staySig = S.staySig || {}; S.stays = S.stays || {};
+  if (S.staySig[pp.id] === sig) return;
+  S.staySig[pp.id] = sig;
+  try { S.stays[pp.id] = await api('POST', '/stays', { person: pp }); } catch (e) { return; }
+  const box = document.getElementById('stays-' + pp.id); if (box) box.innerHTML = staysHtml(pp);
+}
 function viewPeople() {
-  const cfg = S.config; let h = `<div class="muted">${esc(T('ui.people.help'))}</div>`;
+  const cfg = S.config; let h = ``;
   cfg.persons.forEach((pp, i) => {
     const p = `persons.${i}`; const open = S.openPerson === pp.id;
-    h += `<div class="card"><div class="row"><b class="grow" data-act="togglePerson" data-id="${esc(pp.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(pp.name)}</b>${chk(p + '.countsForHouse', pp.countsForHouse, T('ui.countsForHouse'))}</div>`;
+    h += `<div class="card"><div class="row"><b class="grow" data-act="togglePerson" data-id="${esc(pp.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(pp.name)}</b></div>`;
     if (open) {
       h += `<div class="row"><label class="field grow"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(pp.name)}" placeholder="${esc(T('ui.newPerson'))}"></label>
         <label class="field"><span>${esc(T('ui.source'))}</span><select data-act="srcType" data-person="${i}">${[['user', T('ui.src.user')], ['device', T('ui.src.device')], ['manual', T('ui.src.manual')]].map(([v, l]) => `<option value="${v}" ${pp.source.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
@@ -499,15 +535,16 @@ function viewPeople() {
       if (pp.source.type !== 'manual' && !pp.source.id) h += `<div><span class="badge warn">⚠</span> <span class="muted">${esc(T('ui.noSource'))}</span></div>`;
       if (pp.source.type === 'manual') {
         const live = S.status && S.status.house.persons.find((x) => x.id === pp.id);
-        h += live ? `<div class="row"><span>${esc(T('ui.manualNow'))}</span>${[['home', true], ['away', false]].map(([m, val]) => `<button class="chip ${(live.present !== false) === val ? 'on' : ''}" data-act="personpresent" data-person-id="${esc(pp.id)}" data-v="${val}">${esc(T('ui.mode.' + m))}</button>`).join('')}</div><div class="muted">${esc(T('ui.manualHelp'))}</div>` : `<div class="muted">${esc(T('ui.manualSaveFirst'))}</div>`;
+        h += live ? `<div class="row"><span>${esc(T('ui.manualNow'))}</span>${[['home', true], ['away', false]].map(([m, val]) => `<button class="chip ${(live.present !== false) === val ? 'on' : ''}" data-act="personpresent" data-person-id="${esc(pp.id)}" data-v="${val}">${esc(T('ui.mode.' + m))}</button>`).join('')}</div>` : `<div class="muted">${esc(T('ui.manualSaveFirst'))}</div>`;
       }
-      h += `<h3>${esc(T('ui.schedule'))}</h3><div class="muted">${esc(T('ui.schedule.help'))}</div>`;
+      h += `<h3>${esc(T('ui.visits'))}</h3><div id="stays-${esc(pp.id)}">${staysHtml(pp)}</div>`;
       pp.schedule.forEach((e, k) => { const q = `${p}.schedule.${k}`; const days = [0, 1, 2, 3, 4, 5, 6].map((d) => [d, dayName(d)]);
-        h += `<div class="row">${chk(q + '.enabled', e.enabled, '')}${sel(q + '.weeks', e.weeks, [['every', T('ui.weeks.every')], ['odd', T('ui.weeks.odd')], ['even', T('ui.weeks.even')]])}
-          <span>${esc(T('ui.arrives'))}</span>${sel(q + '.arrivalDay', e.arrivalDay, days, 'number')}<input type="time" data-bind="${q}.arrivalTime" data-type="text" value="${esc(e.arrivalTime)}">
-          <span>${esc(T('ui.leaves'))}</span>${sel(q + '.departureDay', e.departureDay, days, 'number')}<input type="time" data-bind="${q}.departureTime" data-type="text" value="${esc(e.departureTime)}">
-          <button data-act="rmsched" data-person="${i}" data-k="${k}">✕</button></div>`; });
-      h += `<div class="row"><button data-act="addsched" data-person="${i}">${esc(T('ui.addSchedule'))}</button></div>`;
+        const later = (() => { let o = (e.departureDay - e.arrivalDay + 7) % 7; if (o === 0 && e.departureTime <= e.arrivalTime) o = 7; return o; })();
+        h += `<div class="card visit"><div class="row">${chk(q + '.enabled', e.enabled, '')}<b>${esc(T('ui.visit.arrive'))}</b>${sel(q + '.arrivalDay', e.arrivalDay, days, 'number')}<span>${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.arrivalTime" data-type="text" value="${esc(e.arrivalTime)}">
+          <span class="muted">${esc(T('ui.visit.weeks'))}</span>${sel(q + '.weeks', e.weeks, [['every', T('ui.weeks.every')], ['odd', T('ui.weeks.odd')], ['even', T('ui.weeks.even')]])}</div>
+          <div class="row"><span style="width:20px"></span><b>${esc(T('ui.visit.leave'))}</b>${sel(q + '.departureDay', e.departureDay, days, 'number')}<span>${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.departureTime" data-type="text" value="${esc(e.departureTime)}">
+          <span class="muted">${esc(T('ui.visit.later', { n: later }))}</span><span class="grow"></span><button class="icon" data-act="rmsched" data-person="${i}" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></div></div>`; });
+      h += `<div class="row"><span class="muted">${esc(T('ui.visit.add'))}</span><button data-act="addsched" data-person="${i}" data-v="odd">${esc(T('ui.visit.presetOdd'))}</button><button data-act="addsched" data-person="${i}" data-v="even">${esc(T('ui.visit.presetEven'))}</button><button data-act="addsched" data-person="${i}" data-v="every">${esc(T('ui.visit.presetEvery'))}</button></div>`;
       h += `<h3>${esc(T('ui.exceptions'))}</h3>`;
       pp.exceptions.forEach((e, k) => { const q = `${p}.exceptions.${k}`;
         h += `<div class="row"><input type="date" data-bind="${q}.from" data-type="text" value="${esc(e.from)}"> – <input type="date" data-bind="${q}.to" data-type="text" value="${esc(e.to)}">${sel(q + '.present', e.present, [['true', T('ui.exc.present')], ['false', T('ui.exc.absent')]], 'boolstr')}<button data-act="rmexc" data-person="${i}" data-k="${k}">✕</button></div>`; });
@@ -523,15 +560,15 @@ function viewPeople() {
 function viewClimate() {
   const c = S.config.climate; const pr = S.config.presence; const w = S.config.windows;
   let h = `<h2>${esc(T('ui.outdoorSource'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.outdoorSensor'))}</span>${sel('climate.outdoorDeviceId', c.outdoorDeviceId || '', [['', T('ui.none')], ...S.disc.outdoorCandidates.map((d) => [d.id, `${d.name} (${d.zone})`])], 'nullstr')}</div>
-    <div class="row">${chk('climate.useForecast', c.useForecast, T('ui.useForecast'))}${chk('climate.seasonEnabled', c.seasonEnabled, T('ui.season'))}</div><div class="muted">${esc(T('ui.climate.help'))}</div></div>`;
-  h += `<h2>${esc(T('ui.curve'))}</h2><div class="card"><div class="muted">${esc(T('ui.curve.help'))}</div>`;
+    <div class="row">${chk('climate.useForecast', c.useForecast, T('ui.useForecast'))}${chk('climate.seasonEnabled', c.seasonEnabled, T('ui.season'))}</div></div>`;
+  h += `<h2>${esc(T('ui.curve'))}</h2><div class="card">`;
   h += `<table class="curve-table"><thead><tr><th>${esc(T('ui.curve.colTemp'))}</th><th>${esc(T('ui.curve.colOffset'))}</th><th></th></tr></thead><tbody>${c.curve.map((pt, k) => `<tr><td>${num(`climate.curve.${k}.t`, pt.t, 'step="1"')}</td><td>${num(`climate.curve.${k}.offset`, pt.offset, 'step="0.1"')}</td><td><button class="icon" data-act="rmpoint" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table>`;
   h += `<div class="row"><button data-act="addpoint">${esc(T('ui.addPoint'))}</button></div>${curveChart(c.curve, S.status && S.status.outdoor ? S.status.outdoor.temp : null)}</div>`;
   h += `<h2>${esc(T('ui.presenceTimers'))}</h2><div class="card"><div class="row"><span class="grow">${esc(T('ui.awayDelay'))}</span>${num('presence.awayDelayHours', pr.awayDelayHours, 'step="0.25" min="0.05" max="12"')}<span class="muted">${esc(T('ui.unit.hours'))}</span></div>
     <div class="row"><span class="grow">${esc(T('ui.holidayAfter'))}</span>${num('presence.holidayAfterHours', pr.holidayAfterHours, 'min="1" max="720"')}<span class="muted">${esc(T('ui.unit.hours'))}</span></div></div>`;
   h += `<h2>${esc(T('ui.windowsSection'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.openDelay'))}</span>${num('windows.openDelaySec', w.openDelaySec, 'min="0"')}<span>${esc(T('ui.closeDelay'))}</span>${num('windows.closeDelaySec', w.closeDelaySec, 'min="0"')}<span>${esc(T('ui.windowSetpointGlobal'))}</span>${num('windows.setpoint', w.setpoint, 'step="0.5"')}</div></div>`;
   const row = (labelKey, path, value, extra, unitKey, note = '') => `<div class="row"><span class="grow">${esc(T(labelKey))}</span>${num(path, value, extra)}<span class="muted">${esc(T(unitKey))}${note}</span></div>`;
-  h += `<h2>${esc(T('ui.overrides'))}</h2><div class="card"><div class="muted">${esc(T('ui.overrides.help'))}</div>
+  h += `<h2>${esc(T('ui.overrides'))}</h2><div class="card">
     ${row('ui.ovr.temp', 'manualOverrideHours', S.config.manualOverrideHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
     ${row('ui.ovr.home', 'presence.forcedHomeHours', S.config.presence.forcedHomeHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
     ${row('ui.ovr.mode', 'modeOverrideHours', S.config.modeOverrideHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
@@ -540,14 +577,31 @@ function viewClimate() {
 }
 
 function viewLog() {
-  const tools = `<div class="muted">${esc(T('ui.logHelp'))}</div><div class="row"><button data-act="exportlog">${esc(T('ui.export.log'))}</button></div>`;
+  const tools = `<div class="row"><button data-act="exportlog">${esc(T('ui.export.log'))}</button></div>`;
   if (!S.log.length) return tools + `<div class="muted">${esc(T('ui.logEmpty'))}</div>`;
   return tools + `<table>${S.log.map((e) => `<tr><td class="muted">${fmtDateTime(e.t)}</td><td>${esc(e.text)}</td></tr>`).join('')}</table>`;
 }
 
+/** The user guide (lib/help.ts): one collapsible section per subject. "- " starts a list item, **x** is bold. */
+function viewHelp() {
+  const fmt = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  return `<div class="muted">${esc(T('ui.help.intro'))}</div>` + (S.help || []).map((s, i) => {
+    let body = ''; let list = false;
+    for (const p of s.body) {
+      const item = p.startsWith('- ');
+      if (item && !list) body += '<ul>';
+      if (!item && list) body += '</ul>';
+      body += item ? `<li>${fmt(p.slice(2))}</li>` : `<p>${fmt(p)}</p>`;
+      list = item;
+    }
+    if (list) body += '</ul>';
+    return `<details class="card help" ${i === 0 ? 'open' : ''}><summary><b>${esc(s.title)}</b></summary>${body}</details>`;
+  }).join('');
+}
+
 function viewSystem() {
-  return viewClimate() + `<h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="muted">${esc(T('ui.system.setupHelp'))}</div><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
-    <h2>${esc(T('ui.system.backup'))}</h2><div class="card"><div class="muted">${esc(T('ui.system.backupHelp'))}</div><div class="row"><button data-act="exportcfg">${esc(T('ui.export.config'))}</button><label class="inline">${esc(T('ui.import.config'))} <input type="file" id="importfile" accept="application/json"></label></div></div>`;
+  return viewClimate() + `<h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
+    <h2>${esc(T('ui.system.backup'))}</h2><div class="card"><div class="row"><button data-act="exportcfg">${esc(T('ui.export.config'))}</button><label class="inline">${esc(T('ui.import.config'))} <input type="file" id="importfile" accept="application/json"></label></div></div>`;
 }
 
 // ───────────────────────── editing ─────────────────────────
@@ -567,7 +621,7 @@ document.addEventListener('change', (ev) => {
   const el = ev.target; if (!S.config) return;
   if (el.id === 'importfile') { const f = el.files[0]; if (!f) return; f.text().then(async (t) => { try { S.config = await api('POST', '/config', JSON.parse(t)); S.saved = clone(S.config); S.status = await api('GET', '/status'); toast(T('ui.saved')); render(); } catch (e) { fail(e); } }); return; }
   if (el.dataset.wiz) { const [k, id] = el.dataset.wiz.split(':'); if (k === 'rooms' || k === 'users' || k === 'devices') S.wiz[k][id] = el.checked; else if (k === 'meter') S.wiz.meter = el.value; else if (k === 'limit') S.wiz.limit = Number(el.value); else if (k === 'ptype') { S.wiz.price = Object.assign(S.wiz.price || {}, { type: el.value }); renderView(); } else if (k === 'pzone') S.wiz.price = Object.assign(S.wiz.price || {}, { zone: el.value }); else if (k === 'pfixed') S.wiz.price = Object.assign(S.wiz.price || {}, { fixedNokPerKwh: Number(el.value) }); return; }
-  if (el.dataset.bind) { setAt(el.dataset.bind, convert(el)); if (el.classList.contains('tcell')) recolor(el.dataset.room); if (el.dataset.bind === 'price.type' || el.dataset.bind.startsWith('climate.curve')) renderView(); renderSaveBar(); return; }
+  if (el.dataset.bind) { setAt(el.dataset.bind, convert(el)); if (el.classList.contains('tcell')) recolor(el.dataset.room); if (el.dataset.bind === 'price.type' || el.dataset.bind.startsWith('climate.curve') || /\.(schedule|exceptions)\./.test(el.dataset.bind)) renderView(); renderSaveBar(); return; }
   const act = el.dataset.act;
   if (act === 'contact') { const z = S.config.zones[el.dataset.room]; z.contacts = z.contacts.filter((c) => c.deviceId !== el.dataset.id); if (el.value) z.contacts.push({ deviceId: el.dataset.id, kind: el.value }); renderSaveBar(); }
   else if (act === 'toggleIn') { const arr = getAt(el.dataset.path); const i = arr.indexOf(el.dataset.id); if (el.checked && i < 0) arr.push(el.dataset.id); if (!el.checked && i >= 0) arr.splice(i, 1); renderSaveBar(); }
@@ -588,11 +642,12 @@ document.addEventListener('click', async (ev) => {
     if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); } renderView(); return; }
     if (act === 'togglePerson') { S.openPerson = S.openPerson === el.dataset.id ? null : el.dataset.id; renderView(); return; }
     if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; renderView(); renderSaveBar(); return; }
-    if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones.splice(el.dataset.room, 1); S.armed = null; S.openRoom = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
+    if (act === 'enableroom') { const z = S.config.zones.find((x) => x.id === el.dataset.id); if (z) { z.enabled = true; S.openRoom = z.id; } renderView(); renderSaveBar(); return; }
+    if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones[el.dataset.room].enabled = false; S.armed = null; S.openRoom = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
     if (act === 'personpresent') { await api('POST', '/person-present', { personId: el.dataset.personId, present: v === 'true' }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'addperson') { const id = 'p' + uid(); S.config.persons.push({ id, name: T('ui.newPerson'), source: { type: 'manual', id }, countsForHouse: true, schedule: [], exceptions: [] }); S.openPerson = id; renderView(); renderSaveBar(); return; }
     if (act === 'rmperson') { if (S.armed === 'person' + el.dataset.person) { S.config.persons.splice(el.dataset.person, 1); S.armed = null; } else { S.armed = 'person' + el.dataset.person; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
-    if (act === 'addsched') { S.config.persons[el.dataset.person].schedule.push({ id: 's' + uid(), enabled: true, weeks: 'odd', arrivalDay: 5, arrivalTime: '16:00', departureDay: 0, departureTime: '18:00' }); renderView(); renderSaveBar(); return; }
+    if (act === 'addsched') { const weeks = v || 'odd'; S.config.persons[el.dataset.person].schedule.push(weeks === 'every' ? { id: 's' + uid(), enabled: true, weeks, arrivalDay: 5, arrivalTime: '16:00', departureDay: 0, departureTime: '18:00' } : { id: 's' + uid(), enabled: true, weeks, arrivalDay: 0, arrivalTime: '19:00', departureDay: 0, departureTime: '19:00' }); renderView(); renderSaveBar(); return; }
     if (act === 'rmsched') { S.config.persons[el.dataset.person].schedule.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
     if (act === 'addexc') { const d = todayStr(); S.config.persons[el.dataset.person].exceptions.push({ id: 'x' + uid(), from: d, to: d, present: true }); renderView(); renderSaveBar(); return; }
     if (act === 'rmexc') { S.config.persons[el.dataset.person].exceptions.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
@@ -621,7 +676,7 @@ function newRoom(d) {
     thermostats: d.thermostats.map((t) => ({ deviceId: t.id, enabled: true })),
     contacts: dd.contacts.filter((c) => c.suggestedKind && c.suggestedKind !== 'interiorDoor').map((c) => ({ deviceId: c.id, kind: c.suggestedKind })),
     motionDeviceIds: dd.motion.map((m) => m.id), tempSensorId: null, rule: { type: 'house' }, setpoints: sp,
-    minTemp: 10, maxTemp: 26, windowSetpoint: null, weather: { scale: 1, relaxOnWarmDays: false }, shed: { enabled: true, priority: null, maxMinutes: 120, maxDropC: 2, nominalKw: null, lagMinutes: null } };
+    minTemp: 10, maxTemp: 26, windowSetpoint: null, weather: { scale: 1, relaxOnWarmDays: false }, shed: { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null } };
 }
 /** The app drops removed devices and activates new thermostats on its own: follow that, keeping any unsaved edits. */
 function adoptServerDevices(server) {

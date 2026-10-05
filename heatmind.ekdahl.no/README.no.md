@@ -1,0 +1,150 @@
+# Heatmind
+
+Smart romstyring for Homey Pro. Heatmind legger seg oppå termostatene du har, setter bare måltemperaturen, og sparer strøm ved å senke temperaturen når den ikke trengs. Appen holder også hjemmet under din månedlige effektgrense (kapasitetsledd). Heatmind lærer alltid hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen, og bruker det aktivt til å starte varmen i tide, så rommet er varmt på klokkeslettet du har satt og ikke bare begynner å varme da. Hvert rom forklarer hvorfor det har den temperaturen det har.
+
+Engelsk versjon: [README.md](README.md).
+
+## Kom i gang
+
+1. Installer appen og åpne innstillingene. Oppsettguiden lister soner med termostater, personene dine og strømmåleren.
+2. Legg eventuelt til **Heatmind hus**-enheten og en **Rom**-enhet per rom (Enheter, legg til enhet, Heatmind).
+3. Heatmind styrer rommene du har lagt til så snart appen er installert. Oversikten viser hva hvert rom er satt til og hvorfor.
+
+## Brukerveiledning
+
+Samme tekst finnes under fanen **Hjelp** i innstillingene. Den er skrevet i `lib/help.ts`, og `npm run docs` kopierer den hit.
+
+<!-- guide:start -->
+
+### Slik virker Heatmind
+
+Heatmind ligger oppå termostatene du allerede har og setter bare **måltemperaturen** på dem. Den slår aldri varmen av eller på selv. Hvert minutt (og når noe endrer seg) regner den ut riktig temperatur for hvert rom og forklarer hvorfor.
+
+Ønsket temperatur starter med hvem som er hjemme, rommets egen tabell for klokketimen og været, og justeres så for forvarming før ankomst, billig eller dyr strøm, åpne vinduer, effektgrensen og alt du har satt manuelt.
+
+Heatmind varmer bare opp. Er et rom varmere enn ønsket, varmes det ikke, og det står i forklaringen. Det finnes ingen nedkjøling.
+
+Temperaturen vises som et **regnestykke**, for eksempel «Plan 21° − 0,9° (mildt vær) = 20,1°C»: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. «Hvorfor denne temperaturen?» viser samme regnestykke linje for linje. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett.
+
+**Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.
+
+### Personer og husmodus
+
+Alle du legger til under Personer teller for huset. En person får tilstedeværelse fra en **Homey-bruker**, en **tilstedeværelsesenhet** (for eksempel Smart Presence) eller er **manuell** (settes på Personer-fanen eller fra en flow og beholder verdien).
+
+Den som drar regnes som hjemme i «borte etter»-tiden (standard 0,5 t), så en kort tur ikke spiller noen rolle, deretter som **borte**. Etter «ferie etter»-tiden (standard 12 t) regnes personen som på **ferie**. En person uten kilde som gir verdi regnes ikke med og merkes.
+
+**Husmodus** er den som er mest til stede: Hjemme slår Borte slår Ferie. Uten personer regnes huset som hjemme.
+
+Husknappene på Oversikt lar deg bestemme selv. Hjemme varer så mange timer som er satt (standard 6) og slutter når noen kommer; Borte og Ferie varer til du endrer. Auto gir avgjørelsen tilbake til personene. En fylt knapp er ditt valg; en knapp med ramme er det Auto har valgt.
+
+### Opphold: ankomst og avreise
+
+Legg til et opphold på en person som kommer og går etter et mønster, for eksempel barn som er hos deg annenhver uke. Et opphold har ankomst (ukedag og klokkeslett), avreise (ukedag og klokkeslett) og hvilke uker det gjelder: hver uke, oddetallsuker eller partallsuker. Ukenummeret er ISO-uka ankomsten skjer i.
+
+Avreisen er første ukedag og klokkeslett som passer etter ankomsten. Ankomst søndag 19:00 i oddetallsuker og avreise søndag 19:00 gir et opphold på nøyaktig én uke. Siden viser kommende opphold så du kan kontrollere mønsteret.
+
+Datounntak legger til eller fjerner tilstedeværelse for en periode (for eksempel en ferieuke).
+
+Opphold brukes til å **forvarme** rommene som følger personen før ankomst. Selve tilstedeværelsen kommer alltid fra kilden.
+
+### Rom og hvem de følger
+
+Et rom er en Homey-sone med minst én termostat plassert direkte i seg. Legg til rom under Rom med **Legg til rom**; **Fjern rom** stopper Heatmind fra å styre det og gir termostaten tilbake sin opprinnelige temperatur, og innstillingene beholdes hvis du legger det til igjen.
+
+Hvert rom følger én regel: huset (standard), bestemte personer, minst N personer, eller **bevegelse i rommet**. Med bevegelsesregelen er rommet Hjemme så lenge det er bevegelse (pluss en holdetid) og ellers Borte, men bevegelse overstyrer aldri huset: når ingen er hjemme følger rommet huset.
+
+En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe regnes som fastlåst. Den ignoreres og merkes med en advarsel på Oversikt og i romoppsettet, så du vet hvilken sensor du skal se på.
+
+### Temperaturer
+
+**Hjemme** har en temperatur for hver time i døgnet, én tabell for ukedager (man–fre) og én for helg (lør–søn). **Klokkeslettet i tabellen er når rommet skal ha temperaturen, ikke når oppvarmingen starter**: Heatmind starter i god tid, så rommet er varmt akkurat da. Fargene går fra kaldeste time (blå) til varmeste (rød). **Borte** og **Ferie** er én temperatur hver for hele perioden. Standard: Hjemme 21 °C på dagen og 19 °C om natten, Borte 17 °C, Ferie 12 °C.
+
+Hvert rom har minimum og maksimum, og en temperatur som brukes mens et vindu er åpent.
+
+**Værkurven** (Oppsett) hever ønsket temperatur når det er kaldt ute og senker den når det er mildt, ut fra glattet utetemperatur. Sesongskiftet følger 7-dagers snitt. På varme morgener kan prognosen slappe litt av på ønsket temperatur. Borte, Ferie og Boost påvirkes ikke av været.
+
+Utetemperaturen kommer fra utesensoren du velger, med MET Norge-prognosen (dataene bak Yr) som reserve når sensoren mangler eller er eldre enn tre timer. Prognosen brukes også til høyeste temperatur de neste ti timene.
+
+### Varmelagring, forvarming og læring
+
+**Varmelagring** sier hvor sakte et rom varmes opp og kjøles ned. **Høy**: tunge gulv som betong eller fliser. **Middels**: parkett på betong eller lett avrettingsmasse. **Lav**: tre, laminat eller vinyl. Det er bare utgangspunktet: Heatmind lærer de ekte verdiene for hvert rom, og de lærte verdiene tar over.
+
+**Forvarming** starter tidlig nok til at rommet har ønsket temperatur i tide, alltid og i alle rom, uten noe du må slå på. Den gjelder når noen kommer (fra et opphold, en flow eller «kommer hjem») og når Hjemme-tabellen går opp til høyere temperatur, for eksempel fra 19 °C om natten til 21 °C kl. 06:00: Heatmind ser opptil 12 timer fram og starter når romsmodellen sier at rommet trenger den tiden som er igjen, pluss 10 % og 15 minutter. Et tregt rom (høy varmelagring) starter tidligere enn et raskt, og et rom som allerede er varmt nok starter ikke i det hele tatt. Årsaken står som «Forvarmer for å være varm kl. 06:00».
+
+**Læring er alltid på og en del av styringen av hvert rom; det er ingenting å slå av.** Heatmind lærer hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen, og bruker det aktivt: til starttidspunktet for all forvarming, til prisutnyttelse og til effektvaktens anslag. Én modell per rom, dT/dt = H·u − k·(T − ute), der T er romtemperaturen, u om rommet varmes, H hvor fort det varmes opp ved full varme og k hvor fort det mister varme. Hvert femte minutt lagrer Heatmind romtemperatur, ønsket temperatur, utetemperatur og om det varmes, og tilpasser modellen hver time. Nyere data teller mer (halveringstid én uke). Til det er nok data med og uten varme brukes valget av varmelagring som utgangspunkt; deretter tar de lærte verdiene over og følger årstidene videre.
+
+I romoppsettet viser «Hva rommet har lært» modellen mot målt temperatur siste 48 timer og hvor mange timer rommet trenger for å varmes opp etter utetemperatur, så du kan vurdere om modellen stemmer.
+
+### Vinduer og dører
+
+Velg hva hver kontaktsensor i et rom er: vindu, ytterdør eller innerdør. Innerdører ignoreres. Når et vindu eller en ytterdør har vært åpen i åpne-forsinkelsen (standard 120 s) senkes rommet til vindustemperaturen (standard 12 °C), og det gjenopprettes etter at det har vært lukket i lukke-forsinkelsen.
+
+**Rom uten vindus- eller ytterdørsensor** oppdager åpent vindu automatisk ut fra romtemperaturen. Heatmind regner med at et vindu er åpent når alt dette stemmer:
+
+- temperaturen har falt **minst 1 °C på 10 minutter** (en termostat som melder i trinn på 0,5 °C trenger derfor to trinn ned)
+- fallet er minst 3 °C i timen, og **minst fire ganger raskere enn rommet kjøles ned av seg selv**. Heatmind kjenner rommets egen nedkjøling fra det den har lært (tapsraten ganger forskjellen til utetemperaturen), så et rom som lekker varme eller en veldig kald dag lurer den ikke
+- det er minst 5 °C kaldere ute enn i rommet
+- Heatmind har ikke selv senket temperaturen de siste 45 minuttene (da skal rommet falle)
+Rommet behandles da som et rom med åpent vindu: det senkes til vindustemperaturen. Vinduet regnes som lukket igjen når temperaturen er **minst 0,5 °C opp fra bunnen**, eller senest etter 30 minutter. Etter det hviler deteksjonen i 30 minutter, så rommet ikke svinger fram og tilbake.
+
+Årsaken og loggen sier hvor stort fallet var, for eksempel «Åpent vindu (temperaturen falt 1,2° på 4 min)». Får du falske alarmer eller vindu som ikke oppdages, se på størrelsen på fallet i loggen, eller legg til en vindussensor i rommet: en sensor vinner alltid over gjetningen.
+
+### Effektgrense (kapasitetsledd)
+
+Nettleien din avhenger av høyeste timesnitt av effekt på de tre dyreste dagene i måneden. Sett grensen per måned (standard 10 kW november–mars og 5 kW resten av året) og trinnene i tariffen din (standard er Ledes priser inkl. mva). Et trinn begynner ved Fra-verdien og slutter like under neste.
+
+Når timen er på vei over grensen, senker Heatmind rom en kort stund og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke. Du kan sette prioritet per rom.
+
+Vannbåren gulvvarme reagerer sakte: å senke et rom kutter ikke varmepumpeeffekten med en gang, bare etter at pumpen ikke lenger må varme det. Forsinkelsesinnstillingen forteller vakten hvor lang tid det tar. Måler ikke termostaten egen effekt, brukes kW-tallet du oppgir til å anslå hvor mye et rom kan spare.
+
+### Pris, besparelse og varmepumpe
+
+Velg **spotpris** (sone NO1–NO5, priser fra hvakosterstrommen.no, med mva) eller **fast** pris (standard 0,50 kr/kWh). Med spotpris lagrer rom med høy varmelagring automatisk opptil 1 °C varme når strømmen er billig og koser seg på det når den er dyr; rommet sier det som årsak.
+
+**Andre kostnader** (nettleie energiledd og avgifter, standard 0,2442 kr/kWh, Ledes priser inkl. mva) brukes til besparelsesanslaget. Besparelsen bruker varmepumpens COP (standard 3): hvor mange kWh varme pumpen gir per kWh strøm, typisk 2 til 4. Elektriske gulv regnes alltid som 1.
+
+### Manuelle endringer og modusknapper
+
+Endrer du temperaturen direkte på en termostat, respekterer Heatmind det i et antall timer (standard 4) og sier det som årsak. Modusknappene på et rom (Auto, Hjemme, Borte, Ferie, Boost) varer også et antall timer (standard 4); Boost varmer 1 °C over Hjemme-temperaturen i sine timer (standard 4). Tidene settes under Oppsett.
+
+På knappene er en fylt knapp med hake ditt valg og en knapp med ramme og prikk det Auto har valgt akkurat nå. Rommet viser også tilstanden nå, for eksempel manuell, vindu åpent eller senket.
+
+### Enheter: legge til og fjerne
+
+Romlisten følger Homey. Enheter som ikke finnes lenger (termostater, vindus- og dørkontakter, bevegelsessensorer, romtemperatursensor) fjernes fra rommene, en termostat som er flyttet til et annet Heatmind-rom flytter med, og en **ny termostat i et rom Heatmind styrer er aktiv fra start**.
+
+**Nye vindus-/dørkontakter og bevegelsessensorer legges til i rommet de står i.** En kontakt som ikke gjenkjennes blir et vindu, og innerdører hoppes over. En sensor du fjerner fra et rom legges ikke til igjen. En romtemperatursensor velges aldri automatisk.
+
+Legg eventuelt til **Heatmind hus**-enheten og en **Rom**-enhet per rom i Homey (Enheter, legg til enhet, Heatmind, under «Dine merker») for fliser og flows. Styringen virker uten dem.
+
+### Flow-kort
+
+**Utløsere:**
+
+- Husmodus endret seg
+- Et rom endret status eller måltemperatur
+- Heatmind begynner eller slutter å senke rom for å spare effekt
+- Varmen alene klarer ikke holde seg under grensen
+- Ny månedstopp
+**Betingelser:**
+
+- Huset er hjemme, borte eller på ferie
+- Husmodus er satt til (det som er valgt: auto, hjemme, borte, ferie)
+- Rommet har status
+- Rommets modus er satt til (det som er valgt: auto, hjemme, borte, ferie, boost)
+- Heatmind senker rom for å spare effekt
+- Strømprisen er billig, normal eller dyr
+**Handlinger:**
+
+- Sett husmodus (eventuelt i et antall timer)
+- Sett modus for et rom, ett rom eller alle rom (eventuelt i et antall timer)
+- Forvarm et rom for en ankomst på et klokkeslett
+- Sett en manuell person hjemme eller borte
+- Sett denne månedens effektgrense
+
+### Logg, sikkerhetskopi og oppsettguide
+
+**Logg** viser hver endring av et roms satte temperatur og hvorfor, og kan lastes ned som CSV. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.
+
+<!-- guide:end -->

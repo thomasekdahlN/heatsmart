@@ -66,6 +66,8 @@ export interface ZoneShedConfig {
   /** null = automatic ordering; otherwise a comfort cost (lower = shed earlier) */
   priority: number | null;
   maxMinutes: number;
+  /** 2 = the untouched old default of 120 minutes was moved to 180 */
+  defaultsVersion: number;
   maxDropC: number;
   /** heat output in kW used for the sheddable-load estimate; null = measured/default */
   nominalKw: number | null;
@@ -116,9 +118,6 @@ export interface ZoneConfig {
   enabled: boolean;
   heatingType: HeatingType;
   preset: ThermalPreset;
-  /** null = use preset seed */
-  coastHours: number | null;
-  heatUpHours: number | null;
   thermostats: ThermostatRef[];
   contacts: ContactRef[];
   motionDeviceIds: string[];
@@ -172,7 +171,6 @@ export interface Config {
   overridesVersion: number;
   capacity: CapacityConfig;
   price: PriceConfig;
-  learning: { enabled: boolean };
   /** heat pump efficiency (COP) for water-floor heating; electric floors are 1 by definition */
   savings: { copHydronic: number };
   /** the setup wizard has been completed */
@@ -214,6 +212,7 @@ export type ReasonCode =
   | 'override.mode'
   | 'override.boost'
   | 'preheat'
+  | 'preheat.plan'
   | 'weather.offset'
   | 'weather.relax'
   | 'window.open'
@@ -242,7 +241,19 @@ export interface Reason {
   params?: Record<string, string | number>;
 }
 
+/** One line of the sum that gives the room's temperature: either sets the value or adds to it. */
+export interface CalcStep {
+  kind: 'set' | 'add';
+  /** the new value (set) or the change in degrees (add) */
+  value: number;
+  /** message key suffix under calc.* */
+  code: string;
+  params?: Record<string, string | number>;
+}
+
 export interface Decision {
+  /** the temperature as a sum: plan, weather, price, power limit ... the result is `target` */
+  steps: CalcStep[];
   target: number;
   state: ZoneState;
   /** the mode before overrides: what the presence rule says */

@@ -8,7 +8,7 @@ import { Director, DirectorEvent } from './lib/Director';
 import { HomeyApiGateway } from './lib/gateway/HomeyApiGateway';
 import { LearningService } from './lib/learning/LearningService';
 import { PriceService } from './lib/price/PriceService';
-import { normalizeLang } from './lib/i18n';
+import { normalizeLang, t } from './lib/i18n';
 import { Lang, Mode, ZoneModeChoice } from './lib/types';
 import { localParts, parseHHMM, zonedToUtc } from './lib/time';
 
@@ -210,7 +210,7 @@ module.exports = class HeatmindApp extends Homey.App implements HeatmindAppRef {
     guard('set_zone_mode', () => {
       const card = this.homey.flow.getActionCard('set_zone_mode');
       card.registerRunListener(async (args: any) => {
-        if (!args.zone) throw new Error('No room selected');
+        if (!args.zone) throw new Error(t(this.getLang(), 'flow.noRoom'));
         if (args.zone.id === ALL_ROOMS) {
           for (const z of director.getConfig().zones) if (z.enabled && z.thermostats.length > 0) director.setZoneMode(z.id, args.mode as ZoneModeChoice, hoursOf(args.hours));
           return true;
@@ -233,9 +233,9 @@ module.exports = class HeatmindApp extends Homey.App implements HeatmindAppRef {
     guard('preheat_zone', () => {
       const card = this.homey.flow.getActionCard('preheat_zone');
       card.registerRunListener(async (args: any) => {
-        if (!args.zone) throw new Error('No room selected');
+        if (!args.zone) throw new Error(t(this.getLang(), 'flow.noRoom'));
         const minutes = parseHHMM(String(args.time));
-        if (minutes === null) throw new Error('Invalid time');
+        if (minutes === null) throw new Error(t(this.getLang(), 'flow.invalidTime'));
         const tz = this.timezone();
         const now = Date.now();
         const p = localParts(now, tz);
@@ -261,7 +261,7 @@ module.exports = class HeatmindApp extends Homey.App implements HeatmindAppRef {
     guard('set_person_present', () => {
       const card = this.homey.flow.getActionCard('set_person_present');
       card.registerRunListener(async (args: any) => {
-        if (!args.person) throw new Error('No person selected');
+        if (!args.person) throw new Error(t(this.getLang(), 'flow.noPerson'));
         return director.setPersonPresent(args.person.id, args.presence === 'present');
       });
       card.registerArgumentAutocompleteListener('person', personAutocomplete);

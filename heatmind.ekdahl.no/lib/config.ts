@@ -77,7 +77,7 @@ export function defaultPrice(): PriceConfig {
 }
 
 export function defaultShed(): ZoneShedConfig {
-  return { enabled: true, priority: null, maxMinutes: 120, maxDropC: 2, nominalKw: null, lagMinutes: null };
+  return { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null };
 }
 
 export function defaultSetpoints(): { home: number[]; homeWeekend: number[]; away: number; holiday: number } {
@@ -113,7 +113,6 @@ export function defaultConfig(): Config {
     overridesVersion: 2,
     capacity: defaultCapacity(),
     price: defaultPrice(),
-    learning: { enabled: true },
     savings: { copHydronic: 3 },
     onboarded: false,
   };
@@ -126,8 +125,6 @@ export function defaultZone(id: string, name: string, heatingType: HeatingType =
     enabled: true,
     heatingType,
     preset: heatingType === 'electric' ? 'medium' : 'high',
-    coastHours: null,
-    heatUpHours: null,
     thermostats: [],
     contacts: [],
     motionDeviceIds: [],
@@ -185,7 +182,7 @@ function sanitizePerson(p: any, i: number): PersonConfig {
     name: str(p?.name, id),
     // a presence device or user that has not been picked yet stays empty; only manual persons are keyed by their own id
     source: { type, id: type === 'manual' ? id : typeof p?.source?.id === 'string' ? p.source.id : '' },
-    countsForHouse: bool(p?.countsForHouse, true),
+    countsForHouse: true, // everyone who is added counts for the house
     schedule: Array.isArray(p?.schedule) ? p.schedule.map(sanitizeSchedule) : [],
     exceptions: Array.isArray(p?.exceptions)
       ? p.exceptions
@@ -246,8 +243,6 @@ export function sanitizeZone(z: any): ZoneConfig {
     ...base,
     enabled: bool(z?.enabled, true),
     preset: oneOf(z?.preset, PRESETS, base.preset),
-    coastHours: z?.coastHours == null ? null : num(z.coastHours, 8, 0.5, 72),
-    heatUpHours: z?.heatUpHours == null ? null : num(z.heatUpHours, 3, 0.25, 24),
     thermostats: Array.isArray(z?.thermostats)
       ? z.thermostats
           .filter((t: any) => typeof t?.deviceId === 'string')
@@ -276,7 +271,12 @@ export function sanitizeZone(z: any): ZoneConfig {
     shed: {
       enabled: bool(z?.shed?.enabled, true),
       priority: z?.shed?.priority == null ? null : num(z.shed.priority, 1, 0, 100),
-      maxMinutes: num(z?.shed?.maxMinutes, 120, 10, 480),
+      // the old default of 120 minutes becomes 180 once; a value you chose yourself stays
+      maxMinutes: (() => {
+        const m = num(z?.shed?.maxMinutes, 180, 10, 480);
+        return !(z?.shed?.defaultsVersion >= 2) && m === 120 ? 180 : m;
+      })(),
+      defaultsVersion: 2,
       maxDropC: num(z?.shed?.maxDropC, 2, 0.5, 6),
       nominalKw: z?.shed?.nominalKw == null ? null : num(z.shed.nominalKw, 1, 0.1, 20),
       lagMinutes: z?.shed?.lagMinutes == null ? null : num(z.shed.lagMinutes, 20, 0, 180),
@@ -391,7 +391,6 @@ export function sanitizeConfig(raw: any): Config {
     ...overrideDurations(raw, d),
     capacity: sanitizeCapacity(raw?.capacity),
     price: sanitizePrice(raw?.price),
-    learning: { enabled: bool(raw?.learning?.enabled, true) },
     savings: {
       copHydronic: num(raw?.savings?.copHydronic, d.savings.copHydronic, 1, 8),
     },

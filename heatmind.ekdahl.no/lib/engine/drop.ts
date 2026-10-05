@@ -2,6 +2,19 @@ export interface DropOptions {
   outdoor: number | null;
   /** when Heatmind last lowered this room's target (a falling room after that is expected) */
   targetLoweredAt: number | null;
+  /**
+   * How fast the room cools by itself right now (°C per hour): the room model's loss rate times the difference to
+   * the outdoor temperature. A drop has to be much faster than this to count as an open window.
+   */
+  coolPerHour?: number;
+}
+
+export interface DropResult {
+  active: boolean;
+  since: number | null;
+  /** how far the temperature fell (°C) and over how many minutes, while a window is assumed open */
+  dropC: number | null;
+  minutes: number | null;
 }
 
 interface Sample {
@@ -10,12 +23,20 @@ interface Sample {
 }
 
 const MIN = 60000;
-const WINDOW_MS = 15 * MIN;
-const MIN_DROP_C = 0.5;
+/** Look back this far for the temperature before the drop. */
+const WINDOW_MS = 10 * MIN;
+/** At least one degree down within the window (a thermostat that steps in 0.5 °C needs two steps). */
+const MIN_DROP_C = 1;
+/** Fall rate (°C per hour) that is never normal cooling, however cold it is outside. */
+const MIN_RATE_PER_HOUR = 3;
+/** The fall has to be this many times faster than the room cools by itself. */
+const RATE_FACTOR = 4;
 const MIN_OUTDOOR_GAP = 5;
-const SETTLE_MS = 30 * MIN;
+const SETTLE_MS = 45 * MIN;
 const MAX_ACTIVE_MS = 30 * MIN;
 const COOLDOWN_MS = 30 * MIN;
+/** The window counts as closed when the temperature is back this far up from the lowest point. */
+const RECOVER_C = 0.5;
 
 function median3(xs: number[]): number {
   const last = xs.slice(-3).sort((a, b) => a - b);
@@ -23,17 +44,23 @@ function median3(xs: number[]): number {
 }
 
 /**
- * Fallback open-window detection for rooms without a contact sensor: a quick room-temperature drop
- * while it is much colder outside. Clears when the temperature recovers or after 30 minutes.
+ * Fallback open-window detection for rooms without a contact sensor: a temperature fall that is much faster than
+ * the room's own cooling (from the room model), while it is much colder outside. It reports how big the fall was.
+ * Clears when the temperature recovers or after 30 minutes.
  */
 export class DropDetector {
   private samples: Sample[] = [];
   private activeSince: number | null = null;
   private minSince = Infinity;
+  private refAtStart = 0;
+  private dropMinutes = 0;
   private cooldownUntil = 0;
 
   push(now: number, temp: number): void {
-    this.samples.push({ t: now, v: temp });
+    // one reading per minute is plenty (the page may tick more often)
+    const last = this.samples[this.samples.length - 1];
+    if (last && now - last.t < 20000) this.samples[this.samples.length - 1] = { t: now, v: temp };
+    else this.samples.push({ t: now, v: temp });
     this.samples = this.samples.filter((s) => now - s.t <= WINDOW_MS + MIN);
   }
 
@@ -43,33 +70,49 @@ export class DropDetector {
     this.samples = [];
   }
 
-  update(now: number, opt: DropOptions): { active: boolean; since: number | null } {
-    if (this.samples.length < 2) return { active: this.activeSince !== null, since: this.activeSince };
+  private state(): DropResult {
+    const active = this.activeSince !== null;
+    return {
+      active,
+      since: this.activeSince,
+      dropC: active ? Math.round((this.refAtStart - this.minSince) * 10) / 10 : null,
+      minutes: active ? this.dropMinutes : null,
+    };
+  }
+
+  update(now: number, opt: DropOptions): DropResult {
+    if (this.samples.length < 2) return this.state();
     const recent = this.samples.filter((s) => now - s.t <= WINDOW_MS);
     const cur = median3(recent.map((s) => s.v));
 
     if (this.activeSince !== null) {
       this.minSince = Math.min(this.minSince, cur);
-      const recovered = cur >= this.minSince + 0.2;
+      const recovered = cur >= this.minSince + RECOVER_C;
       if (recovered || now - this.activeSince >= MAX_ACTIVE_MS) {
         this.activeSince = null;
         this.minSince = Infinity;
         this.cooldownUntil = now + COOLDOWN_MS;
         this.samples = this.samples.slice(-3);
       }
-      return { active: this.activeSince !== null, since: this.activeSince };
+      return this.state();
     }
 
-    if (now < this.cooldownUntil) return { active: false, since: null };
-    if (opt.targetLoweredAt !== null && now - opt.targetLoweredAt < SETTLE_MS) return { active: false, since: null };
-    if (opt.outdoor === null || cur - opt.outdoor < MIN_OUTDOOR_GAP) return { active: false, since: null };
-    const older = recent.filter((s) => now - s.t >= 2 * MIN).map((s) => s.v);
-    if (!older.length) return { active: false, since: null };
-    const ref = Math.max(...older);
-    if (ref - cur >= MIN_DROP_C) {
+    if (now < this.cooldownUntil) return this.state();
+    if (opt.targetLoweredAt !== null && now - opt.targetLoweredAt < SETTLE_MS) return this.state();
+    if (opt.outdoor === null || cur - opt.outdoor < MIN_OUTDOOR_GAP) return this.state();
+    const older = recent.filter((s) => now - s.t >= 2 * MIN);
+    if (!older.length) return this.state();
+    const ref = older.reduce((a, b) => (b.v >= a.v ? b : a)); // the latest of the warmest readings
+    const drop = Math.round((ref.v - cur) * 10) / 10;
+    const minutes = Math.max(1, Math.round((now - ref.t) / MIN));
+    const rate = (drop * 60) / minutes;
+    const natural = Math.max(0, opt.coolPerHour ?? 0);
+    if (drop >= MIN_DROP_C && rate >= Math.max(MIN_RATE_PER_HOUR, RATE_FACTOR * natural)) {
       this.activeSince = now;
       this.minSince = cur;
+      this.refAtStart = ref.v;
+      this.dropMinutes = minutes;
     }
-    return { active: this.activeSince !== null, since: this.activeSince };
+    return this.state();
   }
 }

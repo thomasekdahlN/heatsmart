@@ -89,6 +89,17 @@ export function formatWhen(ms: number, now: number, tz: string): string {
   return a.year === b.year && a.month === b.month && a.day === b.day ? time : `${two(a.day)}.${two(a.month)} ${time}`;
 }
 
+/** "12 min", "5 h", "3 d 4 h": how long ago, in a compact form (no dates). Norwegian writes t for timer. */
+export function formatAgoCompact(ms: number, lang: 'en' | 'no'): string {
+  const h = lang === 'no' ? 't' : 'h';
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return `${Math.floor(min / 60)}${h}`;
+  const days = Math.floor(min / 1440);
+  const hours = Math.floor((min % 1440) / 60);
+  return hours > 0 ? `${days}d ${hours}${h}` : `${days}d`;
+}
+
 export function formatHHMM(ms: number, tz: string): string {
   const p = localParts(ms, tz);
   return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;

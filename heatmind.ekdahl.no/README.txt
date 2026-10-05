@@ -1,6 +1,6 @@
 Heatmind is a heating director for your Homey Pro. It sits on top of the thermostats you already have and decides the right temperature for every room, hour by hour, so you save energy without thinking about it.
 
-Heatmind knows who is home, for how long, and when someone is expected, for example every other week. Rooms can be tied to specific people, to a minimum number of people, or to motion. Open windows lower the temperature, warm days relax it, and a room can be preheated before someone arrives.
+Heatmind knows who is home, for how long, and when someone is expected, for example every other week. Rooms can be tied to specific people, to a minimum number of people, or to motion. Open windows lower the temperature, warm days relax it, and a room can be preheated before someone arrives. Heatmind always learns how fast each room warms up and cools down and uses it to start heating in time, so the room is warm at the hour you set.
 
 Every room explains why it has the temperature it has. Heatmind controls the rooms you have added and enabled, and you can switch a room off at any time.
 

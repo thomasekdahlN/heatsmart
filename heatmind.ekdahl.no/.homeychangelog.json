@@ -158,5 +158,41 @@
   "0.7.6": {
     "en": "New window/door and motion sensors are added to their room automatically.",
     "no": "Nye vindus-/dørsensorer og bevegelsessensorer legges automatisk til i rommet de står i."
+  },
+  "0.8.0": {
+    "en": "New Help tab with the user guide (also in the README), visits for people made simple (custody weeks with a preview), rooms are added and removed with buttons, compact time since a person was seen, no cooling messages, plainer thermal storage names, everyone counts for the house.",
+    "no": "Ny Hjelp-fane med brukerveiledning (også i README), opphold for personer gjort enkelt (delt bosted med forhåndsvisning), rom legges til og fjernes med knapper, kompakt tid siden en person ble sett, ingen nedkjølingsmeldinger, enklere navn på varmelagring og alle teller for huset."
+  },
+  "0.8.1": {
+    "en": "Error messages in flows and the settings page, and the log CSV header, now follow the app language.",
+    "no": "Feilmeldinger i flows og innstillingssiden, og overskriften i logg-CSV, følger nå appens språk."
+  },
+  "0.8.2": {
+    "en": "The temperature is explained as a sum (plan, weather, price, power limit, result) on the overview and in \"Why this temperature?\".",
+    "no": "Temperaturen forklares som et regnestykke (plan, vær, pris, effektgrense, resultat) på oversikten og i «Hvorfor denne temperaturen?»."
+  },
+  "0.8.3": {
+    "en": "Shorter room rule text for motion.",
+    "no": "Kortere tekst for bevegelsesregelen på rommet."
+  },
+  "0.8.4": {
+    "en": "Max lowering time is 180 minutes by default.",
+    "no": "Maks senking er 180 minutter som standard."
+  },
+  "0.9.0": {
+    "en": "Every room now heats early enough to be warm at the hour in its table (not start warming then), using what it has learned about the room. Learning is always on; the switch is gone.",
+    "no": "Hvert rom varmer nå tidlig nok til å være varmt på klokkeslettet i tabellen (ikke begynne å varme da), ut fra det appen har lært om rommet. Læring er alltid på, og bryteren er fjernet."
+  },
+  "0.9.1": {
+    "en": "Open-window detection without a sensor is stricter (uses what the room has learned about its own cooling) and the log and reasons say how big the temperature fall was.",
+    "no": "Vindusdeteksjon uten sensor er strengere (bruker det rommet har lært om egen nedkjøling), og logg og årsaker sier hvor stort temperaturfallet var."
+  },
+  "0.9.2": {
+    "en": "The per-room hours to heat up and cool down are gone: the app always uses what it has learned.",
+    "no": "Timene for oppvarming og nedkjøling per rom er fjernet: appen bruker alltid det den har lært."
+  },
+  "0.9.3": {
+    "en": "Open-window detection without a sensor needs a fall of at least 1 degree in 10 minutes and is closed again 0.5 degrees up from the bottom. Fully documented in Help and the README.",
+    "no": "Vindusdeteksjon uten sensor krever minst 1 grads fall på 10 minutter og regnes som lukket igjen 0,5 grad opp fra bunnen. Fullt dokumentert i Hjelp og README."
   }
 }

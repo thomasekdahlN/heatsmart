@@ -120,4 +120,13 @@ describe('config', () => {
     expect(c.persons[0].source).toEqual({ type: 'device', id: '' });
     expect(c.persons[1].source).toEqual({ type: 'manual', id: 'b' });
   });
+
+  it('moves the old 120 minute default for lowering a room to 180 once, and keeps a value you chose', () => {
+    const zone = (shed: object) => ({ id: 'z', name: 'Z', thermostats: [{ deviceId: 't', enabled: true }], shed });
+    const z = (shed: object) => sanitizeConfig({ zones: [zone(shed)] }).zones[0].shed;
+    expect(z({ maxMinutes: 120 }).maxMinutes).toBe(180); // untouched old default
+    expect(z({ maxMinutes: 90 }).maxMinutes).toBe(90);
+    expect(z({ maxMinutes: 120, defaultsVersion: 2 }).maxMinutes).toBe(120); // chosen after the change
+    expect(sanitizeConfig({ zones: [zone({})] }).zones[0].shed.maxMinutes).toBe(180);
+  });
 });

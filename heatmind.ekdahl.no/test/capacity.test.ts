@@ -112,7 +112,7 @@ describe('shed planner', () => {
 
   it('releases a room that reached its maximum shed time', () => {
     const active = new Map([['a', { since: 0, dropC: 2, estKw: 0.5 }]]);
-    const r = planShed(plan({ zones: [zone('a')], active, projectedKw: 3, now: 121 * 60000 }));
+    const r = planShed(plan({ zones: [zone('a')], active, projectedKw: 3, now: 181 * 60000 }));
     expect(r.release).toEqual([{ id: 'a', reason: 'maxTime', cooldownMin: 60 }]);
   });
 

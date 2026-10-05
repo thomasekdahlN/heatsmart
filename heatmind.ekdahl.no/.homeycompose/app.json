@@ -1,6 +1,6 @@
 {
   "id": "no.ekdahl.heatmind",
-  "version": "0.7.6",
+  "version": "0.9.3",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -55,6 +55,10 @@
     "setHouseMode": {
       "method": "POST",
       "path": "/house-mode"
+    },
+    "getStays": {
+      "method": "POST",
+      "path": "/stays"
     },
     "setPersonPresent": {
       "method": "POST",

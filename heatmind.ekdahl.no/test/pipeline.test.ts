@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateZone } from '../lib/engine/pipeline';
+import { renderDecision } from '../lib/Reasons';
 import { at, ctx, person } from './helpers/ctx';
 
 const hours = (v: number) => v * 3600000;
@@ -116,6 +117,24 @@ describe('pipeline: weather', () => {
     c.config = { ...c.config, climate: { ...c.config.climate, curve, seasonEnabled: false } };
     expect(evaluateZone(c).target).toBe(19.5);
   });
+  it('explains the temperature as a sum: plan, weather, result', () => {
+    const c = ctx({ outdoor: { temp: 6, avg7: null, stale: false } });
+    c.config = { ...c.config, climate: { ...c.config.climate, curve, seasonEnabled: false } };
+    const d = evaluateZone(c);
+    expect(d.target).toBe(20.4);
+    expect(d.steps).toEqual([
+      { kind: 'set', value: 21, code: 'base', params: { mode: 'home', hour: 12 } },
+      { kind: 'add', value: -0.6, code: 'weather.mild', params: { temp: 6 } },
+    ]);
+    expect(renderDecision('en', d).formula).toBe('Plan 21° − 0.6° (mild weather) = 20.4°C');
+    expect(renderDecision('no', d).formula).toBe('Plan 21° − 0,6° (mildt vær) = 20,4°C');
+    const lines = renderDecision('no', d).calc;
+    expect(lines).toEqual(['Hjemme-plan kl. 12: 21°C', 'Mildt ute (6°C) senker: −0,6°', 'Resultat: 20,4°C']);
+    // the plan and the weather are in the sum, not repeated among the reasons
+    expect(renderDecision('no', d).full.join(' ')).not.toMatch(/Plan:|Ute /);
+    // nothing added to the plan: no sum to show
+    expect(renderDecision('no', evaluateZone(ctx())).formula).toBeNull();
+  });
   it('ignores a stale outdoor sensor', () => {
     const c = ctx({ outdoor: { temp: 15, avg7: null, stale: true } });
     c.config = { ...c.config, climate: { ...c.config.climate, curve } };
@@ -166,6 +185,32 @@ describe('pipeline: warnings', () => {
   });
 });
 
+describe('pipeline: the table is a time to be warm', () => {
+  const wednesday = (h: number, mi = 0) => at(2026, 1, 14, h, mi);
+  it('starts heating early so the room is at the wanted temperature when the table steps up', () => {
+    // night 19 °C, 21 °C from 06:00: a cold room has to start well before 06:00
+    const early = evaluateZone(ctx({ now: wednesday(4, 30), roomTemp: 18.5 }));
+    expect(early).toMatchObject({ state: 'preheat', target: 21 });
+    expect(early.reasons.some((r) => r.code === 'preheat.plan' && r.params?.time === '06:00')).toBe(true);
+    expect(early.steps.map((s) => s.code)).toEqual(['base', 'preheat.plan']);
+    expect(renderDecision('no', early).short).toContain('Forvarmer for å være varm kl. 06:00');
+  });
+  it('does not start earlier than needed, and not when the room is already warm', () => {
+    expect(evaluateZone(ctx({ now: wednesday(0, 30), roomTemp: 19 }))).toMatchObject({ state: 'home', target: 19 });
+    expect(evaluateZone(ctx({ now: wednesday(5, 30), roomTemp: 21 }))).toMatchObject({ state: 'home', target: 19 });
+  });
+  it('a slow room starts earlier than a fast one', () => {
+    const slow = evaluateZone(ctx({ now: wednesday(2), roomTemp: 18 }, { preset: 'high' }));
+    const fast = evaluateZone(ctx({ now: wednesday(2), roomTemp: 18 }, { preset: 'low' }));
+    expect(slow.state).toBe('preheat');
+    expect(fast.state).toBe('home');
+  });
+  it('leaves away, holiday and boost alone', () => {
+    expect(evaluateZone(ctx({ now: wednesday(4, 30), roomTemp: 15, house: { mode: 'away', since: 1, source: 'persons' } })).state).toBe('away');
+    expect(evaluateZone(ctx({ now: wednesday(4, 30), roomTemp: 15, modeOverride: { mode: 'boost', until: wednesday(8) } })).state).toBe('boost');
+  });
+});
+
 describe('pipeline: weekdays and weekends', () => {
   const weekendZone = () => {
     const homeWeekend = Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 24 ? 22 : 18));
@@ -175,7 +220,7 @@ describe('pipeline: weekdays and weekends', () => {
     expect(evaluateZone(ctx({ now: at(2026, 1, 14, 12) }, weekendZone())).target).toBe(21); // Wednesday
     expect(evaluateZone(ctx({ now: at(2026, 1, 16, 12) }, weekendZone())).target).toBe(21); // Friday
     expect(evaluateZone(ctx({ now: at(2026, 1, 17, 12) }, weekendZone())).target).toBe(22); // Saturday
-    expect(evaluateZone(ctx({ now: at(2026, 1, 18, 7) }, weekendZone())).target).toBe(18); // Sunday morning
+    expect(evaluateZone(ctx({ now: at(2026, 1, 18, 7), roomTemp: 22 }, weekendZone())).target).toBe(18); // Sunday morning (already warm: nothing to preheat)
     expect(evaluateZone(ctx({ now: at(2026, 1, 19, 7) }, weekendZone())).target).toBe(21); // Monday morning
   });
   it('preheats for the temperature of the arrival day', () => {

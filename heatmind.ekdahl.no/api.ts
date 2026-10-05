@@ -1,5 +1,6 @@
 import { HeatmindAppRef } from './lib/appTypes';
-import { uiStrings } from './lib/i18n';
+import { helpFor } from './lib/help';
+import { t, uiStrings } from './lib/i18n';
 
 async function director(homey: { app: unknown }) {
   return (homey.app as HeatmindAppRef).getDirector();
@@ -8,7 +9,7 @@ async function director(homey: { app: unknown }) {
 module.exports = {
   async getStrings({ homey }: { homey: any }) {
     const lang = (homey.app as HeatmindAppRef).getLang();
-    return { lang, strings: uiStrings(lang), timezone: homey.clock.getTimezone() };
+    return { lang, strings: uiStrings(lang), help: helpFor(lang), timezone: homey.clock.getTimezone() };
   },
   async getStatus({ homey }: { homey: any }) {
     return (await director(homey)).getStatus();
@@ -26,20 +27,23 @@ module.exports = {
   },
   async setHouseMode({ homey, body }: { homey: any; body: { mode?: string; hours?: number } }) {
     const mode = body?.mode;
-    if (mode !== 'auto' && mode !== 'home' && mode !== 'away' && mode !== 'holiday') throw new Error('Invalid mode');
+    if (mode !== 'auto' && mode !== 'home' && mode !== 'away' && mode !== 'holiday') throw new Error(t((homey.app as HeatmindAppRef).getLang(), 'api.invalidMode'));
     (await director(homey)).setHouseMode(mode, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
     return { ok: true };
   },
+  async getStays({ homey, body }: { homey: any; body: { person?: unknown } }) {
+    return (await director(homey)).previewStays(body?.person);
+  },
   async setPersonPresent({ homey, body }: { homey: any; body: { personId?: string; present?: boolean } }) {
-    if (typeof body?.present !== 'boolean') throw new Error('Invalid value');
-    if (!(await director(homey)).setPersonPresent(String(body.personId), body.present)) throw new Error('Unknown person');
+    if (typeof body?.present !== 'boolean') throw new Error(t((homey.app as HeatmindAppRef).getLang(), 'api.invalidValue'));
+    if (!(await director(homey)).setPersonPresent(String(body.personId), body.present)) throw new Error(t((homey.app as HeatmindAppRef).getLang(), 'api.unknownPerson'));
     return { ok: true };
   },
   async setZoneMode({ homey, body }: { homey: any; body: { zoneId?: string; mode?: string; hours?: number } }) {
     const mode = body?.mode;
-    if (!['auto', 'home', 'away', 'holiday', 'boost'].includes(mode ?? '')) throw new Error('Invalid mode');
+    if (!['auto', 'home', 'away', 'holiday', 'boost'].includes(mode ?? '')) throw new Error(t((homey.app as HeatmindAppRef).getLang(), 'api.invalidMode'));
     const ok = (await director(homey)).setZoneMode(String(body.zoneId), mode as never, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
-    if (!ok) throw new Error('Unknown room');
+    if (!ok) throw new Error(t((homey.app as HeatmindAppRef).getLang(), 'api.unknownZone'));
     return { ok: true };
   },
   async exportLog({ homey }: { homey: any }) {

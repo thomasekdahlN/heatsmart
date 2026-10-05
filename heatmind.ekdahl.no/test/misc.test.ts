@@ -1,3 +1,4 @@
+import { formatAgoCompact } from '../lib/time';
 import { describe, expect, it } from 'vitest';
 import { detectFamily, roundToStep, suggestContactKind, suggestHeatingType } from '../lib/adapters/thermostat';
 import { curveOffset, seasonOffset, warmDayRelax } from '../lib/engine/climate';
@@ -125,17 +126,13 @@ describe('room model and preheat lead', () => {
     expect(preheatLeadMs(z, 18, 21, 0, fast)).toBeLessThan(preheatLeadMs(z, 18, 21, 0, slow));
   });
 
-  it('pinned hours beat learned values, which beat the preset', () => {
+  it('learned values beat the preset', () => {
     const z = defaultZone('z', 'Z'); // hydronic/high: 5 h / 12 h
     const preset = zoneThermal(z);
     expect(preset.heatUpHours).toBeCloseTo(5, 6);
     expect(preset.coastHours).toBeCloseTo(12, 6);
     const learned = zoneThermal(z, { k: 0.02, H: 0.9 });
     expect(learned.coastHours).toBeCloseTo(Math.log(20 / 18) / 0.02, 6);
-    const pinned = zoneThermal({ ...z, heatUpHours: 2 }, { k: 0.02, H: 0.9 });
-    expect(pinned.heatUpHours).toBeCloseTo(2, 6);
-    expect(pinned.coastHours).toBeCloseTo(Math.log(20 / 18) / 0.02, 6); // coast still learned
-    expect(zoneThermal({ ...z, coastHours: 6 }, null).coastHours).toBeCloseTo(6, 6);
     expect(zoneThermal(z, { k: null, H: null })).toEqual(preset);
   });
 });
@@ -162,8 +159,8 @@ describe('i18n and reasons', () => {
     expect(r('no', 'forced', 'away')).toBe('Satt manuelt til Borte');
     expect(r('en', 'none', 'home', '–')).toBe('No people set up');
     // the house card still says since when
-    const house = renderReason('no', { code: 'rule.house', params: { mode: 'home', source: 'persons', since: '08:12' } }, false);
-    expect(house).toBe('Noen er hjemme (siden 08:12)');
+    const house = renderReason('no', { code: 'rule.house', params: { mode: 'home', source: 'persons', since: '3t' } }, false);
+    expect(house).toBe('Noen er hjemme (for 3t siden)'); // how long ago, never a date
   });
 
   it('the short status is the presence reason plus at most one small extra, with no times', () => {
@@ -180,5 +177,13 @@ describe('i18n and reasons', () => {
     expect(any).not.toMatch(/\d{1,2}:\d{2}|siden|kl\./);
     for (const x of [plain, boost, shed, people]) expect((x.short.match(/hjemme/gi) ?? []).length).toBeLessThanOrEqual(1); // never repeated within one status
     expect(any).not.toMatch(/Modus|modus/);
+  });
+
+  it('formats how long ago in a compact form', () => {
+    expect(formatAgoCompact(5 * 60000, 'no')).toBe('5 min');
+    expect(formatAgoCompact(5 * 3600000, 'no')).toBe('5t');
+    expect(formatAgoCompact(5 * 3600000, 'en')).toBe('5h');
+    expect(formatAgoCompact(3 * 86400000 + 4 * 3600000, 'no')).toBe('3d 4t');
+    expect(formatAgoCompact(3 * 86400000, 'en')).toBe('3d');
   });
 });

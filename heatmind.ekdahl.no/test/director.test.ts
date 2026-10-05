@@ -241,6 +241,20 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('previews custody weeks: arrives Sunday 19:00 in odd weeks and leaves Sunday 19:00 a week later', async () => {
+    const { director } = setup();
+    await director.start();
+    const person = { id: 'k', name: 'Kids', source: { type: 'manual', id: 'k' }, schedule: [{ id: 's', enabled: true, weeks: 'odd', arrivalDay: 0, arrivalTime: '19:00', departureDay: 0, departureTime: '19:00' }], exceptions: [] };
+    const r = director.previewStays(person);
+    expect(r.week).toBe(3); // Wednesday 14 January 2026
+    expect(r.stays.length).toBeGreaterThanOrEqual(2);
+    const [first, second] = r.stays;
+    expect(new Date(first.start).toISOString()).toBe('2026-01-18T18:00:00.000Z'); // Sunday 19:00 Oslo
+    expect(new Date(first.end).toISOString()).toBe('2026-01-25T18:00:00.000Z'); // the Sunday after: one week
+    expect(new Date(second.start).toISOString()).toBe('2026-02-01T18:00:00.000Z'); // two weeks after the first arrival
+    director.stop();
+  });
+
   it('forced home brings the house home and ends when a person arrives', async () => {
     const { gw, director } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];

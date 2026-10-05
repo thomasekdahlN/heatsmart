@@ -14,14 +14,19 @@ const MIN = 60000;
 describe('DropDetector', () => {
   const feed = (d: DropDetector, temps: number[], start = 0, stepMin = 1) => temps.map((v, i) => (d.push(start + i * stepMin * MIN, v), start + i * stepMin * MIN));
 
-  it('detects a quick drop when it is cold outside', () => {
+  it('detects a quick drop when it is cold outside, and says how big it was', () => {
     const d = new DropDetector();
-    const times = feed(d, [21, 21, 21, 21, 21, 21, 20.6, 20.4, 20.3, 20.2]);
+    const times = feed(d, [21, 21, 21, 21, 21, 21, 20.5, 20.2, 20.0, 19.9]);
     const r = d.update(times[times.length - 1], { outdoor: -3, targetLoweredAt: null });
     expect(r.active).toBe(true);
+    expect(r.dropC).toBe(1);
+    expect(r.minutes).toBe(4); // from the last warm reading
   });
 
-  it('ignores slow drift, mild outdoor and recent setpoint reductions', () => {
+  it('ignores a single 0.5 degree step of the sensor, slow drift, mild outdoor and recent setpoint reductions', () => {
+    const step = new DropDetector();
+    const t0 = feed(step, [21, 21, 21, 21, 21, 21, 20.5, 20.5, 20.5, 20.5]);
+    expect(step.update(t0[t0.length - 1], { outdoor: -3, targetLoweredAt: null }).active).toBe(false);
     const slow = new DropDetector();
     const t1 = feed(slow, [21, 20.95, 20.9, 20.85, 20.8, 20.75, 20.7, 20.65, 20.6, 20.55]);
     expect(slow.update(t1[t1.length - 1], { outdoor: -3, targetLoweredAt: null }).active).toBe(false);
@@ -33,20 +38,30 @@ describe('DropDetector', () => {
     expect(lowered.update(t3[t3.length - 1], { outdoor: -3, targetLoweredAt: t3[t3.length - 1] - 10 * MIN }).active).toBe(false);
   });
 
+  it('a fall the room explains by its own cooling is not a window', () => {
+    const fall = [21, 21, 21, 21, 20.6, 20.2, 20.0, 19.9, 19.9]; // 1.1 degrees in 5 minutes, about 13 per hour
+    const leaky = new DropDetector();
+    const t1 = feed(leaky, fall);
+    expect(leaky.update(t1[t1.length - 1], { outdoor: -3, targetLoweredAt: null, coolPerHour: 4 }).active).toBe(false); // needs 4 x 4 = 16 per hour
+    const tight = new DropDetector();
+    const t2 = feed(tight, fall);
+    expect(tight.update(t2[t2.length - 1], { outdoor: -3, targetLoweredAt: null, coolPerHour: 0.8 }).active).toBe(true);
+  });
+
   it('clears when the temperature recovers or after 30 minutes, then rests', () => {
     const d = new DropDetector();
-    let times = feed(d, [21, 21, 21, 21, 21, 21, 20.4, 20.3, 20.2, 20.2]);
+    let times = feed(d, [21, 21, 21, 21, 21, 21, 20.2, 20.0, 19.9, 19.9]);
     let t = times[times.length - 1];
     expect(d.update(t, { outdoor: -3, targetLoweredAt: null }).active).toBe(true);
     t += MIN;
-    d.push(t, 20.3);
+    d.push(t, 20.1);
     t += MIN;
     d.push(t, 20.5);
     t += MIN;
     d.push(t, 20.6);
     expect(d.update(t, { outdoor: -3, targetLoweredAt: null }).active).toBe(false);
     // immediately falling again does not retrigger during the cooldown
-    times = feed(d, [20.6, 20.6, 20.0, 19.8, 19.7], t + MIN);
+    times = feed(d, [20.6, 20.6, 19.5, 19.3, 19.2], t + MIN);
     expect(d.update(times[times.length - 1], { outdoor: -3, targetLoweredAt: null }).active).toBe(false);
   });
 });
@@ -116,14 +131,14 @@ describe('Director drop detection (automatic without a window sensor)', () => {
       gw.emit('out', 'measure_temperature', -4);
       await vi.advanceTimersByTimeAsync(MIN);
     }
-    for (const v of [20.5, 20.3, 20.2]) {
+    for (const v of [20.4, 20.1, 19.9, 19.8]) {
       gw.emit('sensor', 'measure_temperature', v);
       gw.emit('out', 'measure_temperature', -4);
       await vi.advanceTimersByTimeAsync(MIN);
     }
     expect(d.getSnapshot('living')?.state).toBe('window');
-    expect(d.getSnapshot('living')?.reasonShort).toMatch(/Open window \(sudden temperature drop\)/);
-    expect(d.getLog()[0].text).toMatch(/12°C\. Open window \(sudden temperature drop\)/); // the log says why
+    expect(d.getSnapshot('living')?.reasonShort).toMatch(/Open window \(temperature fell 1\.\d° in \d+ min\)/);
+    expect(d.getLog()[0].text).toMatch(/12°C\. Open window \(temperature fell 1\.\d° in \d+ min\)/); // the log says why and how big the fall was
     await d.stop();
   });
 

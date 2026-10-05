@@ -22,7 +22,7 @@ import {
   parseLastSeen,
   PersonRuntime,
 } from './presence/PresenceModel';
-import { nextArrival } from './presence/schedule';
+import { computeStays, nextArrival } from './presence/schedule';
 import {
   detectFamily,
   heatingSignal,
@@ -33,7 +33,7 @@ import {
   suggestContactKind,
   suggestHeatingType,
 } from './adapters/thermostat';
-import { formatWhen, localParts, zonedToUtc } from './time';
+import { formatAgoCompact, formatWhen, isoWeek, localParts, zonedToUtc } from './time';
 import {
   Config,
   Decision,
@@ -73,11 +73,15 @@ export interface ZoneSnapshot {
   /** the mode the presence rule gives the room right now (what Auto means) */
   zoneMode: Mode | null;
   reasonShort: string;
+  /** the temperature as a sum on one line (null when it is just the plan) */
+  calcFormula: string | null;
+  /** the same sum, one line per step */
+  calcLines: string[];
   reasonFull: string[];
   warnings: string[];
   roomTemp: number | null;
   thermostats: Array<{ deviceId: string; name: string; target: number | null; available: boolean }>;
-  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'pinned' | 'learned' | 'preset'; coast: 'pinned' | 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; presetK: number; presetH: number; usable: boolean } | null;
+  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'learned' | 'preset'; coast: 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; presetK: number; presetH: number; usable: boolean } | null;
 }
 
 export interface HouseSnapshot {
@@ -541,6 +545,16 @@ export class Director {
     return true;
   }
 
+  /** The coming visits of a person as edited on the page (not yet saved), plus the current ISO week. */
+  previewStays(rawPerson: unknown, weeks = 8): { week: number; stays: Array<{ start: number; end: number }> } {
+    const person = sanitizeConfig({ persons: [rawPerson] }).persons[0];
+    const now = this.now();
+    const tz = this.deps.getTimezone();
+    const p = localParts(now, tz);
+    const stays = person ? computeStays(person, now, tz, 8, weeks * 7).filter((s) => s.end > now).slice(0, 6) : [];
+    return { week: isoWeek(p.year, p.month, p.day), stays };
+  }
+
   setPersonPresent(personId: string, present: boolean): boolean {
     if (!this.config.persons.some((p) => p.id === personId)) return false;
     this.rt.manualPresence[personId] = present;
@@ -650,7 +664,7 @@ export class Director {
       return `${p.year}-${two(p.month)}-${two(p.day)} ${two(p.hour)}:${two(p.minute)}:${two(p.second)}`;
     };
     const rows = this.eventLog.list(300).reverse().map((e) => `${stamp(e.t)},${esc(e.text)}`);
-    return { filename: 'heatmind-log.csv', content: [`time (${tz}),text`, ...rows].join('\n') };
+    return { filename: 'heatmind-log.csv', content: [t(this.lang(), 'csv.header', { tz }), ...rows].join('\n') };
   }
 
   getHistory(zoneId: string) {
@@ -673,13 +687,12 @@ export class Director {
 
   private houseSnapshot(): HouseSnapshot {
     const lang = this.lang();
-    const tz = this.deps.getTimezone();
     return {
       mode: this.house.mode,
       since: this.house.since,
       source: this.house.source,
       forced: this.house.source === 'forced',
-      reason: renderReason(lang, { code: 'rule.house', params: { mode: this.house.mode, source: this.house.source, since: this.house.since > 0 ? formatWhen(this.house.since, this.now(), tz) : '–' } }, false),
+      reason: renderReason(lang, { code: 'rule.house', params: { mode: this.house.mode, source: this.house.source, since: this.house.since > 0 ? formatAgoCompact(this.now() - this.house.since, lang) : '–' } }, false),
       persons: this.personStates.map((p) => ({ id: p.id, name: p.name, state: p.state, since: p.since, present: p.present, leftAt: p.leftAt, unresolved: !!p.unresolved })),
       projectedKw: this.guard.getSnapshot().projectedKw,
       monthPeakKw: this.guard.getSnapshot().monthPeakWithCurrentKw,
@@ -699,6 +712,8 @@ export class Director {
       modeChoice: 'auto',
       zoneMode: null,
       reasonShort: t(lang, 'reason.disabled'),
+      calcFormula: null,
+      calcLines: [],
       reasonFull: [t(lang, 'reason.disabled')],
       warnings: [],
       roomTemp: null,
@@ -749,7 +764,7 @@ export class Director {
       }
       await this.deps.climate.update();
       await this.deps.price.update();
-      this.deps.learning.analyzeIfDue(this.config.learning.enabled ? this.config.zones : []);
+      this.deps.learning.analyzeIfDue(this.config.zones); // always learning
       this.updatePersons(now);
       this.updateHouse(now);
       const tz = this.deps.getTimezone();
@@ -906,17 +921,22 @@ export class Director {
     // fallback window detection from sudden temperature drops
     let dropActive = false;
     let dropSince: number | null = null;
+    let windowDrop: { dropC: number; minutes: number } | null = null;
+    const info = this.deps.learning.getLearned(zone.id);
+    const learned = info && info.usable ? info : null; // only a model with enough data replaces the preset
+    const thermal = zoneThermal(zone, learned);
     // automatic for rooms without a sensor on a window or exterior door
     const hasWindowSensor = zone.contacts.some((c) => c.kind !== 'interiorDoor');
     if (!hasWindowSensor && roomTemp !== null) {
       rt.drop.push(now, roomTemp);
-      const r = rt.drop.update(now, { outdoor: outdoor.stale ? null : outdoor.temp, targetLoweredAt: rt.targetLoweredAt });
+      // a fall has to be much faster than the room cools by itself (room model: loss rate times the gap to outdoors)
+      const outdoorTemp = outdoor.stale ? null : outdoor.temp;
+      const coolPerHour = outdoorTemp === null ? 0 : thermal.k * Math.max(0, roomTemp - outdoorTemp);
+      const r = rt.drop.update(now, { outdoor: outdoorTemp, targetLoweredAt: rt.targetLoweredAt, coolPerHour });
       dropActive = r.active;
       dropSince = r.since;
+      if (r.active && r.dropC !== null && r.minutes !== null) windowDrop = { dropC: r.dropC, minutes: r.minutes };
     } else rt.drop.reset();
-    const info = this.config.learning.enabled ? this.deps.learning.getLearned(zone.id) : null;
-    const learned = info && info.usable ? info : null; // only a model with enough data replaces the preset
-    const thermal = zoneThermal(zone, learned);
     const priceCfg = this.config.price;
     const shiftOn = priceCfg.type === 'spot' && zone.preset === 'high';
     const priceLevel = shiftOn ? this.deps.price.level(now) : null;
@@ -940,6 +960,7 @@ export class Director {
       windowActive: rt.window.active || dropActive,
       windowSince: rt.window.active ? rt.window.activeSince : dropSince,
       windowKind: rt.window.active ? 'contact' : 'drop',
+      windowDrop: rt.window.active ? null : windowDrop,
       modeOverride: rt.modeOverride,
       manualTarget: rt.manualTarget,
       warnings,
@@ -965,7 +986,7 @@ export class Director {
     const previous = this.lastLoggedTarget.get(zone.id);
     if (previous !== undefined && previous !== decision.target) {
       // the log only records changes of the set temperature, and why
-      const why = rendered.full[decision.headline] ?? '';
+      const why = rendered.headline;
       this.eventLog.add('temperature', `${zone.name}: ${previous}°C → ${decision.target}°C. ${why}`);
     }
     this.lastLoggedTarget.set(zone.id, decision.target);
@@ -995,6 +1016,8 @@ export class Director {
       modeChoice: rt.modeOverride ? (rt.modeOverride.mode === 'boost' ? 'boost' : rt.modeOverride.mode) : 'auto',
       zoneMode: decision.zoneMode,
       reasonShort: rendered.short,
+      calcFormula: rendered.formula,
+      calcLines: rendered.calc,
       reasonFull: rendered.full,
       warnings: rendered.warnings,
       roomTemp,
@@ -1008,8 +1031,8 @@ export class Director {
         heatUpHours: round1(thermal.heatUpHours),
         coastHours: round1(thermal.coastHours),
         source: {
-          heatUp: zone.heatUpHours !== null ? 'pinned' : learned ? 'learned' : 'preset',
-          coast: zone.coastHours !== null ? 'pinned' : learned ? 'learned' : 'preset',
+          heatUp: learned ? 'learned' : 'preset',
+          coast: learned ? 'learned' : 'preset',
         },
         idleSegments: info?.idleSamples ?? 0,
         heatSegments: info?.heatSamples ?? 0,
