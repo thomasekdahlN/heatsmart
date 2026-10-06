@@ -24,7 +24,7 @@ Heatmind ligger oppå termostatene du allerede har og setter bare **måltemperat
 
 Heatmind varmer bare opp. Er et rom varmere enn ønsket, varmes det ikke, og det står i forklaringen. Det finnes ingen nedkjøling.
 
-Temperaturen vises som et **regnestykke**, for eksempel «Plan 21° − 0,9° (mildt vær) = 20,1°C»: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. «Hvorfor denne temperaturen?» viser samme regnestykke linje for linje. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett.
+Under «Hvorfor denne temperaturen?» regnes temperaturen ut som et **regnestykke**, én linje per steg: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett. Planen får navn etter det som avgjorde den: **Hjemme-plan**, **Borte-plan**, **Ferie-plan**, eller **Bevegelse-plan** for et rom som følger bevegelse (Borte-plan, ingen bevegelse når det ikke er noen). Bare det regnestykket ikke allerede sier står ved siden av, for eksempel hvem som er hjemme for et rom som følger personer, en husmodus du har satt selv, eller en modus du har valgt på rommet.
 
 **Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.
 
@@ -54,7 +54,7 @@ Et rom er en Homey-sone med minst én termostat plassert direkte i seg. Legg til
 
 Hvert rom følger én regel: huset (standard), bestemte personer, minst N personer, eller **bevegelse i rommet**. Med bevegelsesregelen er rommet Hjemme så lenge det er bevegelse (pluss en holdetid) og ellers Borte, men bevegelse overstyrer aldri huset: når ingen er hjemme følger rommet huset.
 
-En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe regnes som fastlåst. Den ignoreres og merkes med en advarsel på Oversikt og i romoppsettet, så du vet hvilken sensor du skal se på.
+En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe regnes som fastlåst. Den ignoreres, og for et rom som følger bevegelse merkes den med en advarsel på Oversikt og i romoppsettet, så du vet hvilken sensor du skal se på. Sensorer som ikke brukes meldes ikke.
 
 ### Temperaturer
 
@@ -114,7 +114,7 @@ På knappene er en fylt knapp med hake ditt valg og en knapp med ramme og prikk 
 
 Romlisten følger Homey. Enheter som ikke finnes lenger (termostater, vindus- og dørkontakter, bevegelsessensorer, romtemperatursensor) fjernes fra rommene, en termostat som er flyttet til et annet Heatmind-rom flytter med, og en **ny termostat i et rom Heatmind styrer er aktiv fra start**.
 
-**Nye vindus-/dørkontakter og bevegelsessensorer legges til i rommet de står i.** En kontakt som ikke gjenkjennes blir et vindu, og innerdører hoppes over. En sensor du fjerner fra et rom legges ikke til igjen. En romtemperatursensor velges aldri automatisk.
+**Nye vindus-/dørkontakter og bevegelsessensorer legges til i rommet de står i.** En kontakt som ikke gjenkjennes blir et vindu, og innerdører hoppes over. En sensor du fjerner fra et rom legges ikke til igjen. En romtemperatursensor velges aldri automatisk. Bevegelsessensorene i et rom vises bare i romoppsettet når rommet følger bevegelse, siden de ikke brukes til noe annet; de legges likevel til i bakgrunnen, og en fastlåst sensor pekes bare ut for et rom som følger bevegelse.
 
 Legg eventuelt til **Heatmind hus**-enheten og en **Rom**-enhet per rom i Homey (Enheter, legg til enhet, Heatmind, under «Dine merker») for fliser og flows. Styringen virker uten dem.
 

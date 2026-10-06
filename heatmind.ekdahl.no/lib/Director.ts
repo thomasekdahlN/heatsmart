@@ -910,7 +910,8 @@ export class Director {
       if (!d || !d.available || d.values.alarm_motion !== true) continue;
       const stuck = motionStuckSince(d, now);
       if (stuck !== null) {
-        warnings.push({ code: 'warn.motionStuck', params: { name: d.name, since: formatWhen(stuck, now, tz) } });
+        // only a sensor that is used (a room that follows motion) is worth a warning
+        if (zone.rule.type === 'micro') warnings.push({ code: 'warn.motionStuck', params: { name: d.name, since: formatWhen(stuck, now, tz) } });
         continue;
       }
       motionActive = true;

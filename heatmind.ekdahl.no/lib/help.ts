@@ -19,14 +19,14 @@ export const HELP: HelpSection[] = [
         'Heatmind sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself. Every minute (and whenever something changes) it works out the right temperature for every room and explains why.',
         'The wanted temperature starts from who is home, the room\'s own table for the hour of the day and the weather, and is then adjusted for preheating before an arrival, cheap or expensive power, open windows, the power limit and anything you set by hand.',
         'Heatmind only heats. If a room is warmer than wanted, it simply does not heat it and says so; there is no cooling.',
-        'The temperature is shown as a **sum**, for example "Plan 21° − 0.9° (mild weather) = 20.1°C": the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. "Why this temperature?" lists the same sum line by line. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup.',
+        'Under "Why this temperature?" the temperature is worked out as a **sum**, one line per step: the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup. The plan is named after what decided it: **Home plan**, **Away plan**, **Holiday plan**, or **Motion plan** for a room that follows motion (Away plan, no motion when there is none). Only what the sum does not already say is listed besides it, for example who is home for a room that follows people, a house mode you set yourself, or a mode you chose on the room.',
         'The **Overview** shows the house mode, who is home, the power situation, savings and one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.',
       ],
       no: [
         'Heatmind ligger oppå termostatene du allerede har og setter bare **måltemperaturen** på dem. Den slår aldri varmen av eller på selv. Hvert minutt (og når noe endrer seg) regner den ut riktig temperatur for hvert rom og forklarer hvorfor.',
         'Ønsket temperatur starter med hvem som er hjemme, rommets egen tabell for klokketimen og været, og justeres så for forvarming før ankomst, billig eller dyr strøm, åpne vinduer, effektgrensen og alt du har satt manuelt.',
         'Heatmind varmer bare opp. Er et rom varmere enn ønsket, varmes det ikke, og det står i forklaringen. Det finnes ingen nedkjøling.',
-        'Temperaturen vises som et **regnestykke**, for eksempel «Plan 21° − 0,9° (mildt vær) = 20,1°C»: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. «Hvorfor denne temperaturen?» viser samme regnestykke linje for linje. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett.',
+        'Under «Hvorfor denne temperaturen?» regnes temperaturen ut som et **regnestykke**, én linje per steg: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett. Planen får navn etter det som avgjorde den: **Hjemme-plan**, **Borte-plan**, **Ferie-plan**, eller **Bevegelse-plan** for et rom som følger bevegelse (Borte-plan, ingen bevegelse når det ikke er noen). Bare det regnestykket ikke allerede sier står ved siden av, for eksempel hvem som er hjemme for et rom som følger personer, en husmodus du har satt selv, eller en modus du har valgt på rommet.',
         '**Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.',
       ],
     },
@@ -74,12 +74,12 @@ export const HELP: HelpSection[] = [
       en: [
         'A room is a Homey zone with at least one thermostat placed directly in it. Add rooms under Rooms with **Add room**; **Remove room** stops Heatmind controlling it and gives the thermostat its original temperature back, and the settings are kept if you add it again.',
         'Each room follows one rule: the house (default), specific people, at least N people, or **motion in the room**. With the motion rule the room is Home while there is motion (plus a hold time) and Away otherwise, but motion never overrides the house: when nobody is home the room follows the house.',
-        'A motion sensor that has reported motion for more than 30 minutes without letting go is treated as stuck. It is ignored and marked with a warning on the Overview and in the room settings, so you know which sensor to look at.',
+        'A motion sensor that has reported motion for more than 30 minutes without letting go is treated as stuck. It is ignored, and for a room that follows motion it is marked with a warning on the Overview and in the room settings, so you know which sensor to look at. Sensors that are not used are not reported.',
       ],
       no: [
         'Et rom er en Homey-sone med minst én termostat plassert direkte i seg. Legg til rom under Rom med **Legg til rom**; **Fjern rom** stopper Heatmind fra å styre det og gir termostaten tilbake sin opprinnelige temperatur, og innstillingene beholdes hvis du legger det til igjen.',
         'Hvert rom følger én regel: huset (standard), bestemte personer, minst N personer, eller **bevegelse i rommet**. Med bevegelsesregelen er rommet Hjemme så lenge det er bevegelse (pluss en holdetid) og ellers Borte, men bevegelse overstyrer aldri huset: når ingen er hjemme følger rommet huset.',
-        'En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe regnes som fastlåst. Den ignoreres og merkes med en advarsel på Oversikt og i romoppsettet, så du vet hvilken sensor du skal se på.',
+        'En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe regnes som fastlåst. Den ignoreres, og for et rom som følger bevegelse merkes den med en advarsel på Oversikt og i romoppsettet, så du vet hvilken sensor du skal se på. Sensorer som ikke brukes meldes ikke.',
       ],
     },
   },
@@ -195,12 +195,12 @@ export const HELP: HelpSection[] = [
     body: {
       en: [
         'The room list follows Homey. Devices that no longer exist (thermostats, window and door contacts, motion sensors, room temperature sensor) are dropped from the rooms, a thermostat that has moved to another Heatmind room moves with it, and a **new thermostat in a room Heatmind controls is active from the start**.',
-        '**New window/door contacts and motion sensors are added to the room they are placed in.** An unrecognised contact becomes a window and interior doors are skipped. A sensor you remove from a room is not added back. A room temperature sensor is never picked automatically.',
+        '**New window/door contacts and motion sensors are added to the room they are placed in.** An unrecognised contact becomes a window and interior doors are skipped. A sensor you remove from a room is not added back. A room temperature sensor is never picked automatically. The motion sensors of a room are only listed in the room settings when the room follows motion, since they are used for nothing else; they are still added in the background, and a stuck sensor is only pointed out for a room that follows motion.',
         'Optionally add the **Heatmind house** device and a **Room** device for each room in Homey (Devices, add device, Heatmind, listed under your brands) for tiles and flows. Control works without them.',
       ],
       no: [
         'Romlisten følger Homey. Enheter som ikke finnes lenger (termostater, vindus- og dørkontakter, bevegelsessensorer, romtemperatursensor) fjernes fra rommene, en termostat som er flyttet til et annet Heatmind-rom flytter med, og en **ny termostat i et rom Heatmind styrer er aktiv fra start**.',
-        '**Nye vindus-/dørkontakter og bevegelsessensorer legges til i rommet de står i.** En kontakt som ikke gjenkjennes blir et vindu, og innerdører hoppes over. En sensor du fjerner fra et rom legges ikke til igjen. En romtemperatursensor velges aldri automatisk.',
+        '**Nye vindus-/dørkontakter og bevegelsessensorer legges til i rommet de står i.** En kontakt som ikke gjenkjennes blir et vindu, og innerdører hoppes over. En sensor du fjerner fra et rom legges ikke til igjen. En romtemperatursensor velges aldri automatisk. Bevegelsessensorene i et rom vises bare i romoppsettet når rommet følger bevegelse, siden de ikke brukes til noe annet; de legges likevel til i bakgrunnen, og en fastlåst sensor pekes bare ut for et rom som følger bevegelse.',
         'Legg eventuelt til **Heatmind hus**-enheten og en **Rom**-enhet per rom i Homey (Enheter, legg til enhet, Heatmind, under «Dine merker») for fliser og flows. Styringen virker uten dem.',
       ],
     },

@@ -148,7 +148,13 @@ export function evaluateZone(ctx: EvalContext): Decision {
   if (boost) {
     steps.push({ kind: 'set', value: r1(sp('home')), code: 'base', params: { mode: 'home', hour } });
     steps.push({ kind: 'add', value: 1, code: 'boost' });
-  } else steps.push({ kind: 'set', value: r1(target), code: 'base', params: { mode: zoneMode, hour } });
+  } else {
+    // the plan is named after what decided it: "Motion plan" instead of "Home plan" for a motion room, so the
+    // reason for the plan need not be repeated
+    const cause = resolved.reasons[0]?.code;
+    const code = cause === 'rule.micro.active' || cause === 'rule.micro.recent' ? 'base.motion' : cause === 'rule.micro.idle' || cause === 'rule.micro.never' ? 'base.nomotion' : 'base';
+    steps.push({ kind: 'set', value: r1(target), code, params: { mode: zoneMode, hour } });
+  }
 
   // 3. preheat
   if (!ctx.modeOverride && zoneMode !== 'home') {
@@ -250,7 +256,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
     const ws = zone.windowSetpoint ?? ctx.config.windows.setpoint;
     if (target > ws) {
       target = ws;
-      steps.push({ kind: 'set', value: r1(ws), code: ctx.windowKind === 'drop' ? 'window.drop' : 'window.open', params: dropParams });
+      steps.push({ kind: 'set', value: r1(ws), code: ctx.windowKind === 'drop' ? 'window.drop' : 'window.open', params: { ...dropParams, since: ctx.windowSince ? formatWhen(ctx.windowSince, ctx.now, tz) : '–' } });
     }
     state = 'window';
     reasons.push({ code: ctx.windowKind === 'drop' ? 'window.drop' : 'window.open', params: { since: ctx.windowSince ? formatWhen(ctx.windowSince, ctx.now, tz) : '–', target: r1(target), ...dropParams } });

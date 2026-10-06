@@ -135,6 +135,7 @@ describe('Director', () => {
   it('points out a stuck motion sensor, in the room status and in discovery', async () => {
     const { gw, director } = setup((c) => {
       c.zones[0].motionDeviceIds = ['pir'];
+      c.zones[0].rule = { type: 'micro', holdMinutes: 20 }; // a room that uses its motion sensor
     });
     gw.addDevice({ id: 'pir', name: 'Sensor stue', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: true } });
     gw.getDevice('pir')!.updated.alarm_motion = Date.now() - 3 * 86400000; // "motion" for three days
@@ -142,6 +143,16 @@ describe('Director', () => {
     expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).toMatch(/Sensor stue.*(stuck|fastlåst)/);
     const found = (await director.discover()).zoneDevices.living.motion.find((m: any) => m.id === 'pir');
     expect(found?.stuckSince).toBeLessThan(Date.now() - 86400000);
+    // a room that does not follow motion does not care about its sensor
+    const other = JSON.parse(JSON.stringify(director.getConfig()));
+    other.zones[0].rule = { type: 'house' };
+    await director.saveConfig(other);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).not.toMatch(/Sensor stue/);
+    other.zones[0].rule = { type: 'micro', holdMinutes: 20 };
+    await director.saveConfig(other);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).toMatch(/Sensor stue/);
     gw.emit('pir', 'alarm_motion', false); // it lets go: the warning is gone
     await vi.advanceTimersByTimeAsync(2 * 60000);
     expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).not.toMatch(/Sensor stue/);

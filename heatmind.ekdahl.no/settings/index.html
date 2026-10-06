@@ -201,9 +201,9 @@ function viewOverview() {
     const tr = trend(z);
     html += `<div class="card" style="border-left:4px solid ${tr.color}"><div class="row"><b class="grow">${esc(z.name)}</b>
       <span>${z.roomTemp === null ? '–' : z.roomTemp.toFixed(1)}°C → <b>${z.target === null ? '–' : z.target + '°C'}</b></span>${tr.html}</div>
-      <div class="muted">${esc(z.reasonShort)}</div>${z.calcFormula ? `<div class="formula">${esc(z.calcFormula)}</div>` : ''}${z.warnings.map((r) => `<div><span class="badge warn">⚠</span> <span class="muted">${esc(r)}</span></div>`).join('')}`;
+      <div class="muted">${esc(z.reasonShort)}</div>${z.warnings.map((r) => `<div><span class="badge warn">⚠</span> <span class="muted">${esc(r)}</span></div>`).join('')}`;
     if (z.enabled) {
-      html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary>${calcTable(z)}<ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`;
+      html += `<details data-why="${esc(z.id)}" ${S.openWhy[z.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary>${calcTable(z)}${z.reasonFull.length ? `<ul class="reason">${z.reasonFull.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}</details>`;
     }
     html += `</div>`;
   }
@@ -456,7 +456,7 @@ function roomCard(z, i) {
   let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleRoom" data-id="${esc(z.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(z.name)}</b></div>`;
   const snap = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   if (snap && snap.enabled) {
-    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>${snap.calcFormula ? `<div class="formula">${esc(snap.calcFormula)}</div>` : ''}`;
+    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>`;
     h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : snap.modeChoice === 'auto' && snap.zoneMode === m ? 'eff' : ''}" aria-pressed="${snap.modeChoice === m}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}<span class="badge">${esc(T('ui.modeNow', { state: snap.stateLabel }))}</span></div><div class="muted">${esc(T('ui.modeLegend'))}</div>`;
   }
   if (!open) return h + '</div>';
@@ -470,7 +470,8 @@ function roomCard(z, i) {
   h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || ''; const sug = c.suggestedKind ? ` (${T('ui.suggested')}: ${T('ui.kind.' + c.suggestedKind)})` : '';
     return `<div class="row"><span class="grow">${esc(devLabel(c))}<span class="muted">${esc(sug)}</span></span><select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.sensors'))}</h3>`;
-  h += `<div class="row"><span>${esc(T('ui.motion'))}</span>${dd.motion.map((m) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}" ${z.motionDeviceIds.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>${m.stuckSince ? `<span class="badge warn">⚠ ${esc(T('ui.motionStuck', { when: fmtWhen(m.stuckSince) }))}</span>` : ''}`).join('') || `<span class="muted">${esc(T('ui.none'))}</span>`}</div>`;
+  // the motion sensors only matter for the motion rule: only there are they listed, and only there is a stuck one pointed out
+  if (z.rule.type === 'micro') h += `<div class="row"><span>${esc(T('ui.motion'))}</span>${dd.motion.map((m) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}" ${z.motionDeviceIds.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>${m.stuckSince ? `<span class="badge warn">⚠ ${esc(T('ui.motionStuck', { when: fmtWhen(m.stuckSince) }))}</span>` : ''}`).join('') || `<span class="muted">${esc(T('ui.none'))}</span>`}</div>`;
   h += `<div class="row"><span>${esc(T('ui.tempSensor'))}</span>${sel(p + '.tempSensorId', z.tempSensorId || '', [['', T('ui.useThermostat')], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr')}</div>`;
   h += `<h3>${esc(T('ui.whenHeat'))}</h3>` + ruleEditor(z, i);
   h += `<h3>${esc(T('ui.comfort'))}</h3>`;

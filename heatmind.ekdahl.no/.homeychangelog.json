@@ -194,5 +194,17 @@
   "0.9.3": {
     "en": "Open-window detection without a sensor needs a fall of at least 1 degree in 10 minutes and is closed again 0.5 degrees up from the bottom. Fully documented in Help and the README.",
     "no": "Vindusdeteksjon uten sensor krever minst 1 grads fall på 10 minutter og regnes som lukket igjen 0,5 grad opp fra bunnen. Fullt dokumentert i Hjelp og README."
+  },
+  "0.9.4": {
+    "en": "Room cards on the overview no longer repeat the calculation. Under Why, the plan is named after its cause (Home plan, Motion plan ...) and lines the sum already says are left out.",
+    "no": "Romkortene på oversikten gjentar ikke regnestykket. Under Hvorfor får planen navn etter årsaken (Hjemme-plan, Bevegelse-plan ...) og linjer regnestykket allerede sier er tatt bort."
+  },
+  "0.9.5": {
+    "en": "Motion sensors are only listed in the room settings for rooms that follow motion (a stuck sensor is always pointed out).",
+    "no": "Bevegelsessensorer vises bare i romoppsettet for rom som følger bevegelse (en fastlåst sensor pekes alltid ut)."
+  },
+  "0.9.6": {
+    "en": "Stuck motion sensors are only reported for rooms that actually use motion.",
+    "no": "Fastlåste bevegelsessensorer meldes bare for rom som faktisk bruker bevegelse."
   }
 }

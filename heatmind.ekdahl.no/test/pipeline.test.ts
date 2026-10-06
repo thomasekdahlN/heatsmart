@@ -211,6 +211,36 @@ describe('pipeline: the table is a time to be warm', () => {
   });
 });
 
+describe('pipeline: the why list is compact', () => {
+  const micro = { rule: { type: 'micro' as const, holdMinutes: 20 } };
+  const now = at(2026, 1, 14, 12);
+  it('names the plan after its cause instead of repeating the cause', () => {
+    const home = evaluateZone(ctx());
+    expect(renderDecision('no', home).full).toEqual([]); // "Hjemme-plan" says it, no "Noen er hjemme"
+    expect(renderDecision('no', home).calc[0]).toBe('Hjemme-plan kl. 12: 21°C');
+    const motion = evaluateZone(ctx({ motion: { active: true, lastAt: now } }, micro));
+    expect(renderDecision('no', motion).calc[0]).toBe('Bevegelse-plan kl. 12: 21°C');
+    expect(renderDecision('no', motion).full).toEqual([]); // no "Bevegelse i rommet" at the bottom
+    expect(renderDecision('en', motion).calc[0]).toBe('Motion plan at 12:00: 21°C');
+    const idle = evaluateZone(ctx({ motion: { active: false, lastAt: null } }, micro));
+    expect(renderDecision('no', idle).calc[0]).toBe('Borte-plan, ingen bevegelse kl. 12: 17°C');
+    expect(renderDecision('no', idle).full).toEqual([]);
+  });
+  it('keeps what the plan does not say: who, a manual house mode, a mode set on the room', () => {
+    const people = { rule: { type: 'people' as const, personIds: ['kid'], match: 'any' as const, otherwise: 'follow' as const } };
+    expect(renderDecision('no', evaluateZone(ctx({ persons: [person('kid')] }, people))).full).toEqual(['kid er hjemme']);
+    expect(renderDecision('no', evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'forced' } }))).full).toEqual(['Satt manuelt til Borte']);
+    expect(renderDecision('no', evaluateZone(ctx({ modeOverride: { mode: 'away', until: now + 3600000 } }))).full.length).toBe(1);
+    expect(renderDecision('no', evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'persons' }, motion: { active: true, lastAt: now } }, micro))).full).toEqual(['Ingen er hjemme, bevegelse ignoreres']);
+  });
+  it('does not repeat what the sum already says: window, preheating, manual value, power limit', () => {
+    const win = renderDecision('no', evaluateZone(ctx({ windowActive: true, windowKind: 'contact', windowSince: now - 600000 })));
+    expect(win.full).toEqual([]);
+    expect(win.calc.some((l) => l.startsWith('Åpent vindu siden 11:50, begrenset til'))).toBe(true);
+    expect(renderDecision('no', evaluateZone(ctx({ manualTarget: { target: 23, until: now + 3600000 } }))).full).toEqual([]);
+  });
+});
+
 describe('pipeline: weekdays and weekends', () => {
   const weekendZone = () => {
     const homeWeekend = Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 24 ? 22 : 18));

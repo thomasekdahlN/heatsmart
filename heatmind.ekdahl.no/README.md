@@ -22,7 +22,7 @@ The wanted temperature starts from who is home, the room's own table for the hou
 
 Heatmind only heats. If a room is warmer than wanted, it simply does not heat it and says so; there is no cooling.
 
-The temperature is shown as a **sum**, for example "Plan 21° − 0.9° (mild weather) = 20.1°C": the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. "Why this temperature?" lists the same sum line by line. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup.
+Under "Why this temperature?" the temperature is worked out as a **sum**, one line per step: the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup. The plan is named after what decided it: **Home plan**, **Away plan**, **Holiday plan**, or **Motion plan** for a room that follows motion (Away plan, no motion when there is none). Only what the sum does not already say is listed besides it, for example who is home for a room that follows people, a house mode you set yourself, or a mode you chose on the room.
 
 The **Overview** shows the house mode, who is home, the power situation, savings and one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.
 
@@ -52,7 +52,7 @@ A room is a Homey zone with at least one thermostat placed directly in it. Add r
 
 Each room follows one rule: the house (default), specific people, at least N people, or **motion in the room**. With the motion rule the room is Home while there is motion (plus a hold time) and Away otherwise, but motion never overrides the house: when nobody is home the room follows the house.
 
-A motion sensor that has reported motion for more than 30 minutes without letting go is treated as stuck. It is ignored and marked with a warning on the Overview and in the room settings, so you know which sensor to look at.
+A motion sensor that has reported motion for more than 30 minutes without letting go is treated as stuck. It is ignored, and for a room that follows motion it is marked with a warning on the Overview and in the room settings, so you know which sensor to look at. Sensors that are not used are not reported.
 
 ### Temperatures
 
@@ -112,7 +112,7 @@ On the buttons, a filled button with a check mark is your choice and an outlined
 
 The room list follows Homey. Devices that no longer exist (thermostats, window and door contacts, motion sensors, room temperature sensor) are dropped from the rooms, a thermostat that has moved to another Heatmind room moves with it, and a **new thermostat in a room Heatmind controls is active from the start**.
 
-**New window/door contacts and motion sensors are added to the room they are placed in.** An unrecognised contact becomes a window and interior doors are skipped. A sensor you remove from a room is not added back. A room temperature sensor is never picked automatically.
+**New window/door contacts and motion sensors are added to the room they are placed in.** An unrecognised contact becomes a window and interior doors are skipped. A sensor you remove from a room is not added back. A room temperature sensor is never picked automatically. The motion sensors of a room are only listed in the room settings when the room follows motion, since they are used for nothing else; they are still added in the background, and a stuck sensor is only pointed out for a room that follows motion.
 
 Optionally add the **Heatmind house** device and a **Room** device for each room in Homey (Devices, add device, Heatmind, listed under your brands) for tiles and flows. Control works without them.
 
