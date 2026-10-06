@@ -3,23 +3,23 @@
 ## Listing
 
 **Name:** HeatSmart
-**Tagline:** Smart room-by-room heating that saves energy and explains every decision.
+**Tagline:** Heats every room to be warm at the hour you set. Learns your rooms, follows who is home, guards your power limit and explains every choice.
 **Categories:** Climate, Energy
 **Platform:** Homey Pro (local). Not for Homey Cloud: the app needs `homey:manager:api`.
+**Languages:** English and Norwegian (settings, runtime texts, flow cards, built-in Help tab).
+**Store text:** `README.txt` (en) and `README.no.txt` (no).
 
-**Short description (en):** HeatSmart sits on top of the thermostats you already have and decides the right temperature for every room, hour by hour.
+**What makes the first version different**
 
-**Features**
-
-- Knows who is home and for how long (Homey users, Smart Presence devices, manual people), with weekly or odd/even-week schedules for arrivals and departures.
-- Per-room rules: whenever the house is occupied, specific people, a minimum number of people, or motion.
-- Away and holiday setbacks, a one-tap "I'm coming home", and preheating before expected arrivals.
-- Outdoor-temperature curve, seasonal shift and warm-day relaxation (MET Norway forecast as fallback).
-- Open windows and doors lowered automatically (contact sensors, or a drop detector for rooms without them).
-- Norwegian capacity tariff guard: keeps the hourly average below a monthly kW limit by lowering rooms briefly and fairly.
-- Spot or fixed price. Stores heat in cheap hours and coasts through expensive hours automatically in rooms with high heat storage.
-- Learns how fast each room heats and cools.
-- Every room explains why it has its temperature.
+- **Warm at the hour you set, because it learns.** A thermal model per room, fitted continuously from indoor, outdoor and wanted temperature, decides when heating must start. The hour in the table is when the room must *be* warm. A graph per room shows the model against reality.
+- **It shows its working.** Each room's temperature is a sum (plan, weather, price, power limit, result) under "Why this temperature?", and the Log says why every change was made.
+- **Capacity tariff guard (kapasitetsledd) with a fixed, fair order.** Rooms nobody is in, then the hot water tank, then rooms with high, medium and low thermal storage; restored in the opposite order.
+- **Hot water is protected.** The tank is never off longer than a configurable limit (default 4 hours) and stays on at least as long as it was off. Every switch off and on is explained and logged with the house's power.
+- **Presence that fits real families.** Homey users, Smart Presence devices or manual people; visits on a pattern (for example every other week) with a preview; rooms follow the house, people or motion.
+- **Spot price aware.** Stores heat in rooms with heavy floors when power is cheap and coasts when it is expensive.
+- **Open windows with or without a sensor**, judged against the room's own learned cooling.
+- **Follows Homey.** New thermostats and sensors in a room are added automatically; removed devices disappear.
+- **Stays out of the way.** Only the wanted temperature is set; manual changes win for a limited time; a room can be taken out at any time and gets its original setting back.
 
 ## Why `homey:manager:api` is required
 

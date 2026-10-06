@@ -1,19 +1,19 @@
 # HeatSmart
 
-Smart romstyring for Homey Pro. HeatSmart legger seg oppå termostatene du har, setter bare måltemperaturen, og sparer strøm ved å senke temperaturen når den ikke trengs. Appen holder også hjemmet under din månedlige effektgrense (kapasitetsledd). HeatSmart lærer alltid hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen, og bruker det aktivt til å starte varmen i tide, så rommet er varmt på klokkeslettet du har satt og ikke bare begynner å varme da. Hvert rom forklarer hvorfor det har den temperaturen det har.
+Varme for Homey Pro som gjør at hvert rom er varmt **på klokkeslettet du velger**, ikke bare begynner å varme da. HeatSmart legger seg oppå termostatene du allerede har, lærer hvor fort hvert rom varmes opp og kjøles ned, følger hvem som er hjemme, holder huset under månedlig effektgrense (kapasitetsleddet) og forklarer hver beslutning.
 
 Engelsk versjon: [README.md](README.md).
 
-## Hva den gjør
+## Dette gjør den annerledes
 
-- **Setter ønsket temperatur** på termostatene du allerede har, rom for rom og time for time, med én tabell for ukedager og én for helg. Klokkeslettet i tabellen er når rommet skal *være* varmt: HeatSmart starter i god tid, ut fra det den har lært om rommet.
-- **Lærer hvert rom**: hvor fort det varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen. Læring er alltid på og brukes aktivt til all forvarming.
-- **Følger hvem som er hjemme**: personer fra Homey-brukere, tilstedeværelsesenheter eller for hånd, opphold etter et mønster (for eksempel delt bosted, oddetalls- og partallsuker) og en husmodus med Hjemme, Borte og Ferie. Rom kan følge huset, bestemte personer eller bevegelse.
-- **Forklarer alt**: hvert rom viser temperaturen som et regnestykke (plan, vær, pris, effektgrense, resultat) under «Hvorfor denne temperaturen?», og Loggen sier hvorfor hver endring ble gjort.
-- **Oppdager åpne vinduer**, fra en vindussensor eller, i rom uten, fra et raskt temperaturfall (Loggen sier hvor stort fallet var).
-- **Holder huset under effektgrensen** (kapasitetsledd): den senker rom ingen er i først, slår så av **varmtvannsberederen**, og senker deretter rom i fast rekkefølge (høy, middels, lav varmelagring) og tar dem tilbake i motsatt rekkefølge. Berederen får alltid varmt vann: den står på like lenge som den var av, og aldri av lenger enn du tillater.
-- **Bruker strømprisen**: lagrer varme når strømmen er billig i rom med høy varmelagring, og anslår besparelsen.
-- **Følger Homey**: enheter du fjerner forsvinner fra rommene, nye termostater er aktive fra start, og nye vindus- og bevegelsessensorer legges til i rommet de står i.
+- **Varmt i tide, fordi den lærer.** Hvert rom får sin egen varmemodell, tilpasset hele tiden ut fra rommets temperatur, ønsket temperatur og utetemperaturen. Klokkeslettet i tabellen er når rommet skal *være* varmt: HeatSmart starter i god tid. En graf på hvert rom viser modellen mot virkeligheten, så du kan kontrollere den.
+- **Den viser regnestykket.** Hvert rom viser temperaturen som et regnestykke, for eksempel *Hjemme-plan 21° − 0,9° (mildt vær) = 20,1°C*, under «Hvorfor denne temperaturen?», og Loggen sier hvorfor hver endring ble gjort.
+- **En effektvakt som skåner komforten.** Når timen er på vei over grensen, senker den rom ingen er i først, slår så av **varmtvannsberederen**, og senker deretter rom med høy, middels og lav varmelagring, og tar alt tilbake i motsatt rekkefølge. Berederen får alltid varmt vann: den er aldri av lenger enn du tillater, og står på minst like lenge som den var av.
+- **Den vet hvem som er hjemme.** Homey-brukere, tilstedeværelsesenheter eller personer satt for hånd, en husmodus (Hjemme, Borte, Ferie) og **opphold etter et mønster**, for eksempel annenhver uke for barn som bor i to hjem, med forhåndsvisning. Rom kan følge huset, bestemte personer eller bevegelse.
+- **Smart med strømprisen.** Lagrer varme i rom med tunge gulv når spotprisen er lav og koser seg på den når den er høy, og anslår hva du sparer.
+- **Åpne vinduer, med eller uten sensor.** Rom uten vindussensor oppdager et plutselig temperaturfall, vurdert mot rommets egen lærte nedkjøling, og Loggen sier hvor stort fallet var.
+- **Den følger Homey.** En ny termostat eller sensor i et rom legges til av seg selv, og fjernede enheter forsvinner fra rommene.
+- **Den holder seg unna.** HeatSmart setter bare ønsket temperatur, så termostatene dine styrer fortsatt oppvarmingen. En endring du gjør for hånd vinner alltid en stund, og et rom kan tas ut når som helst for å få den opprinnelige innstillingen tilbake.
 - **En Hjelp-fane** i innstillingene og denne README-en (norsk og engelsk) beskriver alt.
 
 ## Kom i gang

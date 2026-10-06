@@ -4,8 +4,8 @@ Status: **v0.5.0, 2026-10-06.** This document describes what is actually impleme
 
 - App id `no.ekdahl.heatsmart`, Homey Pro (local platform), Apps SDK v3, TypeScript, permission `homey:manager:api`.
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
-- Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not published in the Homey App Store.
-- Tests: 187 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not yet published in the Homey App Store (see section 1c).
+- Tests: 189 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -23,6 +23,14 @@ HeatSmart lowers the electricity bill in a Norwegian home in two ways: fewer kWh
 - Graphics are drawn in `design/*.svg` (a thermostat dial around a house with a flame and a signal dot, on a night-to-ember gradient; the word mark has *Smart* in amber) and turned into PNG by `node scripts/graphics.mjs` (Google Chrome draws, ImageMagick scales): app images 1000×700 / 500×350 / 250×175, device images 1000 / 500 / 75 square. The icons (`assets/icon.svg`, `drivers/*/assets/icon.svg`) are white glyphs on the brand colour `#F2704B`: a house with a flame for the app and the house device, a dial with a flame for rooms.
 
 - **Homey's legacy settings stylesheet** (`/css/homey.css`, added to every settings page) upper-cases every `label`, strips text fields to a single line and recolours buttons. Its escape hatch is the class `hy-nostyle`: the page gives it to every label, input, select, button and fieldset (once at start, after each render and through a mutation observer), so the page's own styles apply (this also makes the selected mode buttons and the text fields show as designed). Drop-downs in a field are at most 340 px wide and never wider than the screen.
+
+## 1c. Store listing and publishing
+
+- **The first version is 0.5.0.** HeatSmart is a new app to Homey, so the version numbering starts again; `.homeychangelog.json` has a single entry for 0.5.0 ("First version ...").
+- **What the listing stresses** (the unique points, written for people who have never seen another name for the app): warm *at* the hour in the table because every room is learned; every decision shown as a sum and logged; a capacity-tariff guard with a fixed fair order that includes the hot water tank, which is never off longer than allowed and stays on as long as it was off; visits on a pattern (custody weeks); spot-price heat storage; open-window detection with or without a sensor; follows Homey (devices added and removed); stays out of the way (only sets the wanted temperature, manual wins, rooms can be taken out). The same points open `README.md` and `README.no.md` ("What makes it different").
+- **Where the texts live:** store description in `README.txt` (en) and `README.no.txt` (no), one-sentence `description` and `tags` (en and no) in `.homeycompose/app.json`, the listing and review notes (why `homey:manager:api`, safety behaviour, test notes) in `docs/STORE.md`.
+- **Checks before publishing:** `npm run verify`, then `homey app validate --level publish` (passes; the only warning is that `homey:manager:api` gets a closer review). `homey app review` runs an AI review against the store guidelines and needs `OPENAI_API_KEY` in the environment (it sends the app's source to OpenAI); it has not been run yet.
+- **Publishing:** `homey app publish` is interactive: the owner confirms having read the store guidelines, then the version and changelog questions; the upload becomes a draft build in Homey Developer Tools, and the owner decides there when to submit it for review. It has not been published yet.
 
 ## 2. Architecture
 

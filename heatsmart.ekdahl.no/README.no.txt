@@ -1,11 +1,19 @@
-HeatSmart er en varmedirigent for Homey Pro. Appen legger seg oppå termostatene du allerede har og bestemmer riktig temperatur for hvert rom, time for time, slik at du sparer strøm uten å tenke på det.
+HeatSmart gjør at hvert rom er varmt på klokkeslettet du velger, ikke bare begynner å varme da.
 
-HeatSmart vet hvem som er hjemme, hvor lenge, og når noen forventes, for eksempel annenhver uke. Rom kan knyttes til bestemte personer, til et minste antall personer eller til bevegelse. Åpne vinduer senker temperaturen, varme dager slakker på varmen, og et rom kan forvarmes før noen kommer. HeatSmart lærer alltid hvor fort hvert rom varmes opp og kjøles ned og bruker det til å starte varmen i tide, så rommet er varmt på klokkeslettet du har satt.
+Appen lærer hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, temperaturen du vil ha og været ute, og bruker det til å starte varmen akkurat i tide. En graf på hvert rom viser det appen har lært mot det som faktisk skjedde, så du kan se at den stemmer.
 
-Hvert rom forklarer hvorfor det har den temperaturen det har. HeatSmart styrer rommene du har lagt til og slått på, og du kan slå av et rom når som helst.
+Alt HeatSmart gjør blir forklart. Hvert rom viser temperaturen som et enkelt regnestykke, for eksempel «Hjemme-plan 21 - 0,9 (mildt vær) = 20,1 grader», og loggen sier hvorfor hver endring ble gjort.
 
-HeatSmart trenger tilgang til enheter, soner og brukere for å lese sensorer og tilstedeværelse og sette måltemperatur på termostatene dine. Appen sender ikke data noe sted. Værdata hentes fra Meteorologisk institutt (MET) og bruker bare omtrentlig posisjon for Homeyen din.
+Dette gjør den annerledes:
 
-HeatSmart kan også slå av kolben i varmtvannsberederen når huset trekker for mye strøm. Berederen slås av tidlig (etter rom ingen er i), får alltid varmt vann (den står på like lenge som den var av), og hver avslåing og påslåing forklares og logges.
+- Lærer hvert rom og varmer så det er klart i tide, med en egen varmemodell per rom.
+- Vet hvem som er hjemme: Homey-brukere, Smart Presence-enheter eller personer du setter for hånd. Opphold etter et mønster er enkelt å legge inn, for eksempel annenhver uke for barn som bor i to hjem.
+- Passer på kapasitetsleddet: når timen er på vei over månedsgrensen din senker den rom ingen er i først, slår av varmtvannsberederen, og senker resten i fast og rettferdig rekkefølge. Alt kommer tilbake i motsatt rekkefølge.
+- Passer på det varme vannet: berederen er aldri av lenger enn du tillater, og når den har vært av, står den på minst like lenge, så du aldri går tom.
+- Bruker strømprisen: lagrer varme i rom med tunge gulv når spotprisen er lav, og koser seg på den når den er høy.
+- Finner åpne vinduer med en vindussensor eller, i rom uten, ut fra et plutselig temperaturfall vurdert mot rommets egen lærte nedkjøling.
+- Følger Homey: en ny termostat eller sensor i et rom legges til av seg selv, og fjernede enheter forsvinner fra rommene.
+- Virker sammen med termostatene du allerede har. Den setter bare ønsket temperatur, en endring du gjør for hånd vinner alltid en stund, og du kan ta et rom ut når som helst og få den opprinnelige innstillingen tilbake.
+- Innebygd Hjelp-fane, på norsk og engelsk.
 
-HeatSmart setter bare ønsket temperatur, så de fysiske og virtuelle termostatene dine styrer fortsatt selve oppvarmingen. Appen viser også grafer for pris, forbruk og romtemperatur.
+HeatSmart trenger tilgang til enheter, soner og brukere for å lese sensorer og tilstedeværelse og sette måltemperatur på termostatene dine. Appen sender ikke data noe sted. Værdata kommer fra Meteorologisk institutt (MET, dataene bak Yr) og priser fra hvakosterstrommen.no; bare omtrentlig posisjon og prisområde brukes.

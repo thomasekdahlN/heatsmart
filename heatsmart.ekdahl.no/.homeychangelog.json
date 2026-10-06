@@ -1,6 +1,9 @@
 {
   "0.5.0": {
-    "en": "Heatmind is now HeatSmart: new name, logo and look. Heats rooms to be warm at the hour in the table, learns every room, follows who is home (with visits for custody weeks), switches off the hot water tank and lowers rooms to stay under the power limit, and explains every decision. Help tab and README in English and Norwegian.",
-    "no": "Heatmind er nå HeatSmart: nytt navn, logo og uttrykk. Varmer rom slik at de er varme på klokkeslettet i tabellen, lærer hvert rom, følger hvem som er hjemme (med opphold for delt bosted), slår av varmtvannsberederen og senker rom for å holde seg under effektgrensen, og forklarer hver beslutning. Hjelp-fane og README på norsk og engelsk."
+    "en": "First version. Heats every room to be warm at the hour you set, learns how fast each room heats and cools, follows who is home (including visits every other week), guards the power limit and the hot water tank, finds open windows and explains every decision.",
+    "no": "Første versjon. Varmer hvert rom så det er varmt på klokkeslettet du setter, lærer hvor fort hvert rom varmes opp og kjøles ned, følger hvem som er hjemme (også opphold annenhver uke), passer effektgrensen og varmtvannsberederen, finner åpne vinduer og forklarer hver beslutning."
+  },
+  "0.6.0": {
+    "en": "Warm at the hour you set, because it learns. A thermal model per room, fitted continuously from indoor, outdoor and wanted temperature, decides when heating must start. The hour in the table is when the room must be warm. A graph per room shows the model against reality."
   }
 }

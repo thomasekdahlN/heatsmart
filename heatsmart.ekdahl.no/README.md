@@ -1,17 +1,17 @@
 # HeatSmart
 
-Smart room-by-room heating for Homey Pro (SDK v3, TypeScript). Saves energy by lowering temperatures when they are not needed, and keeps the home below your monthly power limit (Norwegian capacity tariff, "kapasitetsledd"). HeatSmart always learns how fast each room warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature, and uses that actively to start heating in time, so a room is warm at the hour you set, not just starting to warm up.
+Heating for Homey Pro that makes every room warm **at the hour you choose**, not just start warming then. HeatSmart sits on top of the thermostats you already have, learns how fast each room heats and cools, follows who is home, keeps the house under your monthly power limit (the Norwegian capacity tariff, "kapasitetsledd") and explains every decision.
 
-## What it does
+## What makes it different
 
-- **Sets the wanted temperature** on the thermostats you already have, room by room and hour by hour, with a table for weekdays and one for weekends. The hour in the table is when the room must *be* warm: HeatSmart starts early enough, using what it has learned about the room.
-- **Learns every room**: how fast it warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature. Learning is always on and used actively, for every preheat.
-- **Follows who is home**: people from Homey users, presence devices or by hand, visits on a pattern (for example custody weeks, odd or even weeks) and a house mode with Home, Away and Holiday. Rooms can follow the house, specific people or motion.
-- **Explains everything**: every room shows its temperature as a sum (plan, weather, price, power limit, result) under "Why this temperature?", and the Log says why every change was made.
-- **Detects open windows**, from a window sensor or, in rooms without one, from a fast temperature fall (the Log says how big the fall was).
-- **Keeps the home under the power limit** (capacity tariff): it lowers rooms nobody is in first, then switches off the **hot water tank**, then lowers rooms in a fixed order (high, medium, low thermal storage) and brings them back in the opposite order. The tank always gets hot water: it is on as long as it was off, and never off longer than you allow.
-- **Uses the power price**: stores heat when power is cheap in rooms with high thermal storage, and estimates your savings.
-- **Follows Homey**: devices you remove disappear from the rooms, new thermostats are active from the start, and new window and motion sensors are added to their room.
+- **Warm on time, because it learns.** Every room gets its own thermal model, fitted continuously from the room's temperature, the wanted temperature and the outdoor temperature. The hour in the table is when the room must *be* warm: HeatSmart starts early enough. A graph on each room shows the model against reality, so you can check it.
+- **It shows its working.** Every room shows its temperature as a sum, for example *Home plan 21° − 0.9° (mild weather) = 20.1°C*, under "Why this temperature?", and the Log says why every change was made.
+- **A power guard that is fair to your comfort.** When the hour is heading over the limit it lowers rooms nobody is in first, then switches off the **hot water tank**, then lowers rooms with high, medium and low thermal storage, and brings everything back in the opposite order. The tank always gets hot water: it is never off longer than you allow, and it stays on at least as long as it was off.
+- **It knows who is home.** Homey users, presence devices or people set by hand, a house mode (Home, Away, Holiday) and **visits on a pattern**, such as every other week for children who live in two homes, with a preview. Rooms can follow the house, specific people or motion.
+- **Smart with the power price.** Stores heat in rooms with heavy floors when spot power is cheap and coasts when it is expensive, and estimates what you save.
+- **Open windows, with or without a sensor.** Rooms without a window sensor detect a sudden temperature fall, judged against the room's own learned cooling, and the Log says how big the fall was.
+- **It follows Homey.** A new thermostat or sensor in a room is added automatically and removed devices disappear from the rooms.
+- **It stays out of the way.** HeatSmart only sets the wanted temperature, so your thermostats stay in charge of heating. A change made by hand always wins for a while, and a room can be taken out at any time to get its original setting back.
 - **A Help tab** in the settings and this README (English and Norwegian) describe all of it.
 
 ## Quick start

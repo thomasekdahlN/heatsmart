@@ -1,6 +1,6 @@
 {
   "id": "no.ekdahl.heatsmart",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -12,8 +12,8 @@
     "no": "HeatSmart"
   },
   "description": {
-    "en": "Smart room-by-room heating that saves energy and explains every decision",
-    "no": "Smart varmestyring rom for rom som sparer strøm og forklarer hver beslutning"
+    "en": "Heats every room to be warm at the hour you set. Learns your rooms, follows who is home, guards your power limit and explains every choice.",
+    "no": "Varmer hvert rom så det er varmt på klokkeslettet du setter. Lærer rommene, følger hvem som er hjemme, passer effektgrensen og forklarer hvert valg."
   },
   "category": [
     "climate",
@@ -84,5 +84,29 @@
       "method": "GET",
       "path": "/curves"
     }
+  },
+  "tags": {
+    "en": [
+      "heating",
+      "thermostat",
+      "energy",
+      "capacity tariff",
+      "hot water",
+      "spot price",
+      "learning",
+      "presence",
+      "Norway"
+    ],
+    "no": [
+      "varme",
+      "termostat",
+      "strøm",
+      "kapasitetsledd",
+      "varmtvann",
+      "spotpris",
+      "læring",
+      "tilstedeværelse",
+      "Norge"
+    ]
   }
 }

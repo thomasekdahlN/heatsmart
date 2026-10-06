@@ -1,11 +1,19 @@
-HeatSmart is a heating director for your Homey Pro. It sits on top of the thermostats you already have and decides the right temperature for every room, hour by hour, so you save energy without thinking about it.
+HeatSmart makes every room warm at the hour you choose, not just start warming at that hour.
 
-HeatSmart knows who is home, for how long, and when someone is expected, for example every other week. Rooms can be tied to specific people, to a minimum number of people, or to motion. Open windows lower the temperature, warm days relax it, and a room can be preheated before someone arrives. HeatSmart always learns how fast each room warms up and cools down and uses it to start heating in time, so the room is warm at the hour you set.
+It learns how fast each of your rooms heats up and cools down, from the room's own temperature, the temperature you want and the weather outside, and uses that to start heating at exactly the right time. A graph on every room shows what it has learned against what really happened, so you can see that it is right.
 
-Every room explains why it has the temperature it has. HeatSmart controls the rooms you have added and enabled, and you can switch a room off at any time.
+Everything HeatSmart does is explained. Every room shows its temperature as a simple sum, for example "Home plan 21 - 0.9 (mild weather) = 20.1 degrees", and the log tells you why each change was made.
 
-HeatSmart needs access to your devices, zones and users so that it can read sensors and presence and set the target temperature on your thermostats. It never sends your data anywhere. Outdoor weather is fetched from the Norwegian Meteorological Institute (MET) using only the approximate location of your Homey.
+What makes it different:
 
-HeatSmart can also switch off the heating element of your hot water tank when the house draws too much power. The tank is switched off early (after rooms nobody is in), always gets hot water (it is on as long as it was off), and every switch is explained and logged.
+- Learns every room and heats to be ready on time, using its own thermal model per room.
+- Knows who is home: Homey users, Smart Presence devices or people you set by hand. Visits on a pattern are easy to set up, for example every other week for children who live in two homes.
+- Guards the Norwegian capacity tariff (kapasitetsledd): when the hour is heading over your monthly limit it lowers rooms nobody is in first, switches off the hot water tank, then lowers the rest in a fixed, fair order, and brings everything back in the opposite order.
+- Looks after the hot water: the tank is never off longer than you allow, and once it has been off it stays on at least as long, so you never run out.
+- Uses the power price: stores heat in rooms with heavy floors when spot power is cheap, and coasts when it is expensive.
+- Finds open windows with a window sensor or, in rooms without one, from a sudden temperature fall judged against the room's own learned cooling.
+- Follows Homey: a new thermostat or sensor in a room is added automatically, and removed devices disappear from the rooms.
+- Works with the thermostats you already have. It only sets the wanted temperature, a change made by hand always wins for a while, and you can take a room out at any time to get its original setting back.
+- Built in Help tab, in English and Norwegian.
 
-HeatSmart only sets the wanted temperature, so your physical and virtual thermostats stay in charge of the heating itself. It also shows charts of price, power and room temperature.
+HeatSmart needs access to your devices, zones and users so that it can read sensors and presence and set the target temperature on your thermostats. It never sends your data anywhere. Outdoor weather comes from the Norwegian Meteorological Institute (MET, the data behind Yr) and prices from hvakosterstrommen.no; only your approximate location and price area are used.
