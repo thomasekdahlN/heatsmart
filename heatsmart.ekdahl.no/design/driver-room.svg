@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0E2535"/><stop offset=".6" stop-color="#16445A"/><stop offset="1" stop-color="#235A66"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="500" cy="500" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB86B" stop-opacity=".55"/><stop offset=".5" stop-color="#FF8A6B" stop-opacity=".14"/><stop offset="1" stop-color="#FF8A6B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ember" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE0A8"/><stop offset=".45" stop-color="#FFA66B"/><stop offset="1" stop-color="#FF6B7A"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFD18A"/><stop offset="1" stop-color="#FF7A6B"/>
+    </linearGradient>
+    <filter id="blurS" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <rect width="1000" height="1000" fill="url(#bg)"/>
+  <rect width="1000" height="1000" fill="url(#glow)"/>
+  <g transform="translate(500 500) scale(1.7)">
+    <path d="M -151.3 151.3 A 214 214 0 1 1 151.3 151.3" fill="none" stroke="#FFF3E6" stroke-opacity=".1" stroke-width="16" stroke-linecap="round"/>
+    <path d="M -151.3 151.3 A 214 214 0 1 1 209.3 -44.5" fill="none" stroke="url(#ring)" stroke-width="16" stroke-linecap="round"/>
+    <circle cx="209.3" cy="-44.5" r="20" fill="#FFB86B" opacity=".7" filter="url(#blurS)"/>
+    <circle cx="209.3" cy="-44.5" r="11.5" fill="#FFF7ED"/>
+    <text x="0" y="40" text-anchor="middle" font-family="'SF Pro Display','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="150" letter-spacing="-4" fill="#FFF3E6">21.5<tspan font-size="84" dy="-52" fill="#FFD18A">°</tspan></text>
+    <g transform="translate(0 96) scale(.5)">
+      <path d="M 0 62 C -72 12 -66 -42 -32 -46 C -13 -48 0 -35 0 -22 C 0 -35 13 -48 32 -46 C 66 -42 72 12 0 62 Z" fill="url(#ember)"/>
+      <circle cx="0" cy="6" r="11" fill="#FFF7ED"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0E2535"/><stop offset=".6" stop-color="#16445A"/><stop offset="1" stop-color="#235A66"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="500" cy="500" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB86B" stop-opacity=".62"/><stop offset=".5" stop-color="#FF8A6B" stop-opacity=".16"/><stop offset="1" stop-color="#FF8A6B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ember" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE0A8"/><stop offset=".45" stop-color="#FFA66B"/><stop offset="1" stop-color="#FF6B7A"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFD18A"/><stop offset="1" stop-color="#FF7A6B"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blurS" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <rect width="1000" height="1000" fill="url(#bg)"/>
+  <rect width="1000" height="1000" fill="url(#glow)"/>
+  <g transform="translate(500 500) scale(1.55)">
+    <path d="M -151.3 151.3 A 214 214 0 1 1 151.3 151.3" fill="none" stroke="#FFF3E6" stroke-opacity=".1" stroke-width="16" stroke-linecap="round"/>
+    <path d="M -151.3 151.3 A 214 214 0 1 1 165 -136" fill="none" stroke="url(#ring)" stroke-width="16" stroke-linecap="round"/>
+    <circle cx="165" cy="-136" r="20" fill="#FFB86B" opacity=".7" filter="url(#blurS)"/>
+    <circle cx="165" cy="-136" r="11.5" fill="#FFF7ED"/>
+    <g stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="#FFF3E6" stroke-width="14">
+      <path d="M -142 -2 L 0 -128 L 142 -2"/>
+      <path d="M -104 -34 V 118 H 104 V -34"/>
+    </g>
+    <path transform="translate(0 16) scale(1.1)" d="M 0 62 C -72 12 -66 -42 -32 -46 C -13 -48 0 -35 0 -22 C 0 -35 13 -48 32 -46 C 66 -42 72 12 0 62 Z" fill="#FF8A75" opacity=".55" filter="url(#blur)"/>
+    <path transform="translate(0 16) scale(1.1)" d="M 0 62 C -72 12 -66 -42 -32 -46 C -13 -48 0 -35 0 -22 C 0 -35 13 -48 32 -46 C 66 -42 72 12 0 62 Z" fill="url(#ember)"/>
+    <circle cx="0" cy="6" r="11" fill="#FFF7ED"/>
+    <g fill="none" stroke="#FFF7ED" stroke-linecap="round" stroke-width="5">
+      <path d="M 25 -12 A 30 30 0 0 1 25 24" opacity=".85"/>
+      <path d="M 42 -24 A 50 50 0 0 1 42 36" opacity=".5"/>
+    </g>
+  </g>
+</svg>

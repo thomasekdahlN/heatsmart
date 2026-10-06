@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0E2535"/><stop offset=".55" stop-color="#16445A"/><stop offset="1" stop-color="#235A66"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="500" cy="330" r="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB86B" stop-opacity=".6"/><stop offset=".5" stop-color="#FF8A6B" stop-opacity=".16"/><stop offset="1" stop-color="#FF8A6B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ember" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE0A8"/><stop offset=".45" stop-color="#FFA66B"/><stop offset="1" stop-color="#FF6B7A"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFD18A"/><stop offset="1" stop-color="#FF7A6B"/>
+    </linearGradient>
+    <linearGradient id="smart" x1="0" x2="1">
+      <stop offset="0" stop-color="#FFD18A"/><stop offset="1" stop-color="#FF8A75"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="blurS" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+  </defs>
+  <rect width="1000" height="700" fill="url(#bg)"/>
+  <rect width="1000" height="700" fill="url(#glow)"/>
+  <g fill="#FFF3E6">
+    <circle cx="90" cy="70" r="2" opacity=".7"/><circle cx="170" cy="150" r="1.5" opacity=".5"/><circle cx="260" cy="60" r="1.8" opacity=".6"/>
+    <circle cx="760" cy="55" r="2" opacity=".7"/><circle cx="860" cy="130" r="1.6" opacity=".5"/><circle cx="930" cy="60" r="1.8" opacity=".6"/>
+    <circle cx="60" cy="300" r="1.4" opacity=".4"/><circle cx="950" cy="320" r="1.4" opacity=".4"/>
+  </g>
+  <g transform="translate(500 300)">
+    <g stroke="#FFF3E6" stroke-linecap="round" opacity=".28">
+      <line x1="0" y1="-246" x2="0" y2="-232" transform="rotate(-135)" stroke-width="3"/>
+      <line x1="0" y1="-242" x2="0" y2="-232" transform="rotate(-112.5)" stroke-width="2"/>
+      <line x1="0" y1="-246" x2="0" y2="-232" transform="rotate(-90)" stroke-width="3"/>
+      <line x1="0" y1="-242" x2="0" y2="-232" transform="rotate(-67.5)" stroke-width="2"/>
+      <line x1="0" y1="-246" x2="0" y2="-232" transform="rotate(-45)" stroke-width="3"/>
+      <line x1="0" y1="-242" x2="0" y2="-232" transform="rotate(-22.5)" stroke-width="2"/>
+      <line x1="0" y1="-246" x2="0" y2="-232" transform="rotate(0)" stroke-width="3"/>
+      <line x1="0" y1="-242" x2="0" y2="-232" transform="rotate(22.5)" stroke-width="2"/>
+      <line x1="0" y1="-246" x2="0" y2="-232" transform="rotate(45)" stroke-width="3"/>
+      <line x1="0" y1="-242" x2="0" y2="-232" transform="rotate(67.5)" stroke-width="2"/>
+      <line x1="0" y1="-246" x2="0" y2="-232" transform="rotate(90)" stroke-width="3"/>
+      <line x1="0" y1="-242" x2="0" y2="-232" transform="rotate(112.5)" stroke-width="2"/>
+      <line x1="0" y1="-246" x2="0" y2="-232" transform="rotate(135)" stroke-width="3"/>
+    </g>
+    <path d="M -151.3 151.3 A 214 214 0 1 1 151.3 151.3" fill="none" stroke="#FFF3E6" stroke-opacity=".1" stroke-width="18" stroke-linecap="round"/>
+    <path d="M -151.3 151.3 A 214 214 0 1 1 188 -102" fill="none" stroke="url(#ring)" stroke-width="18" stroke-linecap="round"/>
+    <circle cx="188" cy="-102" r="22" fill="#FFB86B" opacity=".7" filter="url(#blurS)"/>
+    <circle cx="188" cy="-102" r="13" fill="#FFF7ED"/>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -142 -2 L 0 -128 L 142 -2" fill="none" stroke="#FFF3E6" stroke-width="15"/>
+      <path d="M -104 -34 V 118 H 104 V -34" fill="none" stroke="#FFF3E6" stroke-width="15"/>
+    </g>
+    <path transform="translate(0 16) scale(1.1)" d="M 0 62 C -72 12 -66 -42 -32 -46 C -13 -48 0 -35 0 -22 C 0 -35 13 -48 32 -46 C 66 -42 72 12 0 62 Z" fill="#FF8A75" opacity=".55" filter="url(#blur)"/>
+    <path transform="translate(0 16) scale(1.1)" d="M 0 62 C -72 12 -66 -42 -32 -46 C -13 -48 0 -35 0 -22 C 0 -35 13 -48 32 -46 C 66 -42 72 12 0 62 Z" fill="url(#ember)"/>
+    <circle cx="0" cy="6" r="11" fill="#FFF7ED"/>
+    <g fill="none" stroke="#FFF7ED" stroke-linecap="round" stroke-width="5">
+      <path d="M 25 -12 A 30 30 0 0 1 25 24" opacity=".85"/>
+      <path d="M 42 -24 A 50 50 0 0 1 42 36" opacity=".5"/>
+    </g>
+  </g>
+  <g stroke="#FFD18A" stroke-opacity=".35" stroke-width="2" fill="none">
+    <path d="M 120 250 L 250 330 L 160 470"/><path d="M 880 250 L 750 330 L 840 470"/>
+  </g>
+  <g fill="#FFD18A">
+    <circle cx="120" cy="250" r="7"/><circle cx="250" cy="330" r="5" opacity=".7"/><circle cx="160" cy="470" r="7"/>
+    <circle cx="880" cy="250" r="7"/><circle cx="750" cy="330" r="5" opacity=".7"/><circle cx="840" cy="470" r="7"/>
+  </g>
+  <g fill="#FFB86B" opacity=".55" filter="url(#blurS)">
+    <circle cx="120" cy="250" r="9"/><circle cx="160" cy="470" r="9"/><circle cx="880" cy="250" r="9"/><circle cx="840" cy="470" r="9"/>
+  </g>
+  <text x="500" y="628" text-anchor="middle" font-family="'SF Pro Display','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="92" letter-spacing="-2" fill="#FFF3E6">Heat<tspan fill="url(#smart)">Smart</tspan></text>
+  <text x="500" y="676" text-anchor="middle" font-family="'SF Pro Text','Helvetica Neue',Arial,sans-serif" font-weight="500" font-size="26" letter-spacing="5" fill="#FFF3E6" opacity=".6">WARM WHEN IT MATTERS</text>
+</svg>

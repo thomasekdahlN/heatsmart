@@ -1,0 +1,11 @@
+{
+  "title": {
+    "en": "HeatSmart is in dry-run",
+    "no": "HeatSmart er i prøvekjøring"
+  },
+  "titleFormatted": {
+    "en": "HeatSmart !{{is|is not}} in dry-run",
+    "no": "HeatSmart !{{er|er ikke}} i prøvekjøring"
+  },
+  "hidden": true
+}

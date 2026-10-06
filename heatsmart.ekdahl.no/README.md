@@ -1,0 +1,205 @@
+# HeatSmart
+
+Smart room-by-room heating for Homey Pro (SDK v3, TypeScript). Saves energy by lowering temperatures when they are not needed, and keeps the home below your monthly power limit (Norwegian capacity tariff, "kapasitetsledd"). HeatSmart always learns how fast each room warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature, and uses that actively to start heating in time, so a room is warm at the hour you set, not just starting to warm up.
+
+## What it does
+
+- **Sets the wanted temperature** on the thermostats you already have, room by room and hour by hour, with a table for weekdays and one for weekends. The hour in the table is when the room must *be* warm: HeatSmart starts early enough, using what it has learned about the room.
+- **Learns every room**: how fast it warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature. Learning is always on and used actively, for every preheat.
+- **Follows who is home**: people from Homey users, presence devices or by hand, visits on a pattern (for example custody weeks, odd or even weeks) and a house mode with Home, Away and Holiday. Rooms can follow the house, specific people or motion.
+- **Explains everything**: every room shows its temperature as a sum (plan, weather, price, power limit, result) under "Why this temperature?", and the Log says why every change was made.
+- **Detects open windows**, from a window sensor or, in rooms without one, from a fast temperature fall (the Log says how big the fall was).
+- **Keeps the home under the power limit** (capacity tariff): it lowers rooms nobody is in first, then switches off the **hot water tank**, then lowers rooms in a fixed order (high, medium, low thermal storage) and brings them back in the opposite order. The tank always gets hot water: it is on as long as it was off, and never off longer than you allow.
+- **Uses the power price**: stores heat when power is cheap in rooms with high thermal storage, and estimates your savings.
+- **Follows Homey**: devices you remove disappear from the rooms, new thermostats are active from the start, and new window and motion sensors are added to their room.
+- **A Help tab** in the settings and this README (English and Norwegian) describe all of it.
+
+## Quick start
+
+1. Install the app and open its settings. The setup guide lists your zones with thermostats, your people and your energy meter.
+2. Add the **HeatSmart house** device and a **Room** device for each room (Devices > Add device > HeatSmart).
+3. HeatSmart controls every enabled room as soon as the app is installed. The Overview shows what each room is set to and why.
+
+## User guide
+
+The same text is on the **Help** tab in the settings (Norwegian version: [README.no.md](README.no.md)). It is written in `lib/help.ts`; `npm run docs` copies it here.
+
+<!-- guide:start -->
+
+### How HeatSmart works
+
+HeatSmart sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself, with one exception: the heating element of a hot water tank, which it can switch off for a while to keep the house under the power limit (see "Hot water tank"). Every minute (and whenever something changes) it works out the right temperature for every room and explains why.
+
+The wanted temperature starts from who is home, the room's own table for the hour of the day and the weather, and is then adjusted for preheating before an arrival, cheap or expensive power, open windows, the power limit and anything you set by hand.
+
+HeatSmart only heats. If a room is warmer than wanted, it simply does not heat it and says so; there is no cooling.
+
+Under "Why this temperature?" the temperature is worked out as a **sum**, one line per step: the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup. The plan is named after what decided it: **Home plan**, **Away plan**, **Holiday plan**, or **Motion plan** for a room that follows motion (Away plan, no motion when there is none). Only what the sum does not already say is listed besides it, for example who is home for a room that follows people, a house mode you set yourself, or a mode you chose on the room.
+
+The **Overview** shows the house mode, who is home, the power situation, savings and the hot water tank (state and why), one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.
+
+### People and the house mode
+
+Everyone you add under People counts for the house. A person gets their presence from a **Homey user**, a **presence device** (for example Smart Presence) or is **manual** (set on the People tab or from a flow, and it stays as set).
+
+A person who leaves counts as home for the "away after" time (default 0.5 h) so a short trip does not matter, then as **away**. After the "holiday after" time (default 12 h) they count as **holiday**. A person whose source has not given a reading is left out and marked.
+
+**House mode** is the most present person: Home beats Away beats Holiday. With nobody added, the house counts as home.
+
+The house buttons on the Overview let you decide yourself. Home lasts the configured number of hours (default 6) and ends when someone arrives; Away and Holiday last until you change them. Auto hands the decision back to the people. A filled button is your choice; an outlined button is what Auto has picked.
+
+### Visits: arrival and departure times
+
+Add a visit to a person when they come and go on a pattern, for example children who are with you every other week. A visit has an arrival (weekday and time) and a departure (weekday and time), and which weeks it applies to: every week, odd weeks or even weeks. The week number is the ISO week of the arrival.
+
+The departure is the first matching weekday and time after the arrival. Arriving Sunday 19:00 in odd weeks and leaving Sunday 19:00 means a stay that lasts exactly one week. The page shows the coming visits so you can check the pattern.
+
+Date exceptions add or remove presence for a period (for example a holiday week).
+
+Visits are used to **preheat** the rooms that follow the person before the arrival. Presence itself always comes from the source.
+
+### Rooms and who they follow
+
+A room is a Homey zone with at least one thermostat placed directly in it. Add rooms under Rooms with **Add room**; **Remove room** stops HeatSmart controlling it and gives the thermostat its original temperature back, and the settings are kept if you add it again.
+
+Each room follows one rule: the house (default), specific people, at least N people, or **motion in the room**. With the motion rule the room is Home while there is motion (plus a hold time) and Away otherwise, but motion never overrides the house: when nobody is home the room follows the house.
+
+A motion sensor that has reported motion for more than 30 minutes without letting go is treated as stuck. It is ignored, and for a room that follows motion it is marked with a warning on the Overview and in the room settings, so you know which sensor to look at. Sensors that are not used are not reported.
+
+### Temperatures
+
+**Home** has a temperature for each hour of the day, one table for weekdays (Mon–Fri) and one for weekends (Sat–Sun). **The hour in the table is when the room should be at that temperature, not when heating starts**: HeatSmart starts heating early enough to be there on time. The colours run from the coldest hour (blue) to the warmest (red). **Away** and **Holiday** are one temperature each for the whole period. Defaults: Home 21 °C by day and 19 °C at night, Away 17 °C, Holiday 12 °C.
+
+Each room has a minimum and maximum, and a temperature used while a window is open.
+
+The **weather curve** (Setup) raises the wanted temperature when it is cold outside and lowers it when it is mild, using the smoothed outdoor temperature. The seasonal shift follows the 7-day mean. On warm mornings the forecast can relax the wanted temperature a little. Away, Holiday and Boost are not changed by the weather.
+
+The outdoor temperature comes from the outdoor sensor you pick, with the MET Norway forecast (the data behind Yr) as a reserve when the sensor is missing or older than three hours. The forecast is also used for the warmest temperature of the next ten hours.
+
+### Thermal storage, preheating and learning
+
+**Thermal storage** says how slowly a room warms up and cools down. **High**: heavy floors such as concrete or tile. **Medium**: parquet on concrete or a light screed. **Low**: wood, laminate or vinyl. It is only the starting point: HeatSmart learns the real values for each room, and the learned values take over.
+
+**Preheating** starts early enough for the room to be at the wanted temperature on time, always and in every room, with nothing to switch on. It applies when someone arrives (from a visit, a flow or "coming home") and when the Home table steps up to a higher temperature, for example from 19 °C at night to 21 °C at 06:00: HeatSmart looks up to 12 hours ahead and starts when the room model says the room needs the time that is left, plus 10 % and 15 minutes. A slow room (high thermal storage) starts earlier than a fast one, and a room that is already warm enough does not start at all. The reason says "Preheating to be warm at 06:00".
+
+**Learning is always on and part of how every room is controlled; there is nothing to switch.** HeatSmart learns how fast each room warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature, and uses what it learns actively: for the start time of every preheat, for price coasting and for the power guard's estimates. One model per room, dT/dt = H·u − k·(T − outdoor), where T is the room temperature, u whether the room is heating, H how fast it warms at full heat and k how fast it loses heat. Every five minutes HeatSmart records the room temperature, the wanted temperature, the outdoor temperature and whether it is heating, and refits the model every hour. Newer data counts more (half-life one week). Until there is enough data with and without heating the thermal storage choice is used as the starting point; from then on the learned values take over and keep following the seasons.
+
+In the room settings, "What the room has learned" shows the model against the measured temperature over 48 hours and how many hours the room needs to warm up by outdoor temperature, so you can judge whether the model is right.
+
+### Windows and doors
+
+Pick what each contact sensor in a room is: window, exterior door or interior door. Interior doors are ignored. When a window or exterior door has been open for the open delay (default 120 s) the room is lowered to its window temperature (default 12 °C), and restored after it has been closed for the close delay.
+
+**Rooms without a window or exterior door sensor** detect an open window automatically from the room temperature. HeatSmart assumes a window is open when all of this is true:
+
+- the temperature has fallen **at least 1 °C within 10 minutes** (a thermostat that reports in steps of 0.5 °C therefore needs two steps down)
+- the fall is at least 3 °C per hour, and **at least four times faster than the room cools by itself**. HeatSmart knows the room's own cooling from what it has learned (the loss rate times the difference to the outdoor temperature), so a leaky room or a very cold day does not fool it
+- it is at least 5 °C colder outside than in the room
+- HeatSmart did not lower the temperature itself in the last 45 minutes (the room is then supposed to fall)
+The room is then treated like a room with an open window: it is lowered to the window temperature. It is considered closed again when the temperature is **back up at least 0.5 °C from the lowest point**, or after 30 minutes at the latest. After that the detection rests for 30 minutes so the room does not swing back and forth.
+
+The reason and the log say how big the fall was, for example "Open window (temperature fell 1.2° in 4 min)". If you get false alarms or missed windows, look at the size of the fall in the log, or add a window sensor to the room: a sensor always wins over the guess.
+
+### Power limit (capacity tariff)
+
+Your grid fee depends on the highest hourly average power on the three highest days of the month. Set the limit per month (default 10 kW November–March and 5 kW the rest of the year) and your tariff steps (defaults are Lede's prices including VAT). A step starts at its From value and ends just below the next one.
+
+When the hour is heading above the limit, HeatSmart lowers rooms for a short time, switches off the hot water tank, and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered.
+
+**The order is fixed unless you change it**: first rooms nobody is in (Away or Holiday), then the hot water tank, then rooms with **high** thermal storage, then **medium**, then **low**, and last rooms that follow motion with someone in them. Among rooms of the same kind they are sorted by disadvantage per freed kW, which in practice means the one that frees the most power goes first. Everything comes back in exactly the opposite order: low storage first, the hot water tank last. A **priority** number on a room or on the tank replaces its place in the order (rooms go from 0.5 to 5 and a lower number goes off earlier; the tank is 0.75 when the priority is empty).
+
+Water floors react slowly: lowering a room does not cut the heat pump power at once, only after the pump no longer has to heat it. The delay setting tells the guard how long that takes. If the thermostat does not measure its own power, the kW number you give is used to estimate how much a room can save.
+
+### Hot water tank
+
+HeatSmart can switch the heating element of your hot water tank off for a while when the house draws too much power. Hot water keeps for hours, so it is a better load to take off than a room. Add it under Rooms with **Add hot water tank**, and **Remove hot water tank** gives it back to you.
+
+Pick the **switch or socket** that powers the element; the list shows when each device was last seen. If the element has a power meter you can pick it too. Without a meter, type the **power in kW** the element draws when it heats (default 2 kW): HeatSmart uses that number to know how much switching it off saves.
+
+**Priority**: empty (the default) means the tank is switched off right after the rooms nobody is in and before every room someone may use, and switched on again just before those rooms. A number puts it among the rooms, which go from 0.5 to 5: a lower number goes off earlier.
+
+Two rules make sure you always have hot water:
+
+- **Longest time off in a row** (default 240 minutes, 4 hours): after that the element is switched on again, even if the power is still high.
+- **It stays on as long as it was off**: when the element has been off for 50 minutes it must then be on for at least 50 minutes before it can be switched off again.
+HeatSmart only switches on what it has switched off itself. If you switch the element off by hand it is left alone, and it is never switched off while the switch is unavailable.
+
+The Overview shows the tank with its state and why. When it is off it says when it went off and what the house was drawing (now, the expected hour average and the limit), and when it will be on again at the latest. When it is on after a stop it says why it came on and when it may be switched off again. Every switch off and on is also written to the Log with the same information.
+
+### Price, savings and heat pump
+
+Choose **spot** price (zone NO1–NO5, prices from hvakosterstrommen.no, with VAT) or a **fixed** price (default 0.50 NOK/kWh). With spot price, rooms with high thermal storage automatically store up to 1 °C of heat when power is cheap and coast when it is expensive; the room says so as the reason.
+
+**Other charges** (grid energy charge and taxes, default 0.2442 NOK/kWh, Lede's prices including VAT) are used for the savings estimate. The savings use the heat pump COP (default 3): how many kWh of heat the pump delivers per kWh of electricity, typically 2 to 4. Electric floors always count as 1.
+
+### Manual changes and mode buttons
+
+If you change the temperature directly on a thermostat, HeatSmart respects it for a number of hours (default 4) and says so as the reason. The mode buttons on a room (Auto, Home, Away, Holiday, Boost) last for a number of hours too (default 4); Boost heats 1 °C above the Home temperature for its hours (default 4). The times are set under Setup.
+
+On the buttons, a filled button with a check mark is your choice and an outlined button with a dot is what Auto has picked right now. The room also shows its state now, for example manual, window open or lowered.
+
+### Devices: adding and removing
+
+The room list follows Homey. Devices that no longer exist (thermostats, window and door contacts, motion sensors, room temperature sensor) are dropped from the rooms, a thermostat that has moved to another HeatSmart room moves with it, and a **new thermostat in a room HeatSmart controls is active from the start**.
+
+**New window/door contacts and motion sensors are added to the room they are placed in.** An unrecognised contact becomes a window and interior doors are skipped. A sensor you remove from a room is not added back. A room temperature sensor is never picked automatically. The motion sensors of a room are only listed in the room settings when the room follows motion, since they are used for nothing else; they are still added in the background, and a stuck sensor is only pointed out for a room that follows motion.
+
+Optionally add the **HeatSmart house** device and a **Room** device for each room in Homey (Devices, add device, HeatSmart, listed under your brands) for tiles and flows. Control works without them.
+
+### Flow cards
+
+**Triggers:**
+
+- The house mode changed
+- A room changed state or target
+- HeatSmart starts or stops lowering rooms to save power
+- Heating alone cannot keep under the limit
+- A new monthly peak
+**Conditions:**
+
+- House is home, away or holiday
+- House mode is set to (what was chosen: auto, home, away, holiday)
+- Room is in a state
+- Room mode is set to (what was chosen: auto, home, away, holiday, boost)
+- HeatSmart is lowering rooms to save power
+- Power price level is cheap, normal or expensive
+**Actions:**
+
+- Set the house mode (optionally for a number of hours)
+- Set a room's mode, for one room or all rooms (optionally for a number of hours)
+- Preheat a room for an arrival at a time
+- Set a manual person present or absent
+- Set this month's power limit
+
+### Log, backup and the setup guide
+
+The **Log** records every change of a room's set temperature and why, every time the hot water tank is switched off or on (with the house's power), and problems with switching it, and can be downloaded as CSV. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
+
+<!-- guide:end -->
+
+## Flow card examples
+
+- *"I am 15 minutes from home"*: when your phone enters a geofence, **Set the house to home for 0 hours** (default duration).
+- *"Shed the EV charger too"*: when **Heating alone cannot keep under the power limit**, turn the EV charger down.
+- *"Kids arrive Friday"*: **Preheat Kids room for an arrival at 16:00** from a calendar flow.
+
+## Development
+
+```bash
+npm ci
+npm run verify          # tsc + eslint + vitest
+homey app run           # run on your Homey
+homey app validate --level publish
+npm run docs            # copy the user guide from lib/help.ts into the README files
+node scripts/graphics.mjs   # draw the app and device images from design/*.svg (needs Chrome and ImageMagick)
+```
+
+Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English and Norwegian.
+
+See `docs/STORE.md` for store notes and the permission justification.
+
+## Limits and honest notes
+
+- The sheddable-power and savings numbers are estimates.
+- Water floors: lowering a room does not cut the heat pump's power at once, only once the pump no longer has to heat that room. The power guard models this delay per room (default 10-30 minutes) and credits reductions that have started but are not visible yet, so it does not lower more rooms than needed. Late in the hour it prefers fast (electric) rooms.
+- Tariff steps are editable data. The defaults are Lede's prices valid from 2026-05-01.

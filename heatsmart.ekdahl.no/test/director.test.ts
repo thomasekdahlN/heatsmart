@@ -1,0 +1,848 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ClimateService } from '../lib/climate/ClimateService';
+import { defaultConfig, defaultZone } from '../lib/config';
+import { Director, DirectorEvent, Timers } from '../lib/Director';
+import { LearningService } from '../lib/learning/LearningService';
+import { PriceService } from '../lib/price/PriceService';
+import { Config, ZoneConfig } from '../lib/types';
+import { FakeGateway } from './helpers/fakeGateway';
+import { TZ } from './helpers/ctx';
+
+function makeStore(initial: Record<string, unknown> = {}) {
+  const data = { ...initial };
+  return { data, get: (k: string) => data[k], set: (k: string, v: unknown) => void (data[k] = JSON.parse(JSON.stringify(v))) };
+}
+
+const timers: Timers = {
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (h) => clearTimeout(h),
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (h) => clearInterval(h),
+};
+
+function setup(over: (cfg: Config, gw: FakeGateway) => void = () => {}, store = makeStore(), fetchJson: (url: string) => Promise<unknown> = async () => []) {
+  const gw = new FakeGateway();
+  gw.addZone('living', 'Living room');
+  gw.addThermostat('t1', 'living', 18, 20);
+  const cfg = defaultConfig();
+  cfg.climate.curve = [{ t: 0, offset: 0 }];
+  cfg.climate.useForecast = false;
+  const zone: ZoneConfig = { ...defaultZone('living', 'Living room'), thermostats: [{ deviceId: 't1', enabled: true }] };
+  cfg.zones = [zone];
+  over(cfg, gw);
+  store.data.config = cfg;
+  const events: DirectorEvent[] = [];
+  const climate = new ClimateService({
+    gateway: gw,
+    getConfig: () => director.getConfig().climate,
+    getLocation: () => null,
+    fetchJson: async () => ({}),
+    store,
+    storeKey: 'climate',
+    log: () => {},
+  });
+  const director: Director = new Director({
+    store,
+    gateway: gw,
+    climate,
+    price: new PriceService({ getConfig: () => director.getConfig().price, getTimezone: () => TZ, fetchJson, store, storeKey: 'prices', log: () => {} }),
+    learning: new LearningService({ read: () => null, write: () => {} }),
+    timers,
+    getTimezone: () => TZ,
+    getLang: () => 'en',
+    log: () => {},
+    emit: (e) => events.push(e),
+  });
+  return { gw, director, store, events };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-01-14T11:00:00Z')); // 12:00 Oslo, Wednesday
+});
+afterEach(() => vi.useRealTimers());
+
+describe('Director', () => {
+  it('writes the decided target to the thermostat in active mode', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    expect(gw.writes).toEqual([{ deviceId: 't1', capabilityId: 'target_temperature', value: 21 }]);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'home', target: 21 });
+    director.stop();
+  });
+
+  it('follows people: away after the delay, holiday after 12 h', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: true } });
+    await director.start();
+    expect(director.getStatus().house.mode).toBe('home');
+    gw.emit('dev-p', 'presence', false);
+    await vi.advanceTimersByTimeAsync(31 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    await vi.advanceTimersByTimeAsync(12 * 3600000);
+    expect(director.getStatus().house.mode).toBe('holiday');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(12);
+    director.stop();
+  });
+
+  it('an unreadable presence value never turns an empty house into a home one', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: false } });
+    await director.start();
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    gw.getDevice('dev-p')!.values.presence = null; // the device reports nothing for a moment
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    gw.getDevice('dev-p')!.values.presence = false; // and is back, still away: the timers have not restarted
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    await vi.advanceTimersByTimeAsync(12 * 3600000);
+    expect(director.getStatus().house.mode).toBe('holiday');
+    director.stop();
+  });
+
+  it('motion in a motion room does not bring it home while nobody is home, and a stuck sensor is ignored', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+      c.zones[0].rule = { type: 'micro', holdMinutes: 20 };
+      c.zones[0].motionDeviceIds = ['pir'];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: true } });
+    gw.addDevice({ id: 'pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } });
+    await director.start();
+    gw.emit('dev-p', 'presence', false);
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    gw.emit('pir', 'alarm_motion', true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 17 });
+    // somebody is home again: a sensor that has been "on" for hours is stuck, not a person
+    gw.emit('dev-p', 'presence', true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getSnapshot('living')?.state).toBe('home'); // fresh motion counts
+    gw.emit('pir', 'alarm_motion', true);
+    await vi.advanceTimersByTimeAsync(2 * 3600000); // no further change from the sensor
+    expect(director.getSnapshot('living')?.state).toBe('away');
+    director.stop();
+  });
+
+  it('points out a stuck motion sensor, in the room status and in discovery', async () => {
+    const { gw, director } = setup((c) => {
+      c.zones[0].motionDeviceIds = ['pir'];
+      c.zones[0].rule = { type: 'micro', holdMinutes: 20 }; // a room that uses its motion sensor
+    });
+    gw.addDevice({ id: 'pir', name: 'Sensor stue', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: true } });
+    gw.getDevice('pir')!.updated.alarm_motion = Date.now() - 3 * 86400000; // "motion" for three days
+    await director.start();
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).toMatch(/Sensor stue.*(stuck|fastlåst)/);
+    const found = (await director.discover()).zoneDevices.living.motion.find((m: any) => m.id === 'pir');
+    expect(found?.stuckSince).toBeLessThan(Date.now() - 86400000);
+    // a room that does not follow motion does not care about its sensor
+    const other = JSON.parse(JSON.stringify(director.getConfig()));
+    other.zones[0].rule = { type: 'house' };
+    await director.saveConfig(other);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).not.toMatch(/Sensor stue/);
+    other.zones[0].rule = { type: 'micro', holdMinutes: 20 };
+    await director.saveConfig(other);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).toMatch(/Sensor stue/);
+    gw.emit('pir', 'alarm_motion', false); // it lets go: the warning is gone
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().zones.find((z) => z.id === 'living')?.warnings.join(' ')).not.toMatch(/Sensor stue/);
+    director.stop();
+  });
+
+  it('a person added without a source is left out, and changing the source starts from scratch', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: false } });
+    await director.start();
+    director.setPersonPresent('p', false);
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    // switching to a presence device that has not been picked yet: no source, so no say about the house
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.persons[0].source = { type: 'device', id: '' };
+    cfg.persons.push({ id: 'q', name: 'Quinn', source: { type: 'manual', id: 'q' }, countsForHouse: true, schedule: [], exceptions: [] });
+    await director.saveConfig(cfg);
+    expect(director.getConfig().persons[0].source).toEqual({ type: 'device', id: '' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getStatus().house.persons.find((p) => p.id === 'p')?.unresolved).toBe(true);
+    // pick the device (away): counts as away at once, with no 30 minute "still home" period
+    director.setPersonPresent('q', false);
+    cfg.persons[0].source = { type: 'device', id: 'dev-p' };
+    await director.saveConfig(cfg);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getStatus().house.persons.find((p) => p.id === 'p')).toMatchObject({ state: 'away', unresolved: false });
+    await vi.advanceTimersByTimeAsync(31 * 60000); // Quinn's own grace period is over
+    expect(director.getStatus().house.mode).toBe('away');
+    director.stop();
+  });
+
+  it('drops removed thermostats and sensors, and activates a new thermostat in a room it controls', async () => {
+    const { gw, director } = setup((c) => {
+      c.zones[0].motionDeviceIds = ['pir'];
+      c.zones[0].contacts = [{ deviceId: 'w1', kind: 'window' }];
+      c.zones[0].tempSensorId = 'ts';
+    });
+    gw.addDevice({ id: 'pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } });
+    gw.addDevice({ id: 'w1', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    gw.addDevice({ id: 'ts', zoneId: 'living', capabilities: ['measure_temperature'], values: { measure_temperature: 20 } });
+    await director.start();
+    expect(director.getConfig().zones[0].thermostats).toEqual([{ deviceId: 't1', enabled: true }]);
+    // the thermostat stops responding: it is deleted in Homey and added again
+    gw.devices.delete('t1');
+    gw.devices.delete('pir');
+    gw.devices.delete('w1');
+    gw.devices.delete('ts');
+    gw.addThermostat('t2', 'living', 20, 21);
+    await director.refreshDevices();
+    const z = director.getConfig().zones[0];
+    expect(z.thermostats).toEqual([{ deviceId: 't2', enabled: true }]);
+    expect(z.motionDeviceIds).toEqual([]);
+    expect(z.contacts).toEqual([]);
+    expect(z.tempSensorId).toBeNull();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(gw.writes.some((w) => w.deviceId === 't2')).toBe(true); // the new thermostat is controlled
+    // a second thermostat appears in the room
+    gw.addThermostat('t3', 'living', 20, 21);
+    await director.refreshDevices();
+    expect(director.getConfig().zones[0].thermostats).toEqual([{ deviceId: 't2', enabled: true }, { deviceId: 't3', enabled: true }]);
+    // a settings page that was open before the change and saves its old list does not bring the removed devices back
+    const stale = JSON.parse(JSON.stringify(director.getConfig()));
+    stale.zones[0].thermostats = [{ deviceId: 't1', enabled: true }, { deviceId: 't2', enabled: true }];
+    stale.zones[0].motionDeviceIds = ['pir'];
+    const saved = await director.saveConfig(stale);
+    expect(saved.zones[0].thermostats.map((t) => t.deviceId)).toEqual(['t2', 't3']);
+    expect(saved.zones[0].motionDeviceIds).toEqual([]);
+    // an unreadable device list never empties a room
+    gw.devices.clear();
+    await director.refreshDevices();
+    expect(director.getConfig().zones[0].thermostats.length).toBe(2);
+    director.stop();
+  });
+
+  it('adds new sensors to the room they are placed in, but never brings back one you left out', async () => {
+    const { gw, director } = setup();
+    gw.addDevice({ id: 'old-pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } }); // there before HeatSmart looked, and not picked
+    await director.start();
+    expect(director.getConfig().zones[0].motionDeviceIds).toEqual([]);
+    gw.addDevice({ id: 'new-pir', zoneId: 'living', capabilities: ['alarm_motion'], values: { alarm_motion: false } });
+    gw.addDevice({ id: 'new-win', name: 'Vindu stue', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    gw.addDevice({ id: 'new-door', name: 'Innerdør stue', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    gw.addDevice({ id: 'elsewhere', zoneId: 'root', capabilities: ['alarm_motion'], values: { alarm_motion: false } }); // not in a room HeatSmart controls
+    await director.refreshDevices();
+    const z = director.getConfig().zones[0];
+    expect(z.motionDeviceIds).toEqual(['new-pir']);
+    expect(z.contacts).toEqual([{ deviceId: 'new-win', kind: 'window' }]); // interior doors never count
+    // the user removes the new motion sensor from the room: it is not added again
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.zones[0].motionDeviceIds = [];
+    await director.saveConfig(cfg);
+    await director.refreshDevices();
+    expect(director.getConfig().zones[0].motionDeviceIds).toEqual([]);
+    director.stop();
+  });
+
+  it('previews custody weeks: arrives Sunday 19:00 in odd weeks and leaves Sunday 19:00 a week later', async () => {
+    const { director } = setup();
+    await director.start();
+    const person = { id: 'k', name: 'Kids', source: { type: 'manual', id: 'k' }, schedule: [{ id: 's', enabled: true, weeks: 'odd', arrivalDay: 0, arrivalTime: '19:00', departureDay: 0, departureTime: '19:00' }], exceptions: [] };
+    const r = director.previewStays(person);
+    expect(r.week).toBe(3); // Wednesday 14 January 2026
+    expect(r.stays.length).toBeGreaterThanOrEqual(2);
+    const [first, second] = r.stays;
+    expect(new Date(first.start).toISOString()).toBe('2026-01-18T18:00:00.000Z'); // Sunday 19:00 Oslo
+    expect(new Date(first.end).toISOString()).toBe('2026-01-25T18:00:00.000Z'); // the Sunday after: one week
+    expect(new Date(second.start).toISOString()).toBe('2026-02-01T18:00:00.000Z'); // two weeks after the first arrival
+    director.stop();
+  });
+
+  it('forced home brings the house home and ends when a person arrives', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: false } });
+    await director.start();
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    expect(director.getStatus().house.mode).toBe('away');
+    director.setHouseMode('home');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getStatus().house).toMatchObject({ mode: 'home', forced: true });
+    gw.emit('dev-p', 'presence', true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getStatus().house).toMatchObject({ mode: 'home', forced: false });
+    director.stop();
+  });
+
+  it('opens a window after the debounce and restores after closing', async () => {
+    const { gw, director } = setup((c) => {
+      c.zones[0].contacts = [{ deviceId: 'w1', kind: 'window' }];
+    });
+    gw.addDevice({ id: 'w1', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    await director.start();
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    gw.emit('w1', 'alarm_contact', true);
+    await vi.advanceTimersByTimeAsync(100000);
+    expect(director.getSnapshot('living')?.state).toBe('home'); // not yet: people may be passing through, 120 s
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(director.getSnapshot('living')?.state).toBe('window');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(12);
+    gw.emit('w1', 'alarm_contact', false);
+    await vi.advanceTimersByTimeAsync(90000);
+    expect(director.getSnapshot('living')?.state).toBe('window'); // close delay 120 s
+    await vi.advanceTimersByTimeAsync(40000);
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    director.stop();
+  });
+
+  it('interior doors never trigger the window state', async () => {
+    const { gw, director } = setup((c) => {
+      c.zones[0].contacts = [{ deviceId: 'd1', kind: 'interiorDoor' }];
+    });
+    gw.addDevice({ id: 'd1', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: true } });
+    await director.start();
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    director.stop();
+  });
+
+  it('treats a change made on the thermostat itself as a manual override', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    gw.emit('t1', 'target_temperature', 23);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'manual', target: 23 });
+    director.stop();
+  });
+
+  it('ignores the echo of its own writes', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    gw.emit('t1', 'target_temperature', 21); // echo of our write
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    director.stop();
+  });
+
+  it('room chips override the mode and auto clears them', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    director.setZoneMode('living', 'away');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    expect(director.getSnapshot('living')?.modeChoice).toBe('away');
+    director.setZoneMode('living', 'auto');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    director.stop();
+  });
+
+  it('manual target expires after the configured time', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    director.setZoneTarget('living', 24);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(24);
+    await vi.advanceTimersByTimeAsync(241 * 60000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    director.stop();
+  });
+
+  it('keeps every thermostat in a room in sync', async () => {
+    const { gw, director } = setup((c, g) => {
+      g.addThermostat('t2', 'living', 15, 20);
+      c.zones[0].thermostats.push({ deviceId: 't2', enabled: true });
+    });
+    await director.start();
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    expect(gw.getDevice('t2')!.values.target_temperature).toBe(21);
+    director.stop();
+  });
+
+  it('disabling a zone restores the original setpoints', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.zones[0].enabled = false;
+    await director.saveConfig(cfg);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(18);
+    expect(director.getSnapshot('living')?.state).toBe('disabled');
+    director.stop();
+  });
+
+  it('removing a zone restores the original setpoints', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    await director.removeZone('living');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(18);
+    expect(director.getConfig().zones).toHaveLength(0);
+    director.stop();
+  });
+
+  it('survives write failures', async () => {
+    const { gw, director } = setup();
+    gw.failWrites = true;
+    await director.start();
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    director.stop();
+  });
+
+  it('emits flow events on house and zone changes', async () => {
+    const { gw, director, events } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    await director.start();
+    director.setPersonPresent('p', false);
+    await vi.advanceTimersByTimeAsync(31 * 60000);
+    expect(events.some((e) => e.type === 'houseModeChanged' && e.mode === 'away')).toBe(true);
+    expect(events.some((e) => e.type === 'zoneStateChanged' && e.state === 'away')).toBe(true);
+    expect(gw.writes.length).toBeGreaterThan(0);
+    director.stop();
+  });
+
+  it('persists runtime so durations survive a restart', async () => {
+    const store = makeStore();
+    const first = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    }, store);
+    await first.director.start();
+    first.director.setPersonPresent('p', false);
+    await vi.advanceTimersByTimeAsync(20 * 60000);
+    first.director.stop();
+    const second = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    }, store);
+    await second.director.start();
+    await vi.advanceTimersByTimeAsync(11 * 60000); // 31 min after the original departure
+    expect(second.director.getStatus().house.mode).toBe('away');
+    second.director.stop();
+  });
+
+  it('ensureZone creates a sensible default zone from the Homey zone', async () => {
+    const { gw, director } = setup((c) => (c.zones = []));
+    gw.addZone('bath', 'Big bathroom');
+    gw.addDevice({
+      id: 'th-bath',
+      name: 'Termostat stort bad',
+      zoneId: 'bath',
+      class: 'thermostat',
+      capabilities: ['target_temperature', 'measure_temperature', 'measure_power', 'measure_voltage', 'thermofloor_mode', 'measure_temperature.floor'],
+      values: { target_temperature: 20, measure_temperature: 21, measure_power: 0 },
+    });
+    gw.addDevice({ id: 'win', name: 'Vindu bad', zoneId: 'bath', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    gw.addDevice({ id: 'door', name: 'Innerdør bad', zoneId: 'bath', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    const zone = await director.ensureZone('bath');
+    expect(zone).toMatchObject({ name: 'Big bathroom', heatingType: 'electric' });
+    expect(zone!.thermostats).toHaveLength(1);
+    expect(zone!.contacts).toEqual([{ deviceId: 'win', kind: 'window' }]);
+  });
+
+  it('sheds rooms when the meter shows a power peak and restores them afterwards', async () => {
+    const { gw, director, events } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.zones[0].heatingType = 'electric';
+      c.zones[0].shed.nominalKw = 2;
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+    });
+    await director.start();
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(director.getSnapshot('living')?.state).toBe('shed');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(19);
+    expect(director.getStatus().capacity.shedRooms).toHaveLength(1);
+    expect(events.some((e) => e.type === 'capacity' && e.event.type === 'sheddingStarted')).toBe(true);
+    for (let i = 0; i < 40; i++) {
+      gw.emit('meter', 'measure_power', 500);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    director.stop();
+  });
+
+  it('switches the hot water heater off first when the house draws too much, logs why, and keeps it on as long as it was off', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.zones[0].heatingType = 'electric';
+      c.zones[0].shed.nominalKw = 2;
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', name: 'Bereder bryter', capabilities: ['onoff'], values: { onoff: true } });
+    });
+    await director.start();
+    expect(director.getStatus().waterHeaters[0].lines[0]).toMatch(/switched off early/); // never switched off yet
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+    const off = director.getLog().find((e) => e.text.includes('Bereder: switched off'));
+    expect(off?.text).toMatch(/The house draws 9 kW, expected hour average .* kW, limit 5 kW/);
+    const why = director.getStatus().waterHeaters[0].lines;
+    expect(why[0]).toMatch(/Off since .*: the house was drawing 9 kW/);
+    expect(why[1]).toMatch(/Back on at .* at the latest \(at most 240 min off\)/);
+    // the power falls: it comes on again, and says why
+    for (let i = 0; i < 60 && gw.getDevice('wh')!.values.onoff !== true; i++) {
+      gw.emit('meter', 'measure_power', 500);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    expect(director.getLog().some((e) => /Bereder: switched on again after \d+ min off\. On since/.test(e.text))).toBe(true);
+    const after = director.getStatus().waterHeaters[0].lines;
+    expect(after[0]).toMatch(/^On since .*: the expected hour average fell/);
+    expect(after[1]).toMatch(/It was off for \d+ min, so it stays on until/);
+    // high power again straight away: it has not been on as long as it was off, so it stays on
+    for (let i = 0; i < 2; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(20000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    director.stop();
+  });
+
+  it('brings the heater back after the longest time off, even when the power stays high, and then keeps it on as long', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 60 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', capabilities: ['onoff'], values: { onoff: true } });
+    });
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+    for (let i = 0; i < 70 && gw.getDevice('wh')!.values.onoff !== true; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(60000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    expect(director.getStatus().waterHeaters[0].lines[0]).toMatch(/it had been off for the longest allowed time \(60 min\)/);
+    expect(director.getStatus().waterHeaters[0].lines[1]).toMatch(/It was off for 6\d min, so it stays on until/);
+    // it stays on while the 60 minutes it was off have not passed, whatever the power does
+    for (let i = 0; i < 50; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(60000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    director.stop();
+  });
+
+  it('only switches a heater off for real: unavailable, switched off by hand or without a switch', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }, { id: 'w2', name: 'Ingen bryter', deviceId: null, powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', capabilities: ['onoff'], values: { onoff: false } }); // somebody switched it off
+    });
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(director.getLog().some((e) => e.text.includes('Bereder'))).toBe(false);
+    const st = director.getStatus().waterHeaters;
+    expect(st[0].lines[0]).toMatch(/switched off by hand/);
+    expect(st[1].lines[0]).toMatch(/No switch is picked/);
+    director.stop();
+  });
+
+  it('turns a heater on again when it is removed or gets another switch while it is off', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', capabilities: ['onoff'], values: { onoff: true } });
+    });
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.waterHeaters = [];
+    await director.saveConfig(cfg);
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    director.stop();
+  });
+
+  it('stores heat in cheap hours for rooms that opted in (spot price)', async () => {
+    const prices = Array.from({ length: 24 }, (_, h) => (h < 6 ? 0.4 : h < 12 ? 1.0 : 1.6));
+    const day = (h: number) => `2026-01-14T${String(h).padStart(2, '0')}:00:00+01:00`;
+    const fetchJson = async () => prices.map((p, h) => ({ NOK_per_kWh: p, time_start: day(h), time_end: h === 23 ? '2026-01-15T00:00:00+01:00' : day(h + 1) }));
+    vi.setSystemTime(new Date('2026-01-14T02:00:00+01:00'));
+    const { gw, director } = setup((c) => {
+      c.price.type = 'spot';
+    }, makeStore(), fetchJson);
+    await director.start();
+    // night setpoint is 19; cheap hour adds 1 °C
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'home', target: 20 });
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(20);
+    expect(director.getStatus().price).toMatchObject({ type: 'spot', level: 'cheap' });
+    director.stop();
+  });
+
+  it('accumulates estimated savings', async () => {
+    const { director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+      c.zones[0].shed.nominalKw = 2;
+    });
+    await director.start();
+    director.setPersonPresent('p', false);
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    await vi.advanceTimersByTimeAsync(3 * 3600000);
+    const s = director.getStatus().savings;
+    expect(s.today.kwh).toBeGreaterThan(0);
+    director.stop();
+  });
+
+  it('shows learned thermal values and their source on the room snapshot', async () => {
+    const { director } = setup();
+    await director.start();
+    const l = director.getSnapshot('living')?.learned;
+    expect(l).toMatchObject({ heatUpHours: 5, coastHours: 12, source: { heatUp: 'preset', coast: 'preset' }, usable: false });
+    expect(l?.k).toBeCloseTo(l!.presetK, 9); // no learning yet: the model in use is the preset
+    expect(l?.H).toBeCloseTo(l!.presetH, 9);
+    director.stop();
+  });
+
+  it('logs only changes of the set temperature, with the reason', async () => {
+    const { director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    await director.start();
+    director.setPersonPresent('p', false); // not logged
+    await vi.advanceTimersByTimeAsync(31 * 60000);
+    const log = director.getLog();
+    expect(log).toHaveLength(1);
+    expect(log[0].text).toMatch(/^Living room: 21°C → 17°C\. Nobody is home/);
+    director.stop();
+  });
+
+  it('does not mistake repeated events or rounding for a manual change', async () => {
+    const { gw, director } = setup((c) => {
+      c.zones[0].setpoints.home = Array(24).fill(20.8); // not a multiple of the device step 0.5
+    });
+    await director.start();
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    gw.emit('t1', 'target_temperature', 21); // repeated value (e.g. renewed subscription)
+    await vi.advanceTimersByTimeAsync(2000);
+    gw.emit('t1', 'target_temperature', 20.5); // a person changed it
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getSnapshot('living')?.state).toBe('manual');
+    director.setZoneMode('living', 'auto');
+    await vi.advanceTimersByTimeAsync(2000);
+    gw.emit('t1', 'target_temperature', 21); // equals what HeatSmart wants (rounded): not manual
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    director.stop();
+  });
+
+  it('forgets manual temperatures when the app restarts', async () => {
+    const store = makeStore();
+    const first = setup(() => {}, store);
+    await first.director.start();
+    first.director.setZoneTarget('living', 24);
+    await vi.advanceTimersByTimeAsync(1000);
+    first.director.stop();
+    const second = setup(() => {}, store);
+    await second.director.start();
+    expect(second.director.getSnapshot('living')?.state).toBe('home');
+    second.director.stop();
+  });
+
+  it('an unreachable thermostat does not hold up the other rooms, and is not retried every minute', async () => {
+    const { gw, director } = setup((c, g) => {
+      g.addZone('bed', 'Bedroom');
+      g.addThermostat('t2', 'bed', 15, 18);
+      g.slowDevices.add('t1');
+      const z2 = { ...defaultZone('bed', 'Bedroom'), thermostats: [{ deviceId: 't2', enabled: true }] };
+      c.zones.push(z2);
+    });
+    await director.start(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(gw.getDevice('t2')!.values.target_temperature).toBe(21); // written while t1 is still timing out
+    await vi.advanceTimersByTimeAsync(12000);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(gw.writes.filter((w) => w.deviceId === 't1')).toHaveLength(0);
+    director.stop();
+  });
+
+  it('a thermostat belongs to the room it is placed in, not to its parent zone', async () => {
+    const { gw, director } = setup((c, g) => {
+      g.addZone('floor', 'Floor');
+      g.zones.find((z) => z.id === 'living')!.parent = 'floor';
+      const parent = { ...defaultZone('floor', 'Floor'), thermostats: [{ deviceId: 't1', enabled: true }] };
+      c.zones.unshift(parent); // saved before the room itself
+    });
+    await director.start();
+    const zones = director.getConfig().zones;
+    expect(zones.find((z) => z.id === 'floor')).toBeUndefined(); // left without a thermostat, so it is no room at all
+    expect(zones.find((z) => z.id === 'living')!.thermostats).toHaveLength(1);
+    expect(director.discover().zones.find((z) => z.id === 'floor')).toBeUndefined(); // no own thermostats
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    director.stop();
+  });
+
+  it('counts the heat output of a water-floor room as electricity via the COP', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.savings.copHydronic = 3;
+      c.zones[0].heatingType = 'hydronic';
+      c.zones[0].shed.nominalKw = 3; // 3 kW of heat = 1 kW of electricity at COP 3
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 9000 }, updated: { measure_power: Date.now() } });
+    });
+    await director.start();
+    for (let i = 0; i < 6; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(director.getStatus().capacity.shedRooms[0]?.estKw).toBeCloseTo(1, 1);
+    director.stop();
+  });
+
+  it('uses the measured power of any thermostat that measures, and applies the COP only to estimated heat output', async () => {
+    const run = async (measuredW: number | null, heatingType: 'hydronic' | 'electric') => {
+      const { gw, director } = setup((c, g) => {
+        c.capacity.enabled = true;
+        c.capacity.meterDeviceId = 'meter';
+        c.capacity.limitsKw = Array(12).fill(5);
+        c.savings.copHydronic = 3;
+        c.zones[0].heatingType = heatingType;
+        c.zones[0].shed.nominalKw = 3;
+        g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 9000 }, updated: { measure_power: Date.now() } });
+        if (measuredW !== null) {
+          const t = g.getDevice('t1')!;
+          t.capabilities.push('measure_power');
+          t.values.measure_power = measuredW;
+        }
+      });
+      await director.start();
+      for (let i = 0; i < 6; i++) {
+        gw.emit('meter', 'measure_power', 9000);
+        await vi.advanceTimersByTimeAsync(30000);
+      }
+      const est = director.getStatus().capacity.shedRooms[0]?.estKw;
+      director.stop();
+      return est;
+    };
+    expect(await run(1500, 'hydronic')).toBeCloseTo(1.5, 1); // measured, no COP
+    expect(await run(1500, 'electric')).toBeCloseTo(1.5, 1);
+    expect(await run(null, 'hydronic')).toBeCloseTo(1, 1); // 3 kW heat / COP 3
+    expect(await run(null, 'electric')).toBeCloseTo(3, 1); // 1:1
+  });
+
+  it('warns once, in one line, when the only thermostat of a room is unavailable', async () => {
+    const { gw, director } = setup();
+    gw.getDevice('t1')!.available = false;
+    await director.start();
+    const snap = director.getSnapshot('living')!;
+    expect(snap.warnings.filter((w) => /thermostat/i.test(w))).toEqual(['The thermostat is not responding: t1']); // once, in one line
+    director.stop();
+  });
+
+  it('a room that was just switched off disappears from the status at once, before the next evaluation', async () => {
+    const { director } = setup();
+    await director.start();
+    expect(director.getStatus().zones[0].enabled).toBe(true);
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.zones[0].enabled = false;
+    await director.saveConfig(cfg);
+    const zones = director.getStatus().zones;
+    expect(zones).toHaveLength(1);
+    expect(zones[0]).toMatchObject({ enabled: false, state: 'disabled', target: null });
+    expect(director.getSnapshot('living')?.enabled).toBe(false);
+    director.stop();
+  });
+
+  it('a room without any thermostat never exists: not kept, not listed, not created, not saved', async () => {
+    const { director } = setup((c, g) => {
+      g.addZone('floor', 'Floor');
+      c.zones.push({ ...defaultZone('floor', 'Floor'), thermostats: [] });
+    });
+    await director.start();
+    expect(director.getConfig().zones.map((z) => z.id)).toEqual(['living']);
+    expect(director.getStatus().zones.map((z) => z.id)).toEqual(['living']);
+    expect(await director.ensureZone('floor')).toBeNull();
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.zones.push({ ...defaultZone('floor', 'Floor'), thermostats: [] });
+    const saved = await director.saveConfig(cfg);
+    expect(saved.zones.map((z) => z.id)).toEqual(['living']);
+    director.stop();
+  });
+
+  it('names rooms and devices by the room only, without the floor in front', async () => {
+    const { gw, director } = setup((c, g) => {
+      g.addZone('floor2', '2nd floor');
+      g.zones.find((z) => z.id === 'living')!.parent = 'floor2';
+      g.addDevice({ id: 'win', name: 'Window', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+      void c;
+    });
+    await director.start();
+    const d = director.discover();
+    expect(d.zones.find((z) => z.id === 'living')?.name).toBe('Living room');
+    expect(JSON.stringify(d)).not.toContain('2nd floor >');
+    void gw;
+    director.stop();
+  });
+
+  it("never offers or keeps HeatSmart's own room devices as thermostats", async () => {
+    const { gw, director } = setup((c, g) => {
+      g.addZone('den', 'Den');
+      // HeatSmart's own room device for the living room, and a zone that only contains such a device
+      g.addDevice({ id: 'own1', name: 'Living room', zoneId: 'living', class: 'thermostat', driverId: 'homey:app:no.ekdahl.heatsmart:room', capabilities: ['target_temperature', 'measure_temperature', 'heatsmart_mode'], values: { target_temperature: 21, measure_temperature: 21 } });
+      g.addDevice({ id: 'own2', name: 'Den', zoneId: 'den', class: 'thermostat', driverId: 'homey:app:no.ekdahl.heatsmart:room', capabilities: ['target_temperature', 'measure_temperature', 'heatsmart_mode'], values: { target_temperature: 21, measure_temperature: 21 } });
+      c.zones[0].thermostats.push({ deviceId: 'own1', enabled: true });
+      c.zones.push({ ...defaultZone('den', 'Den'), thermostats: [{ deviceId: 'own2', enabled: true }] });
+    });
+    await director.start();
+    const zones = director.getConfig().zones;
+    expect(zones.map((z) => z.id)).toEqual(['living']); // 'den' only had HeatSmart's own device, so it is no room
+    expect(zones[0].thermostats.map((t) => t.deviceId)).toEqual(['t1']);
+    const found = director.discover().zones;
+    expect(found.find((z) => z.id === 'den')).toBeUndefined();
+    expect(found.find((z) => z.id === 'living')?.thermostats.map((t) => t.id)).toEqual(['t1']);
+    expect(await director.ensureZone('den')).toBeNull();
+    void gw;
+    director.stop();
+  });
+
+  it('still treats devices of the app under its old name as its own, never as thermostats', async () => {
+    const { gw, director } = setup();
+    gw.addDevice({ id: 'old-room', name: 'Heatmind room', zoneId: 'living', class: 'thermostat', capabilities: ['target_temperature', 'measure_temperature', 'heatmind_mode'], values: { target_temperature: 21, measure_temperature: 21 }, driverId: 'homey:app:no.ekdahl.heatmind:room' });
+    await director.start();
+    await director.refreshDevices();
+    expect(director.getConfig().zones[0].thermostats.map((x) => x.deviceId)).toEqual(['t1']);
+    expect(director.discover().zones.find((z) => z.id === 'living')?.thermostats.map((x) => x.id)).toEqual(['t1']);
+    director.stop();
+  });
+});
