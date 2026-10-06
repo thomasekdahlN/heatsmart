@@ -101,7 +101,7 @@ export const RUNTIME_MESSAGES: Messages = {
   'calc.tag.manual': { en: 'by hand', no: 'for hånd' },
   'calc.tag.clamp.min': { en: 'room minimum', no: 'rommets minimum' },
   'calc.tag.clamp.max': { en: 'room maximum', no: 'rommets maksimum' },
-  'heater.defaultName': { en: 'Water heater', no: 'Varmtvannsbereder' },
+  'heater.defaultName': { en: 'Hot water tank', no: 'Varmtvannsbereder' },
   'heater.noDevice': { en: 'No switch is picked for the heater', no: 'Ingen bryter er valgt for berederen' },
   'heater.unavailable': { en: '{name} is not responding', no: '{name} svarer ikke' },
   'heater.off': { en: 'Off since {time}: the house was drawing {now} kW (expected hour average {avg} kW, limit {limit} kW)', no: 'Av siden {time}: huset brukte {now} kW (timesnitt ventet {avg} kW, grense {limit} kW)' },

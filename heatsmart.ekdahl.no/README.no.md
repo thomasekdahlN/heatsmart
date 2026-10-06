@@ -104,6 +104,8 @@ Rommet behandles da som et rom med åpent vindu: det senkes til vindustemperatur
 
 ### Effektgrense (kapasitetsledd)
 
+Fanen **Strøm** har tre rammer for dette. **Effektmålere**: **effektmåleren for hele huset** er det effektvakten leser (uten den slås ingenting av), og **effektmåleren for varmepumpen** er valgfri: den brukes bare til å anslå hvor mange kW det frigjør å slå av et rom med vannbåren varme, ved å dele varmepumpens effekt på rommene med vannbåren varme som ber om varme. Uten den regnes et slikt rom som 0,4 kW hvis du ikke oppgir kW. Måleren styrer ikke varmepumpen. **Effektgrense**: på eller av, hvor langt under grensen senkingen starter, og grensen for hver måned. **Nettleie (kapasitetsledd)**: trinnene i tariffen din.
+
 Nettleien din avhenger av høyeste timesnitt av effekt på de tre dyreste dagene i måneden. Sett grensen per måned (standard 10 kW november–mars og 5 kW resten av året) og trinnene i tariffen din (standard er Ledes priser inkl. mva). Et trinn begynner ved Fra-verdien og slutter like under neste.
 
 Når timen er på vei over grensen, senker HeatSmart rom en kort stund, slår av varmtvannsberederen og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke.
@@ -114,9 +116,9 @@ Vannbåren gulvvarme reagerer sakte: å senke et rom kutter ikke varmepumpeeffek
 
 ### Varmtvannsbereder
 
-HeatSmart kan slå av kolben i varmtvannsberederen en stund når huset trekker for mye strøm. Varmtvann holder seg i timevis, så den er en bedre last å ta av enn et rom. Legg den til under Rom med **Legg til varmtvannsbereder**, og **Fjern varmtvannsbereder** gir den tilbake til deg.
+HeatSmart kan slå av kolben i varmtvannsberederen en stund når huset trekker for mye strøm. Varmtvann holder seg i timevis, så den er en bedre last å ta av enn et rom. Den settes opp på fanen Strøm, under nettleien, og er alltid der: alle hus har en, så det er ingenting å legge til, og den heter alltid varmtvannsberederen. Den er ikke et rom og vises ikke sammen med rommene.
 
-Velg **bryteren eller stikket** som gir strøm til kolben; listen viser når hver enhet sist ble sett. Har kolben en effektmåler kan du velge den også. Uten måler skriver du inn **effekten i kW** kolben trekker når den varmer (standard 2 kW): HeatSmart bruker tallet til å vite hvor mye det sparer å slå den av.
+Velg **bryteren eller stikket** som gir strøm til kolben; listen viser når hver enhet sist ble sett. Har kolben en effektmåler kan du velge den sammen med de andre effektmålerne øverst på fanen Strøm. Uten måler skriver du inn **effekten i kW** kolben trekker når den varmer (standard 2 kW): HeatSmart bruker tallet til å vite hvor mye det sparer å slå den av.
 
 **Prioritet**: tom (standard) betyr at berederen slås av rett etter rommene ingen er i og før alle rom noen kan bruke, og på igjen like før de rommene. Et tall plasserer den blant rommene, som går fra 0,5 til 5: lavere tall går av tidligere.
 
@@ -132,7 +134,7 @@ Oversikt viser berederen med tilstand og hvorfor. Når den er av, står det når
 
 Velg **spotpris** (sone NO1–NO5, priser fra hvakosterstrommen.no, med mva) eller **fast** pris (standard 0,50 kr/kWh). Med spotpris lagrer rom med høy varmelagring automatisk opptil 1 °C varme når strømmen er billig og koser seg på det når den er dyr; rommet sier det som årsak.
 
-**Andre kostnader** (nettleie energiledd og avgifter, standard 0,2442 kr/kWh, Ledes priser inkl. mva) brukes til besparelsesanslaget. Besparelsen bruker varmepumpens COP (standard 3): hvor mange kWh varme pumpen gir per kWh strøm, typisk 2 til 4. Elektriske gulv regnes alltid som 1.
+**Andre kostnader** (nettleie energiledd og avgifter, standard 0,2442 kr/kWh, Ledes priser inkl. mva) brukes til besparelsesanslaget. Besparelsen bruker varmepumpens virkningsgrad (COP, standard 3): hvor mange kWh varme pumpen gir per kWh strøm, typisk 2 til 4, for alle typer varmepumpe. Elektriske gulv regnes alltid som 1. Feltet står under **Varmepumpe** på fanen Strøm og vises når du har valgt en effektmåler for varmepumpen; til da brukes 3.
 
 ### Manuelle endringer og modusknapper
 

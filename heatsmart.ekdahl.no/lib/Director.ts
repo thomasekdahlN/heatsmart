@@ -1185,7 +1185,7 @@ export class Director {
       out.push({
         id: heaterShedId(h.id),
         kind: 'heater',
-        name: h.name,
+        name: this.heaterName(),
         heatingType: 'electric',
         preset: 'low',
         mode: 'home',
@@ -1203,6 +1203,11 @@ export class Director {
     return out;
   }
 
+  /** the tank is always called the same, in the app's language */
+  private heaterName(): string {
+    return t(this.lang(), 'heater.defaultName');
+  }
+
   private heaterFailedAt = new Map<string, number>();
 
   private async setHeater(h: WaterHeaterConfig, on: boolean): Promise<boolean> {
@@ -1213,7 +1218,7 @@ export class Director {
       const now = this.now();
       if (now - (this.heaterFailedAt.get(h.id) ?? 0) > 5 * MIN) {
         this.heaterFailedAt.set(h.id, now);
-        this.eventLog.add('heater', t(this.lang(), 'heater.log.failed', { name: h.name, to: on ? (this.lang() === 'no' ? 'på' : 'on') : this.lang() === 'no' ? 'av' : 'off', error: (err as Error).message }));
+        this.eventLog.add('heater', t(this.lang(), 'heater.log.failed', { name: this.heaterName(), to: on ? (this.lang() === 'no' ? 'på' : 'on') : this.lang() === 'no' ? 'av' : 'off', error: (err as Error).message }));
       }
       return false;
     }
@@ -1241,7 +1246,7 @@ export class Director {
             rt.offAvgKw = cap.projectedKw;
             rt.offLimitKw = cap.limitKw;
             const f = (n: number | null) => (n === null ? '–' : lang === 'no' ? String(n).replace('.', ',') : String(n));
-            this.eventLog.add('heater', t(lang, 'heater.log.off', { name: h.name, now: f(cap.currentKw), avg: f(cap.projectedKw), limit: f(cap.limitKw) }));
+            this.eventLog.add('heater', t(lang, 'heater.log.off', { name: this.heaterName(), now: f(cap.currentKw), avg: f(cap.projectedKw), limit: f(cap.limitKw) }));
           }
         } else if (on) await this.setHeater(h, false); // switched on by hand while it should be off
       } else if (rt.offByUs) {
@@ -1254,8 +1259,8 @@ export class Director {
           rt.onLimitKw = cap.limitKw;
           rt.offByUs = false;
           rt.offSince = null;
-          const reason = explainHeater(h, rt, { now, tz, lang, on: true, available: true })[0];
-          this.eventLog.add('heater', t(lang, 'heater.log.on', { name: h.name, min: Math.round(offMs / MIN), reason }));
+          const reason = explainHeater(h, rt, { now, tz, lang, on: true, available: true, name: this.heaterName() })[0];
+          this.eventLog.add('heater', t(lang, 'heater.log.on', { name: this.heaterName(), min: Math.round(offMs / MIN), reason }));
         }
       }
     }
@@ -1273,12 +1278,12 @@ export class Director {
       const available = !!dev && dev.available;
       return {
         id: h.id,
-        name: h.name,
+        name: this.heaterName(),
         available,
         on,
         offByUs: rt.offByUs,
         kw: Math.round(this.heaterKw(h) * 10) / 10,
-        lines: explainHeater(h, rt, { now, tz, lang, on, available }),
+        lines: explainHeater(h, rt, { now, tz, lang, on, available, name: this.heaterName() }),
       };
     });
   }

@@ -49,6 +49,8 @@ export interface ExplainContext {
   /** the switch is on (null = unknown) */
   on: boolean | null;
   available: boolean;
+  /** the tank's name in the app's language */
+  name: string;
 }
 
 /** Why the heater is on or off, with the house's power and the times. The first line is the short status. */
@@ -56,7 +58,7 @@ export function explainHeater(cfg: WaterHeaterConfig, rt: HeaterRuntime, c: Expl
   const { lang, now, tz } = c;
   const when = (ms: number) => formatWhen(ms, now, tz);
   if (!cfg.deviceId) return [t(lang, 'heater.noDevice')];
-  if (!c.available) return [t(lang, 'heater.unavailable', { name: cfg.name })];
+  if (!c.available) return [t(lang, 'heater.unavailable', { name: c.name })];
   if (rt.offByUs && rt.offSince !== null) {
     return [
       t(lang, 'heater.off', { time: when(rt.offSince), now: fmt(lang, rt.offNowKw), avg: fmt(lang, rt.offAvgKw), limit: fmt(lang, rt.offLimitKw) }),

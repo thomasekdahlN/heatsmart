@@ -105,7 +105,7 @@ export function defaultConfig(): Config {
     version: 1,
     persons: [],
     zones: [],
-    waterHeaters: [],
+    waterHeaters: [defaultWaterHeater('w1')],
     presence: { awayDelayHours: 0.5, holidayAfterHours: 12, forcedHomeHours: 6 },
     climate: defaultClimate(),
     windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
@@ -122,6 +122,11 @@ export function defaultConfig(): Config {
 
 export function defaultWaterHeater(id: string, name = 'Water heater'): WaterHeaterConfig {
   return { id, name, deviceId: null, powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 };
+}
+
+function tanks(raw: unknown): WaterHeaterConfig[] {
+  const list = (Array.isArray(raw) ? raw : []).map(sanitizeWaterHeater).filter((w, i, all) => all.findIndex((x) => x.id === w.id) === i);
+  return list.length ? list : [defaultWaterHeater('w1')];
 }
 
 function sanitizeWaterHeater(w: any, i: number): WaterHeaterConfig {
@@ -389,7 +394,8 @@ export function sanitizeConfig(raw: any): Config {
     version: 1,
     persons,
     zones,
-    waterHeaters: (Array.isArray(raw?.waterHeaters) ? raw.waterHeaters : []).map(sanitizeWaterHeater).filter((w: WaterHeaterConfig, i: number, all: WaterHeaterConfig[]) => all.findIndex((x) => x.id === w.id) === i),
+    // every house has a hot water tank: there is always one entry, shown straight away (it does nothing until a switch is picked)
+    waterHeaters: tanks(raw?.waterHeaters),
     presence: {
       awayDelayHours: num(raw?.presence?.awayDelayHours !== undefined ? raw.presence.awayDelayHours : raw?.presence?.awayDelayMin !== undefined ? Number(raw.presence.awayDelayMin) / 60 : d.presence.awayDelayHours, d.presence.awayDelayHours, 0.05, 12), // older settings counted minutes
       holidayAfterHours: num(raw?.presence?.holidayAfterHours, d.presence.holidayAfterHours, 1, 720),

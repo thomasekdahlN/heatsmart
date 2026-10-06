@@ -10,7 +10,7 @@
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 12px 14px 80px; font-size: 14px; }
     h1 { font-size: 20px; margin: 4px 0 10px; }
     h2 { font-size: 15px; margin: 18px 0 8px; }
-    h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
     .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
     .tab { padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; }
     .tab.on { border-color: var(--accent); font-weight: 600; }
@@ -42,6 +42,15 @@
     table.calc td.r { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
     table.calc tr.sum td { border-top: 1px solid var(--field); font-weight: 700; padding-top: 3px; }
     .field { display: flex; flex-direction: column; gap: 2px; }
+    .row > .field { max-width: 100%; min-width: 0; }
+    .fsel { width: 100%; max-width: 340px; }
+    .fsel select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+    .field input[type=text] { max-width: 100%; }
+    .vgrid { display: grid; grid-template-columns: max-content minmax(120px, 1fr) max-content 92px; gap: 6px; align-items: center; margin: 4px 0; }
+    .vgrid select, .vgrid input { width: 100%; min-width: 0; }
+    .vgrid select { padding-left: 6px; padding-right: 2px; text-overflow: clip; }
+    .vgrid .span3 { grid-column: 2 / span 3; }
+    .vgrid .vl { font-weight: 600; }
     .field > span { font-size: 12px; color: var(--muted); }
     input[type=number] { width: 80px; text-align: right; }
     input[type=time] { width: 100px; }
@@ -130,7 +139,7 @@ async function loadTab(v) {
   const fresh = {};
   const jobs = [];
   if (v === 'log') jobs.push(api('GET', '/log').then((r) => (fresh.log = r)));
-  if (v === 'rooms' || v === 'overview' || v === 'people' || v === 'system') jobs.push(api('GET', '/status').then((r) => (fresh.status = r)));
+  if (v === 'rooms' || v === 'overview' || v === 'people' || v === 'system' || v === 'energy') jobs.push(api('GET', '/status').then((r) => (fresh.status = r)));
   if (v === 'overview') jobs.push(api('GET', '/curves').then((r) => (fresh.curves = r)));
   if (v === 'rooms' || v === 'people' || v === 'system' || v === 'energy') jobs.push(api('GET', '/discovery').then((r) => (fresh.disc = r)));
   await Promise.allSettled(jobs);
@@ -166,6 +175,7 @@ function renderView() {
   else if (S.tab === 'system') v.innerHTML = viewSystem();
   else if (S.tab === 'help') v.innerHTML = viewHelp();
   else v.innerHTML = viewLog();
+  nostyle(v);
   refreshStays();
 }
 
@@ -400,15 +410,18 @@ const LEDE = [[0, 5, 269], [5, 10, 459], [10, 15, 648], [15, 20, 838], [20, 25, 
 function viewEnergy() {
   const c = S.config.capacity; const pr = S.config.price; const locale = S.lang === 'no' ? 'nb-NO' : 'en-GB';
   const power = (S.disc.powerDevices || []).map((d) => [d.id, devLabel(d, true)]);
-  let h = `<h2>${esc(T('ui.capacity'))}</h2><div class="card">
+  let h = `<h2>${esc(T('ui.meters'))}</h2><div class="card">
+    <div class="row"><label class="field fsel"><span>${esc(T('ui.meter'))}</span>${sel('capacity.meterDeviceId', c.meterDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</label></div>
+    <div class="row"><label class="field fsel"><span>${esc(T('ui.plant'))}</span>${sel('capacity.plantDeviceId', c.plantDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</label></div>
+    <div class="row"><label class="field fsel"><span>${esc(T('ui.heater.meter'))}</span>${sel('waterHeaters.0.powerDeviceId', ((S.config.waterHeaters || [])[0] || {}).powerDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</label></div></div>`;
+  h += `<h2>${esc(T('ui.limit'))}</h2><div class="card">
     <div class="row">${chk('capacity.enabled', c.enabled, T('ui.capacity.enable'))}</div>
-    <div class="row"><span>${esc(T('ui.meter'))}</span>${sel('capacity.meterDeviceId', c.meterDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</div>
-    <div class="row"><span>${esc(T('ui.plant'))}</span>${sel('capacity.plantDeviceId', c.plantDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</div>
     <div class="row"><span>${esc(T('ui.buffer'))}</span>${num('capacity.bufferPct', c.bufferPct, 'min="0" max="40" step="1"')}%</div>
-    <h3>${esc(T('ui.limits.month'))}</h3><div class="row">${c.limitsKw.map((v, m) => `<label class="inline" style="flex-direction:column;align-items:flex-start"><span class="muted">${esc(new Date(2024, m, 1).toLocaleDateString(locale, { month: 'short' }))}</span>${num('capacity.limitsKw.' + m, v, 'step="0.5" min="0" max="100" style="width:64px"')}</label>`).join('')}</div>
-    <h3>${esc(T('ui.tiers'))}</h3>`;
+    <h3>${esc(T('ui.limits.month'))}</h3><div class="row">${c.limitsKw.map((v, m) => `<label class="inline" style="flex-direction:column;align-items:flex-start"><span class="muted">${esc(new Date(2024, m, 1).toLocaleDateString(locale, { month: 'short' }))}</span>${num('capacity.limitsKw.' + m, v, 'step="0.5" min="0" max="100" style="width:64px"')}</label>`).join('')}</div></div>`;
+  h += `<h2>${esc(T('ui.tiers.title'))}</h2><div class="card">`;
   h += `<table class="curve-table tier-table"><thead><tr><th>${esc(T('ui.tier.colFrom'))}</th><th>${esc(T('ui.tier.colTo'))}</th><th>${esc(T('ui.tier.colPrice'))}</th><th></th></tr></thead><tbody>${c.tiers.map((t, k) => `<tr><td>${num(`capacity.tiers.${k}.fromKw`, t.fromKw, 'step="0.5" min="0"')}</td><td>${num(`capacity.tiers.${k}.toKw`, t.toKw, 'step="0.5" min="0" placeholder="∞"', true)}</td><td>${num(`capacity.tiers.${k}.priceNok`, Math.round(t.priceNok), 'step="1" min="0"')}</td><td><button class="icon" data-act="rmtier" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table>`;
   h += `<div class="row"><button data-act="addtier">${esc(T('ui.addTier'))}</button><button data-act="resetlede">${esc(T('ui.resetLede'))}</button></div></div>`;
+  h += heaterSection();
 
   h += `<h2>${esc(T('ui.price'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.price.type'))}</span>${sel('price.type', pr.type, [['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]])}</div>`;
   if (pr.type === 'fixed') h += `<div class="row"><span>${esc(T('ui.price.fixedValue'))}</span>${num('price.fixedNokPerKwh', pr.fixedNokPerKwh, 'step="0.01" min="0"')}</div>`;
@@ -417,8 +430,9 @@ function viewEnergy() {
   h += `<div class="row"><span>${esc(T('ui.price.other'))}</span>${num('price.otherChargesNok', pr.otherChargesNok, 'step="0.0001" min="0"')}</div></div>`;
 
   const sv = S.config.savings;
-  h += `<h2>${esc(T('ui.savings'))}</h2><div class="card">
-    <div class="row"><span class="grow">${esc(T('ui.cop.hydronic'))}</span>${num('savings.copHydronic', sv.copHydronic, 'step="0.1" min="1" max="8"')}</div></div>`;
+  // only with a power meter for the heating plant: the efficiency then sharpens the estimates (otherwise 3 is used)
+  if (c.plantDeviceId) h += `<h2>${esc(T('ui.heatpump'))}</h2><div class="card">
+    <div class="row"><label class="field"><span>${esc(T('ui.cop.label'))}</span>${num('savings.copHydronic', sv.copHydronic, 'step="0.1" min="1" max="8"')}</label></div></div>`;
   return h;
 }
 
@@ -432,24 +446,20 @@ function trend(snap) {
 }
 
 const zoneOptions = () => S.disc.zones;
-/** A hot water heater: picked like a room, switched off by the power guard (first by default) and back on in time. */
-function heaterCard(w, i) {
-  const open = S.openHeater === w.id; const p = `waterHeaters.${i}`;
+/** The hot water tank: every house has one, so it is shown straight away. The power guard switches it off first, and on again in time. */
+function heaterSection() {
+  const w = (S.config.waterHeaters || [])[0]; if (!w) return '';
+  const p = 'waterHeaters.0';
   const live = S.status && (S.status.waterHeaters || []).find((x) => x.id === w.id);
-  let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleHeater" data-id="${esc(w.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(w.name)}</b>${live && live.on !== null ? `<span class="badge ${live.on ? 'ok' : 'warn'}">${esc(T(live.on ? 'ui.heater.on' : 'ui.heater.off'))}</span>` : ''}</div>`;
-  if (live && live.lines[0]) h += `<div class="muted">${esc(live.lines[0])}</div>`;
-  if (!open) return h + '</div>';
   const switches = (S.disc.switches || []).map((d) => [d.id, devLabel(d, true)]);
-  const meters = (S.disc.powerDevices || []).map((d) => [d.id, devLabel(d, true)]);
-  const known = (id, list) => (id && !list.some(([v]) => v === id) ? [[id, T('ui.deviceGone')]] : []);
-  h += `<div class="row"><label class="field grow"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(w.name)}"></label></div>
-    <div class="row"><label class="field grow"><span>${esc(T('ui.heater.switch'))}</span>${sel(p + '.deviceId', w.deviceId || '', [['', T('ui.pickSource')], ...known(w.deviceId, switches), ...switches], 'nullstr')}</label></div>
-    <div class="row"><label class="field grow"><span>${esc(T('ui.heater.meter'))}</span>${sel(p + '.powerDeviceId', w.powerDeviceId || '', [['', T('ui.none')], ...known(w.powerDeviceId, meters), ...meters], 'nullstr')}</label></div>
+  const known = w.deviceId && !switches.some(([v]) => v === w.deviceId) ? [[w.deviceId, T('ui.deviceGone')]] : [];
+  let h = `<h2>${esc(T('ui.heater.title'))}</h2><div class="card">`;
+  if (live) h += `<div class="row">${live.on === null ? '' : `<span class="badge ${live.on ? 'ok' : 'warn'}">${esc(T(live.on ? 'ui.heater.on' : 'ui.heater.off'))}</span>`}<span class="muted">${esc(live.lines[0] || '')}</span></div>`;
+  h += `<div class="row"><label class="field fsel"><span>${esc(T('ui.heater.switch'))}</span>${sel(p + '.deviceId', w.deviceId || '', [['', T('ui.pickSource')], ...known, ...switches], 'nullstr')}</label></div>
     <div class="row"><label class="field"><span>${esc(T('ui.heater.kw'))}</span>${num(p + '.nominalKw', w.nominalKw, 'step="0.1" min="0.1" max="20"')}</label>
-      <label class="field"><span>${esc(T('ui.heater.priority'))}</span>${num(p + '.priority', w.priority, 'step="0.1" min="0" max="100" placeholder="1"', true)}</label>
-      <label class="field"><span>${esc(T('ui.heater.maxOff'))}</span>${num(p + '.maxOffMinutes', w.maxOffMinutes, 'step="10" min="10" max="1440"')}</label></div>
-    <div class="row"><button class="danger ${S.armed === 'heater' + i ? 'arm' : ''}" data-act="rmheater" data-heater="${i}">${esc(S.armed === 'heater' + i ? T('ui.confirmRemove') : T('ui.heater.remove'))}</button></div>`;
-  return h + '</div>';
+      <label class="field"><span>${esc(T('ui.heater.priority'))}</span>${num(p + '.priority', w.priority, 'step="0.1" min="0" max="100" placeholder="0.75"', true)}</label>
+      <label class="field"><span>${esc(T('ui.heater.maxOff'))}</span>${num(p + '.maxOffMinutes', w.maxOffMinutes, 'step="10" min="10" max="1440"')}</label></div></div>`;
+  return h;
 }
 
 function viewRooms() {
@@ -461,7 +471,7 @@ function viewRooms() {
   const addRow = (name, n, attrs) => `<div class="row"><span class="grow">${esc(name)} <span class="muted">(${n} ${esc(T('ui.thermostats'))})</span></span><button ${attrs}>${esc(T('ui.addRoom'))}</button></div>`;
   html += off.map(([z]) => addRow(z.name, z.thermostats.length, `data-act="enableroom" data-id="${esc(z.id)}"`)).join('') + free.map((d) => addRow(d.name, d.thermostats.length, `data-act="addroom" data-id="${esc(d.id)}"`)).join('');
   if (!off.length && !free.length) html += `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
-  html += `<h2>${esc(T('ui.heater.title'))}</h2>` + (cfg.waterHeaters || []).map((w, i) => heaterCard(w, i)).join('') + `<div class="row"><button data-act="addheater">${esc(T('ui.heater.add'))}</button></div>`;
+
   return html;
 }
 
@@ -555,8 +565,8 @@ function viewPeople() {
     if (open) {
       h += `<div class="row"><label class="field grow"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(pp.name)}" placeholder="${esc(T('ui.newPerson'))}"></label>
         <label class="field"><span>${esc(T('ui.source'))}</span><select data-act="srcType" data-person="${i}">${[['user', T('ui.src.user')], ['device', T('ui.src.device')], ['manual', T('ui.src.manual')]].map(([v, l]) => `<option value="${v}" ${pp.source.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-      if (pp.source.type === 'user') h += `<label class="field"><span>${esc(T('ui.src.user'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.users.map((u) => [u.id, u.name])])}</label>`;
-      if (pp.source.type === 'device') h += `<label class="field"><span>${esc(T('ui.src.device'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.presenceDevices.map((u) => [u.id, devLabel(u)])])}</label>`;
+      if (pp.source.type === 'user') h += `<label class="field fsel"><span>${esc(T('ui.src.user'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.users.map((u) => [u.id, u.name])])}</label>`;
+      if (pp.source.type === 'device') h += `<label class="field fsel"><span>${esc(T('ui.src.device'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.presenceDevices.map((u) => [u.id, devLabel(u)])])}</label>`;
       h += `</div>`;
       if (pp.source.type !== 'manual' && !pp.source.id) h += `<div><span class="badge warn">⚠</span> <span class="muted">${esc(T('ui.noSource'))}</span></div>`;
       if (pp.source.type === 'manual') {
@@ -566,10 +576,11 @@ function viewPeople() {
       h += `<h3>${esc(T('ui.visits'))}</h3><div id="stays-${esc(pp.id)}">${staysHtml(pp)}</div>`;
       pp.schedule.forEach((e, k) => { const q = `${p}.schedule.${k}`; const days = [0, 1, 2, 3, 4, 5, 6].map((d) => [d, dayName(d)]);
         const later = (() => { let o = (e.departureDay - e.arrivalDay + 7) % 7; if (o === 0 && e.departureTime <= e.arrivalTime) o = 7; return o; })();
-        h += `<div class="card visit"><div class="row">${chk(q + '.enabled', e.enabled, '')}<b>${esc(T('ui.visit.arrive'))}</b>${sel(q + '.arrivalDay', e.arrivalDay, days, 'number')}<span>${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.arrivalTime" data-type="text" value="${esc(e.arrivalTime)}">
-          <span class="muted">${esc(T('ui.visit.weeks'))}</span>${sel(q + '.weeks', e.weeks, [['every', T('ui.weeks.every')], ['odd', T('ui.weeks.odd')], ['even', T('ui.weeks.even')]])}</div>
-          <div class="row"><span style="width:20px"></span><b>${esc(T('ui.visit.leave'))}</b>${sel(q + '.departureDay', e.departureDay, days, 'number')}<span>${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.departureTime" data-type="text" value="${esc(e.departureTime)}">
-          <span class="muted">${esc(T('ui.visit.later', { n: later }))}</span><span class="grow"></span><button class="icon" data-act="rmsched" data-person="${i}" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></div></div>`; });
+        h += `<div class="card visit"><div class="vgrid">
+          <span class="vl">${esc(T('ui.visit.arrive'))}</span>${sel(q + '.arrivalDay', e.arrivalDay, days, 'number')}<span class="muted">${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.arrivalTime" data-type="text" value="${esc(e.arrivalTime)}">
+          <span class="vl">${esc(T('ui.visit.leave'))}</span>${sel(q + '.departureDay', e.departureDay, days, 'number')}<span class="muted">${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.departureTime" data-type="text" value="${esc(e.departureTime)}">
+          <span class="vl">${esc(T('ui.visit.weeks'))}</span><span class="span3">${sel(q + '.weeks', e.weeks, [['every', T('ui.weeks.every')], ['odd', T('ui.weeks.odd')], ['even', T('ui.weeks.even')]])}</span></div>
+          <div class="row">${chk(q + '.enabled', e.enabled, T('ui.visit.active'))}<span class="muted grow">${esc(T('ui.visit.later', { n: later }))}</span><button class="icon" data-act="rmsched" data-person="${i}" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></div></div>`; });
       h += `<div class="row"><span class="muted">${esc(T('ui.visit.add'))}</span><button data-act="addsched" data-person="${i}" data-v="odd">${esc(T('ui.visit.presetOdd'))}</button><button data-act="addsched" data-person="${i}" data-v="even">${esc(T('ui.visit.presetEven'))}</button><button data-act="addsched" data-person="${i}" data-v="every">${esc(T('ui.visit.presetEvery'))}</button></div>`;
       h += `<h3>${esc(T('ui.exceptions'))}</h3>`;
       pp.exceptions.forEach((e, k) => { const q = `${p}.exceptions.${k}`;
@@ -657,6 +668,15 @@ document.addEventListener('change', (ev) => {
   else if (act === 'srcType') { const pp = S.config.persons[el.dataset.person]; pp.source = { type: el.value, id: el.value === 'manual' ? pp.id : '' }; renderView(); renderSaveBar(); }
 });
 
+/** Homey adds a legacy stylesheet to settings pages: labels in capitals, text fields with only a line under them, grey buttons.
+ *  Its own escape hatch is the class hy-nostyle, so every label, input and button gets it and our styles apply. */
+function nostyle(root) {
+  (root || document).querySelectorAll('label:not(.hy-nostyle), input:not(.hy-nostyle), button:not(.hy-nostyle), select:not(.hy-nostyle), fieldset:not(.hy-nostyle)').forEach((e) => e.classList.add('hy-nostyle'));
+}
+if (typeof MutationObserver !== 'undefined') new MutationObserver(() => nostyle(document.body)).observe(document.body, { childList: true, subtree: true });
+nostyle(document.body);
+document.addEventListener('DOMContentLoaded', () => nostyle(document.body));
+
 document.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox' || el.tagName === 'INPUT') return;
   const act = el.dataset.act, v = el.dataset.v;
@@ -668,9 +688,6 @@ document.addEventListener('click', async (ev) => {
     if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); } renderView(); return; }
     if (act === 'togglePerson') { S.openPerson = S.openPerson === el.dataset.id ? null : el.dataset.id; renderView(); return; }
     if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; renderView(); renderSaveBar(); return; }
-    if (act === 'toggleHeater') { S.openHeater = S.openHeater === el.dataset.id ? null : el.dataset.id; renderView(); return; }
-    if (act === 'addheater') { const id = 'w' + uid(); S.config.waterHeaters = S.config.waterHeaters || []; S.config.waterHeaters.push({ id, name: T('ui.heater.defaultName'), deviceId: null, powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }); S.openHeater = id; renderView(); renderSaveBar(); return; }
-    if (act === 'rmheater') { if (S.armed === 'heater' + el.dataset.heater) { S.config.waterHeaters.splice(el.dataset.heater, 1); S.armed = null; S.openHeater = null; } else { S.armed = 'heater' + el.dataset.heater; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
     if (act === 'enableroom') { const z = S.config.zones.find((x) => x.id === el.dataset.id); if (z) { z.enabled = true; S.openRoom = z.id; } renderView(); renderSaveBar(); return; }
     if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones[el.dataset.room].enabled = false; S.armed = null; S.openRoom = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
     if (act === 'personpresent') { await api('POST', '/person-present', { personId: el.dataset.personId, present: v === 'true' }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }

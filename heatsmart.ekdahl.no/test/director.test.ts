@@ -495,7 +495,7 @@ describe('Director', () => {
       await vi.advanceTimersByTimeAsync(30000);
     }
     expect(gw.getDevice('wh')!.values.onoff).toBe(false);
-    const off = director.getLog().find((e) => e.text.includes('Bereder: switched off'));
+    const off = director.getLog().find((e) => e.text.includes('Hot water tank: switched off'));
     expect(off?.text).toMatch(/The house draws 9 kW, expected hour average .* kW, limit 5 kW/);
     const why = director.getStatus().waterHeaters[0].lines;
     expect(why[0]).toMatch(/Off since .*: the house was drawing 9 kW/);
@@ -506,7 +506,7 @@ describe('Director', () => {
       await vi.advanceTimersByTimeAsync(30000);
     }
     expect(gw.getDevice('wh')!.values.onoff).toBe(true);
-    expect(director.getLog().some((e) => /Bereder: switched on again after \d+ min off\. On since/.test(e.text))).toBe(true);
+    expect(director.getLog().some((e) => /Hot water tank: switched on again after \d+ min off\. On since/.test(e.text))).toBe(true);
     const after = director.getStatus().waterHeaters[0].lines;
     expect(after[0]).toMatch(/^On since .*: the expected hour average fell/);
     expect(after[1]).toMatch(/It was off for \d+ min, so it stays on until/);
@@ -564,7 +564,7 @@ describe('Director', () => {
       gw.emit('meter', 'measure_power', 9000);
       await vi.advanceTimersByTimeAsync(30000);
     }
-    expect(director.getLog().some((e) => e.text.includes('Bereder'))).toBe(false);
+    expect(director.getLog().some((e) => e.text.includes('Hot water tank'))).toBe(false);
     const st = director.getStatus().waterHeaters;
     expect(st[0].lines[0]).toMatch(/switched off by hand/);
     expect(st[1].lines[0]).toMatch(/No switch is picked/);

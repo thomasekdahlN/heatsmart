@@ -129,4 +129,12 @@ describe('config', () => {
     expect(z({ maxMinutes: 120, defaultsVersion: 2 }).maxMinutes).toBe(120); // chosen after the change
     expect(sanitizeConfig({ zones: [zone({})] }).zones[0].shed.maxMinutes).toBe(180);
   });
+
+  it('always has one hot water tank, ready to be set up, and keeps what was set', () => {
+    expect(sanitizeConfig({}).waterHeaters).toEqual([{ id: 'w1', name: 'Water heater', deviceId: null, powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }]);
+    expect(sanitizeConfig({ waterHeaters: [] }).waterHeaters).toHaveLength(1);
+    const set = sanitizeConfig({ waterHeaters: [{ id: 'w1', deviceId: 'sw', nominalKw: 3, priority: 1.5, maxOffMinutes: 180 }] }).waterHeaters;
+    expect(set).toHaveLength(1);
+    expect(set[0]).toMatchObject({ deviceId: 'sw', nominalKw: 3, priority: 1.5, maxOffMinutes: 180 });
+  });
 });

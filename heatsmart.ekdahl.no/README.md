@@ -102,6 +102,8 @@ The reason and the log say how big the fall was, for example "Open window (tempe
 
 ### Power limit (capacity tariff)
 
+The **Energy** tab has three framed parts for this. **Power meters**: the **power meter for the whole house** is what the power guard reads (without it nothing is switched off), and the **power meter for the heat pump** is optional: it is only used to estimate how many kW switching off a water-floor room frees, by sharing the heat pump's power between the water-floor rooms that call for heat. Without it a water-floor room counts as 0.4 kW unless you give its kW. The meter does not control the heat pump. **Power limit**: on or off, how far below the limit lowering starts, and the limit for each month. **Grid fee (capacity tariff)**: your tariff steps.
+
 Your grid fee depends on the highest hourly average power on the three highest days of the month. Set the limit per month (default 10 kW November–March and 5 kW the rest of the year) and your tariff steps (defaults are Lede's prices including VAT). A step starts at its From value and ends just below the next one.
 
 When the hour is heading above the limit, HeatSmart lowers rooms for a short time, switches off the hot water tank, and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered.
@@ -112,9 +114,9 @@ Water floors react slowly: lowering a room does not cut the heat pump power at o
 
 ### Hot water tank
 
-HeatSmart can switch the heating element of your hot water tank off for a while when the house draws too much power. Hot water keeps for hours, so it is a better load to take off than a room. Add it under Rooms with **Add hot water tank**, and **Remove hot water tank** gives it back to you.
+HeatSmart can switch the heating element of your hot water tank off for a while when the house draws too much power. Hot water keeps for hours, so it is a better load to take off than a room. It is set up on the Energy tab, below the grid fee, and is always there: every house has one, so there is nothing to add, and it is always called the hot water tank. It is not a room and is not listed with the rooms.
 
-Pick the **switch or socket** that powers the element; the list shows when each device was last seen. If the element has a power meter you can pick it too. Without a meter, type the **power in kW** the element draws when it heats (default 2 kW): HeatSmart uses that number to know how much switching it off saves.
+Pick the **switch or socket** that powers the element; the list shows when each device was last seen. If the element has a power meter you can pick it with the other power meters at the top of the Energy tab. Without a meter, type the **power in kW** the element draws when it heats (default 2 kW): HeatSmart uses that number to know how much switching it off saves.
 
 **Priority**: empty (the default) means the tank is switched off right after the rooms nobody is in and before every room someone may use, and switched on again just before those rooms. A number puts it among the rooms, which go from 0.5 to 5: a lower number goes off earlier.
 
@@ -130,7 +132,7 @@ The Overview shows the tank with its state and why. When it is off it says when 
 
 Choose **spot** price (zone NO1–NO5, prices from hvakosterstrommen.no, with VAT) or a **fixed** price (default 0.50 NOK/kWh). With spot price, rooms with high thermal storage automatically store up to 1 °C of heat when power is cheap and coast when it is expensive; the room says so as the reason.
 
-**Other charges** (grid energy charge and taxes, default 0.2442 NOK/kWh, Lede's prices including VAT) are used for the savings estimate. The savings use the heat pump COP (default 3): how many kWh of heat the pump delivers per kWh of electricity, typically 2 to 4. Electric floors always count as 1.
+**Other charges** (grid energy charge and taxes, default 0.2442 NOK/kWh, Lede's prices including VAT) are used for the savings estimate. The savings use the heat pump efficiency (COP, default 3): how many kWh of heat the pump delivers per kWh of electricity, typically 2 to 4, for any kind of heat pump. Electric floors always count as 1. The input is under **Heat pump** on the Energy tab and appears once you have picked a power meter for the heat pump; until then 3 is used.
 
 ### Manual changes and mode buttons
 
