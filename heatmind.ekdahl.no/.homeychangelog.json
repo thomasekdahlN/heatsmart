@@ -206,5 +206,25 @@
   "0.9.6": {
     "en": "Stuck motion sensors are only reported for rooms that actually use motion.",
     "no": "Fastlåste bevegelsessensorer meldes bare for rom som faktisk bruker bevegelse."
+  },
+  "0.10.0": {
+    "en": "Hot water tank: pick the switch for the element and Heatmind switches it off first when the house draws too much power, keeps it on as long as it was off, and explains and logs every off and on.",
+    "no": "Varmtvannsbereder: velg bryteren for kolben, så slår Heatmind den av først når huset trekker for mye strøm, lar den stå på like lenge som den var av, og forklarer og logger hver avslåing og påslåing."
+  },
+  "0.10.1": {
+    "en": "Loads are switched off in a fixed order (hot water tank, rooms nobody is in, high, medium, low storage, occupied motion rooms) and back on in the opposite order.",
+    "no": "Laster slås av i fast rekkefølge (varmtvannsbereder, rom ingen er i, høy, middels, lav lagring, bevegelsesrom med noen i) og på igjen i motsatt rekkefølge."
+  },
+  "0.10.2": {
+    "en": "Help describes the shed order: by kind, then by disadvantage per freed kW.",
+    "no": "Hjelp beskriver avslåingsrekkefølgen: etter slag, så etter ulempe per frigjort kW."
+  },
+  "0.10.3": {
+    "en": "Help and README describe everything new, including the hot water tank in the log, the overview and the power guard.",
+    "no": "Hjelp og README beskriver alt som er nytt, inkludert varmtvannsberederen i loggen, på oversikten og i effektvakten."
+  },
+  "0.10.4": {
+    "en": "Rooms nobody is in are lowered before the hot water tank is switched off.",
+    "no": "Rom ingen er i senkes før varmtvannsberederen slås av."
   }
 }

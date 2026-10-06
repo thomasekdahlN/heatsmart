@@ -1,11 +1,11 @@
 # Heatmind: specification and implementation (as built)
 
-Status: **v0.9.6, 2026-10-06.** This document describes what is actually implemented in `heatmind.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.10.4, 2026-10-06.** This document describes what is actually implemented in `heatmind.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatmind`, Homey Pro (local platform), Apps SDK v3, TypeScript, permission `homey:manager:api`.
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
 - Source: <https://github.com/thomasekdahlN/heatmind> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not published in the Homey App Store.
-- Tests: 180 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 187 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -302,9 +302,17 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 - Meter: any device with `measure_power` (Tibber Pulse suggested). Hourly accumulator, **month peak = average of the highest hour on each of the 3 highest different days** (the national rule for customers under 100,000 kWh/year). Projected hour mean drives the guard: shed when it exceeds limit × (1 − buffer, default 10 %), restore one room at a time (90 s apart) when it falls below 75 % and the hour stays under the limit.
 - **Limits per month**, defaults **10 kW in Nov–Mar, 5 kW otherwise**.
 - **Tariff steps** are editable (table: From / To / Price, trash icon to delete, whole kroner); defaults are **Lede's prices incl. VAT, valid from 2026-05-01, rounded**: 0–5 269, 5–10 459, 10–15 648, 15–20 838, 20–25 1028, 25–50 1596 kr/month. A step starts at its From value and ends just below the next one (5.00 kW is already in 5–10). "Reset to Lede prices" restores the defaults. Overview shows month peak, step, distance to the next step and what crossing it costs.
-- **Shedding** lowers the target by a bounded drop (default 2 °C, max 180 min, cooldown after), choosing rooms by comfort cost per kW freed (away before home, high mass before low, occupied motion rooms last). **Water floors react late** (the heat pump follows only when it no longer has to heat the room): each room has an effect delay (defaults: water floor 10–30 min by storage, electric 2 min), reductions already started are credited, and late in the hour fast (electric) rooms are preferred.
+- **Shedding** lowers the target by a bounded drop (default 2 °C, max 180 min, cooldown after), in a **fixed order of comfort cost**: rooms nobody is in (0.5), hot water tank (0.75), high thermal storage (1), medium (2), low (3), occupied motion rooms last (5); within the same kind they are sorted by disadvantage per freed kW (comfort cost ÷ kW, so in practice the room that frees the most goes first; the kW a room frees decides how many are needed, not the kind's place in the order). Loads come back in exactly the opposite order. A priority number on a room or tank replaces its cost. **Water floors react late** (the heat pump follows only when it no longer has to heat the room): each room has an effect delay (defaults: water floor 10–30 min by storage, electric 2 min), reductions already started are credited, and late in the hour fast (electric) rooms are preferred.
 - **Estimated freed power per room**: a thermostat that measures its own power is used as measured (any heating type, no COP); otherwise the room's heat output (kW, "Varmeeffekt") is converted to electricity — divided by the heat-pump COP for water floors, 1:1 for electric; without it a share of the optional heating-plant power or a default. A room known not to be calling for heat counts ~30 %.
 - If heating alone cannot free enough, the guard says so and fires a flow trigger so the user can shed other loads (EV, boiler) in flows.
+
+## 9b. Hot water tank (water heater)
+
+- Configured on the Rooms tab like a room: **Add / Remove hot water tank**. Per tank: name, the **switch or socket** (any device with on/off, not lights or thermostats; the list shows when each was last seen), an optional **power meter**, the **kW when on** (default 2; used without a meter), **priority** (empty = switched off right after the rooms nobody is in, internally cost 0.75 against 0.5–5 for rooms; a number places it among the rooms) and the **longest time off in a row** (default 240 min).
+- It is a load for the power guard (`ShedZoneInfo.kind = 'heater'`): when the projected hour mean goes over the limit it is chosen by comfort cost per freed kW (so right after the rooms nobody is in by default), switched off with `onoff = false`, and restored in the reverse order (last).
+- **Always hot water**: it is switched on again after the longest time off (guard release `maxTime`), and **after an off period of D minutes it must stay on for D minutes before it can be switched off again** (`mayShedAt = onSince + lastOffMs`; until then it is a protected load). It is not a candidate while the switch is unavailable or was switched off by hand; Heatmind only switches on what it switched off itself, and a tank that is removed or gets another switch while off is switched on first.
+- **Why and log**: the Overview card shows state, kW and the explanation: off since *time*, the house power then (now, expected hour average, limit), and when it is on again at the latest; or on since *time* and why (hour average fell / longest time reached / guard not active) and when it may go off again. Each switch off and on is written to the Log with the same figures (`kind = heater`).
+- Runtime state per tank is persisted (`heaters` in the runtime store); the guard's active shed set persists too, so a restart keeps a tank off until the guard releases it.
 
 ## 10. Price, savings
 

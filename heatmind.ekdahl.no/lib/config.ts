@@ -9,6 +9,7 @@ import {
   PriceConfig,
   PriceZone,
   TariffStep,
+  WaterHeaterConfig,
   ZoneShedConfig,
   ScheduleEntry,
   ThermalPreset,
@@ -104,6 +105,7 @@ export function defaultConfig(): Config {
     version: 1,
     persons: [],
     zones: [],
+    waterHeaters: [],
     presence: { awayDelayHours: 0.5, holidayAfterHours: 12, forcedHomeHours: 6 },
     climate: defaultClimate(),
     windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
@@ -115,6 +117,23 @@ export function defaultConfig(): Config {
     price: defaultPrice(),
     savings: { copHydronic: 3 },
     onboarded: false,
+  };
+}
+
+export function defaultWaterHeater(id: string, name = 'Water heater'): WaterHeaterConfig {
+  return { id, name, deviceId: null, powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 };
+}
+
+function sanitizeWaterHeater(w: any, i: number): WaterHeaterConfig {
+  const id = str(w?.id, `w${i}`);
+  return {
+    id,
+    name: str(w?.name, 'Water heater'),
+    deviceId: typeof w?.deviceId === 'string' && w.deviceId ? w.deviceId : null,
+    powerDeviceId: typeof w?.powerDeviceId === 'string' && w.powerDeviceId ? w.powerDeviceId : null,
+    nominalKw: num(w?.nominalKw, 2, 0.1, 20),
+    priority: w?.priority == null || w.priority === '' ? null : num(w.priority, 1, 0, 100),
+    maxOffMinutes: num(w?.maxOffMinutes, 240, 10, 1440),
   };
 }
 
@@ -370,6 +389,7 @@ export function sanitizeConfig(raw: any): Config {
     version: 1,
     persons,
     zones,
+    waterHeaters: (Array.isArray(raw?.waterHeaters) ? raw.waterHeaters : []).map(sanitizeWaterHeater).filter((w: WaterHeaterConfig, i: number, all: WaterHeaterConfig[]) => all.findIndex((x) => x.id === w.id) === i),
     presence: {
       awayDelayHours: num(raw?.presence?.awayDelayHours !== undefined ? raw.presence.awayDelayHours : raw?.presence?.awayDelayMin !== undefined ? Number(raw.presence.awayDelayMin) / 60 : d.presence.awayDelayHours, d.presence.awayDelayHours, 0.05, 12), // older settings counted minutes
       holidayAfterHours: num(raw?.presence?.holidayAfterHours, d.presence.holidayAfterHours, 1, 720),

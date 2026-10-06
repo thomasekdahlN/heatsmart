@@ -2,6 +2,8 @@ import { HeatingType, Mode, ThermalPreset, ZoneShedConfig } from '../types';
 
 export interface ShedZoneInfo {
   id: string;
+  /** a hot water heater is switched off instead of lowering a setpoint */
+  kind?: 'room' | 'heater';
   name: string;
   heatingType: HeatingType;
   preset: ThermalPreset;
@@ -77,13 +79,19 @@ const MAX_ADD_PER_TICK = 3;
 /** Lower = shed earlier. Combines comfort cost with how many kW the room frees. */
 export function comfortCost(z: ShedZoneInfo): number {
   if (z.shed.priority !== null) return z.shed.priority;
+  if (z.kind === 'heater') return 0.75; // right after the rooms nobody is in (0.5): hot water keeps for hours, a room someone uses does not
   if (z.mode === 'away' || z.mode === 'holiday') return 0.5;
   if (z.occupiedMicro) return 5;
   return z.preset === 'high' ? 1 : z.preset === 'medium' ? 2 : 3;
 }
 
-export function shedScore(z: ShedZoneInfo): number {
-  return comfortCost(z) / Math.max(0.1, z.estKw);
+/**
+ * Order to switch loads off: by comfort cost first (rooms nobody is in, then the hot water tank, then high, medium and low
+ * thermal storage, rooms with someone in them last); among equals the one that frees the most power goes first.
+ * Loads come back in exactly the opposite order.
+ */
+export function shedOrder(a: { cost: number; kw: number }, b: { cost: number; kw: number }): number {
+  return a.cost - b.cost || b.kw - a.kw;
 }
 
 function eligible(z: ShedZoneInfo, plan: PlanInput): boolean {
@@ -118,8 +126,9 @@ export function planShed(p: PlanInput): PlanResult {
 
   // what a candidate can still contribute this hour, given its lag
   const eff = (z: ShedZoneInfo) => z.estKw * rampAverage(z.lagMin / 60, p.remainingH);
-  const score = (z: ShedZoneInfo) => comfortCost(z) / Math.max(0.05, eff(z));
-  const candidates = p.zones.filter((z) => eligible(z, p) && !released.has(z.id) && eff(z) > 0.05).sort((a, b) => score(a) - score(b));
+  const candidates = p.zones
+    .filter((z) => eligible(z, p) && !released.has(z.id) && eff(z) > 0.05)
+    .sort((a, b) => shedOrder({ cost: comfortCost(a), kw: eff(a) }, { cost: comfortCost(b), kw: eff(b) }));
   res.sheddableKw = candidates.reduce((s, z) => s + eff(z), 0);
 
   // power reductions already started but not yet visible in the measured power (the heat pump follows later)
@@ -157,7 +166,7 @@ export function planShed(p: PlanInput): PlanResult {
       .filter(([id]) => !released.has(id))
       .map(([id, a]) => ({ id, a, z: byId.get(id) }))
       .filter((x): x is { id: string; a: ActiveShed; z: ShedZoneInfo } => !!x.z)
-      .sort((a, b) => shedScore(b.z) - shedScore(a.z));
+      .sort((a, b) => shedOrder({ cost: comfortCost(b.z), kw: b.a.estKw }, { cost: comfortCost(a.z), kw: a.a.estKw }));
     const next = shedZones[0];
     if (next && p.projectedKw + next.a.estKw * p.remainingH <= p.allowedKw * 0.95) res.restore.push(next.id);
   }

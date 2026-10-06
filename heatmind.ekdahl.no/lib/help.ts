@@ -16,18 +16,18 @@ export const HELP: HelpSection[] = [
     title: { en: 'How Heatmind works', no: 'Slik virker Heatmind' },
     body: {
       en: [
-        'Heatmind sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself. Every minute (and whenever something changes) it works out the right temperature for every room and explains why.',
+        'Heatmind sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself, with one exception: the heating element of a hot water tank, which it can switch off for a while to keep the house under the power limit (see "Hot water tank"). Every minute (and whenever something changes) it works out the right temperature for every room and explains why.',
         'The wanted temperature starts from who is home, the room\'s own table for the hour of the day and the weather, and is then adjusted for preheating before an arrival, cheap or expensive power, open windows, the power limit and anything you set by hand.',
         'Heatmind only heats. If a room is warmer than wanted, it simply does not heat it and says so; there is no cooling.',
         'Under "Why this temperature?" the temperature is worked out as a **sum**, one line per step: the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup. The plan is named after what decided it: **Home plan**, **Away plan**, **Holiday plan**, or **Motion plan** for a room that follows motion (Away plan, no motion when there is none). Only what the sum does not already say is listed besides it, for example who is home for a room that follows people, a house mode you set yourself, or a mode you chose on the room.',
-        'The **Overview** shows the house mode, who is home, the power situation, savings and one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.',
+        'The **Overview** shows the house mode, who is home, the power situation, savings and the hot water tank (state and why), one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.',
       ],
       no: [
-        'Heatmind ligger oppå termostatene du allerede har og setter bare **måltemperaturen** på dem. Den slår aldri varmen av eller på selv. Hvert minutt (og når noe endrer seg) regner den ut riktig temperatur for hvert rom og forklarer hvorfor.',
+        'Heatmind ligger oppå termostatene du allerede har og setter bare **måltemperaturen** på dem. Den slår aldri varmen av eller på selv, med ett unntak: kolben i en varmtvannsbereder, som den kan slå av en stund for å holde huset under effektgrensen (se «Varmtvannsbereder»). Hvert minutt (og når noe endrer seg) regner den ut riktig temperatur for hvert rom og forklarer hvorfor.',
         'Ønsket temperatur starter med hvem som er hjemme, rommets egen tabell for klokketimen og været, og justeres så for forvarming før ankomst, billig eller dyr strøm, åpne vinduer, effektgrensen og alt du har satt manuelt.',
         'Heatmind varmer bare opp. Er et rom varmere enn ønsket, varmes det ikke, og det står i forklaringen. Det finnes ingen nedkjøling.',
         'Under «Hvorfor denne temperaturen?» regnes temperaturen ut som et **regnestykke**, én linje per steg: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett. Planen får navn etter det som avgjorde den: **Hjemme-plan**, **Borte-plan**, **Ferie-plan**, eller **Bevegelse-plan** for et rom som følger bevegelse (Borte-plan, ingen bevegelse når det ikke er noen). Bare det regnestykket ikke allerede sier står ved siden av, for eksempel hvem som er hjemme for et rom som følger personer, en husmodus du har satt selv, eller en modus du har valgt på rommet.',
-        '**Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.',
+        '**Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og varmtvannsberederen (tilstand og hvorfor), ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.',
       ],
     },
   },
@@ -151,13 +151,41 @@ export const HELP: HelpSection[] = [
     body: {
       en: [
         'Your grid fee depends on the highest hourly average power on the three highest days of the month. Set the limit per month (default 10 kW November–March and 5 kW the rest of the year) and your tariff steps (defaults are Lede\'s prices including VAT). A step starts at its From value and ends just below the next one.',
-        'When the hour is heading above the limit, Heatmind lowers rooms for a short time and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered. You can set a priority per room.',
+        'When the hour is heading above the limit, Heatmind lowers rooms for a short time, switches off the hot water tank, and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered.',
+        '**The order is fixed unless you change it**: first rooms nobody is in (Away or Holiday), then the hot water tank, then rooms with **high** thermal storage, then **medium**, then **low**, and last rooms that follow motion with someone in them. Among rooms of the same kind they are sorted by disadvantage per freed kW, which in practice means the one that frees the most power goes first. Everything comes back in exactly the opposite order: low storage first, the hot water tank last. A **priority** number on a room or on the tank replaces its place in the order (rooms go from 0.5 to 5 and a lower number goes off earlier; the tank is 0.75 when the priority is empty).',
         'Water floors react slowly: lowering a room does not cut the heat pump power at once, only after the pump no longer has to heat it. The delay setting tells the guard how long that takes. If the thermostat does not measure its own power, the kW number you give is used to estimate how much a room can save.',
       ],
       no: [
         'Nettleien din avhenger av høyeste timesnitt av effekt på de tre dyreste dagene i måneden. Sett grensen per måned (standard 10 kW november–mars og 5 kW resten av året) og trinnene i tariffen din (standard er Ledes priser inkl. mva). Et trinn begynner ved Fra-verdien og slutter like under neste.',
-        'Når timen er på vei over grensen, senker Heatmind rom en kort stund og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke. Du kan sette prioritet per rom.',
+        'Når timen er på vei over grensen, senker Heatmind rom en kort stund, slår av varmtvannsberederen og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke.',
+        '**Rekkefølgen er fast hvis du ikke endrer den**: først rom ingen er i (Borte eller Ferie), så varmtvannsberederen, så rom med **høy** varmelagring, så **middels**, så **lav**, og sist rom som følger bevegelse med noen i. Blant rom av samme slag sorteres de etter ulempe per frigjort kW, som i praksis betyr at det som frigjør mest effekt går først. Alt kommer tilbake i nøyaktig motsatt rekkefølge: lav lagring først, varmtvannsberederen sist. Et **prioritetstall** på et rom eller på berederen erstatter plassen i rekkefølgen (rom går fra 0,5 til 5 og lavere tall går av tidligere; berederen er 0,75 når prioriteten er tom).',
         'Vannbåren gulvvarme reagerer sakte: å senke et rom kutter ikke varmepumpeeffekten med en gang, bare etter at pumpen ikke lenger må varme det. Forsinkelsesinnstillingen forteller vakten hvor lang tid det tar. Måler ikke termostaten egen effekt, brukes kW-tallet du oppgir til å anslå hvor mye et rom kan spare.',
+      ],
+    },
+  },
+  {
+    id: 'hotwater',
+    title: { en: 'Hot water tank', no: 'Varmtvannsbereder' },
+    body: {
+      en: [
+        'Heatmind can switch the heating element of your hot water tank off for a while when the house draws too much power. Hot water keeps for hours, so it is a better load to take off than a room. Add it under Rooms with **Add hot water tank**, and **Remove hot water tank** gives it back to you.',
+        'Pick the **switch or socket** that powers the element; the list shows when each device was last seen. If the element has a power meter you can pick it too. Without a meter, type the **power in kW** the element draws when it heats (default 2 kW): Heatmind uses that number to know how much switching it off saves.',
+        '**Priority**: empty (the default) means the tank is switched off right after the rooms nobody is in and before every room someone may use, and switched on again just before those rooms. A number puts it among the rooms, which go from 0.5 to 5: a lower number goes off earlier.',
+        'Two rules make sure you always have hot water:',
+        '- **Longest time off in a row** (default 240 minutes, 4 hours): after that the element is switched on again, even if the power is still high.',
+        '- **It stays on as long as it was off**: when the element has been off for 50 minutes it must then be on for at least 50 minutes before it can be switched off again.',
+        'Heatmind only switches on what it has switched off itself. If you switch the element off by hand it is left alone, and it is never switched off while the switch is unavailable.',
+        'The Overview shows the tank with its state and why. When it is off it says when it went off and what the house was drawing (now, the expected hour average and the limit), and when it will be on again at the latest. When it is on after a stop it says why it came on and when it may be switched off again. Every switch off and on is also written to the Log with the same information.',
+      ],
+      no: [
+        'Heatmind kan slå av kolben i varmtvannsberederen en stund når huset trekker for mye strøm. Varmtvann holder seg i timevis, så den er en bedre last å ta av enn et rom. Legg den til under Rom med **Legg til varmtvannsbereder**, og **Fjern varmtvannsbereder** gir den tilbake til deg.',
+        'Velg **bryteren eller stikket** som gir strøm til kolben; listen viser når hver enhet sist ble sett. Har kolben en effektmåler kan du velge den også. Uten måler skriver du inn **effekten i kW** kolben trekker når den varmer (standard 2 kW): Heatmind bruker tallet til å vite hvor mye det sparer å slå den av.',
+        '**Prioritet**: tom (standard) betyr at berederen slås av rett etter rommene ingen er i og før alle rom noen kan bruke, og på igjen like før de rommene. Et tall plasserer den blant rommene, som går fra 0,5 til 5: lavere tall går av tidligere.',
+        'To regler sørger for at du alltid har varmt vann:',
+        '- **Lengste tid av i strekk** (standard 240 minutter, 4 timer): etter det slås kolben på igjen, selv om effekten fortsatt er høy.',
+        '- **Den står på like lenge som den var av**: har kolben vært av i 50 minutter, må den stå på minst 50 minutter før den kan slås av igjen.',
+        'Heatmind slår bare på det den selv har slått av. Slår du kolben av for hånd, lar Heatmind den være, og den slås aldri av mens bryteren er utilgjengelig.',
+        'Oversikt viser berederen med tilstand og hvorfor. Når den er av, står det når den gikk av og hva huset trakk (nå, ventet timesnitt og grensen), og når den senest er på igjen. Når den er på etter et stopp, står det hvorfor den kom på og når den kan slås av igjen. Hver avslåing og påslåing skrives også til Loggen med samme opplysninger.',
       ],
     },
   },
@@ -258,10 +286,10 @@ export const HELP: HelpSection[] = [
     title: { en: 'Log, backup and the setup guide', no: 'Logg, sikkerhetskopi og oppsettguide' },
     body: {
       en: [
-        'The **Log** records every change of a room\'s set temperature and why, and can be downloaded as CSV. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.',
+        'The **Log** records every change of a room\'s set temperature and why, every time the hot water tank is switched off or on (with the house\'s power), and problems with switching it, and can be downloaded as CSV. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.',
       ],
       no: [
-        '**Logg** viser hver endring av et roms satte temperatur og hvorfor, og kan lastes ned som CSV. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.',
+        '**Logg** viser hver endring av et roms satte temperatur og hvorfor, hver gang varmtvannsberederen slås av eller på (med husets effekt), og feil ved å slå den av eller på, og kan lastes ned som CSV. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.',
       ],
     },
   },

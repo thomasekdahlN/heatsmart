@@ -6,4 +6,6 @@ Every room explains why it has the temperature it has. Heatmind controls the roo
 
 Heatmind needs access to your devices, zones and users so that it can read sensors and presence and set the target temperature on your thermostats. It never sends your data anywhere. Outdoor weather is fetched from the Norwegian Meteorological Institute (MET) using only the approximate location of your Homey.
 
+Heatmind can also switch off the heating element of your hot water tank when the house draws too much power. The tank is switched off early (after rooms nobody is in), always gets hot water (it is on as long as it was off), and every switch is explained and logged.
+
 Heatmind only sets the wanted temperature, so your physical and virtual thermostats stay in charge of the heating itself. It also shows charts of price, power and room temperature.

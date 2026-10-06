@@ -4,6 +4,18 @@ Smart romstyring for Homey Pro. Heatmind legger seg oppå termostatene du har, s
 
 Engelsk versjon: [README.md](README.md).
 
+## Hva den gjør
+
+- **Setter ønsket temperatur** på termostatene du allerede har, rom for rom og time for time, med én tabell for ukedager og én for helg. Klokkeslettet i tabellen er når rommet skal *være* varmt: Heatmind starter i god tid, ut fra det den har lært om rommet.
+- **Lærer hvert rom**: hvor fort det varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen. Læring er alltid på og brukes aktivt til all forvarming.
+- **Følger hvem som er hjemme**: personer fra Homey-brukere, tilstedeværelsesenheter eller for hånd, opphold etter et mønster (for eksempel delt bosted, oddetalls- og partallsuker) og en husmodus med Hjemme, Borte og Ferie. Rom kan følge huset, bestemte personer eller bevegelse.
+- **Forklarer alt**: hvert rom viser temperaturen som et regnestykke (plan, vær, pris, effektgrense, resultat) under «Hvorfor denne temperaturen?», og Loggen sier hvorfor hver endring ble gjort.
+- **Oppdager åpne vinduer**, fra en vindussensor eller, i rom uten, fra et raskt temperaturfall (Loggen sier hvor stort fallet var).
+- **Holder huset under effektgrensen** (kapasitetsledd): den senker rom ingen er i først, slår så av **varmtvannsberederen**, og senker deretter rom i fast rekkefølge (høy, middels, lav varmelagring) og tar dem tilbake i motsatt rekkefølge. Berederen får alltid varmt vann: den står på like lenge som den var av, og aldri av lenger enn du tillater.
+- **Bruker strømprisen**: lagrer varme når strømmen er billig i rom med høy varmelagring, og anslår besparelsen.
+- **Følger Homey**: enheter du fjerner forsvinner fra rommene, nye termostater er aktive fra start, og nye vindus- og bevegelsessensorer legges til i rommet de står i.
+- **En Hjelp-fane** i innstillingene og denne README-en (norsk og engelsk) beskriver alt.
+
 ## Kom i gang
 
 1. Installer appen og åpne innstillingene. Oppsettguiden lister soner med termostater, personene dine og strømmåleren.
@@ -18,7 +30,7 @@ Samme tekst finnes under fanen **Hjelp** i innstillingene. Den er skrevet i `lib
 
 ### Slik virker Heatmind
 
-Heatmind ligger oppå termostatene du allerede har og setter bare **måltemperaturen** på dem. Den slår aldri varmen av eller på selv. Hvert minutt (og når noe endrer seg) regner den ut riktig temperatur for hvert rom og forklarer hvorfor.
+Heatmind ligger oppå termostatene du allerede har og setter bare **måltemperaturen** på dem. Den slår aldri varmen av eller på selv, med ett unntak: kolben i en varmtvannsbereder, som den kan slå av en stund for å holde huset under effektgrensen (se «Varmtvannsbereder»). Hvert minutt (og når noe endrer seg) regner den ut riktig temperatur for hvert rom og forklarer hvorfor.
 
 Ønsket temperatur starter med hvem som er hjemme, rommets egen tabell for klokketimen og været, og justeres så for forvarming før ankomst, billig eller dyr strøm, åpne vinduer, effektgrensen og alt du har satt manuelt.
 
@@ -26,7 +38,7 @@ Heatmind varmer bare opp. Er et rom varmere enn ønsket, varmes det ikke, og det
 
 Under «Hvorfor denne temperaturen?» regnes temperaturen ut som et **regnestykke**, én linje per steg: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett. Planen får navn etter det som avgjorde den: **Hjemme-plan**, **Borte-plan**, **Ferie-plan**, eller **Bevegelse-plan** for et rom som følger bevegelse (Borte-plan, ingen bevegelse når det ikke er noen). Bare det regnestykket ikke allerede sier står ved siden av, for eksempel hvem som er hjemme for et rom som følger personer, en husmodus du har satt selv, eller en modus du har valgt på rommet.
 
-**Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.
+**Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og varmtvannsberederen (tilstand og hvorfor), ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.
 
 ### Personer og husmodus
 
@@ -94,9 +106,27 @@ Rommet behandles da som et rom med åpent vindu: det senkes til vindustemperatur
 
 Nettleien din avhenger av høyeste timesnitt av effekt på de tre dyreste dagene i måneden. Sett grensen per måned (standard 10 kW november–mars og 5 kW resten av året) og trinnene i tariffen din (standard er Ledes priser inkl. mva). Et trinn begynner ved Fra-verdien og slutter like under neste.
 
-Når timen er på vei over grensen, senker Heatmind rom en kort stund og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke. Du kan sette prioritet per rom.
+Når timen er på vei over grensen, senker Heatmind rom en kort stund, slår av varmtvannsberederen og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke.
+
+**Rekkefølgen er fast hvis du ikke endrer den**: først rom ingen er i (Borte eller Ferie), så varmtvannsberederen, så rom med **høy** varmelagring, så **middels**, så **lav**, og sist rom som følger bevegelse med noen i. Blant rom av samme slag sorteres de etter ulempe per frigjort kW, som i praksis betyr at det som frigjør mest effekt går først. Alt kommer tilbake i nøyaktig motsatt rekkefølge: lav lagring først, varmtvannsberederen sist. Et **prioritetstall** på et rom eller på berederen erstatter plassen i rekkefølgen (rom går fra 0,5 til 5 og lavere tall går av tidligere; berederen er 0,75 når prioriteten er tom).
 
 Vannbåren gulvvarme reagerer sakte: å senke et rom kutter ikke varmepumpeeffekten med en gang, bare etter at pumpen ikke lenger må varme det. Forsinkelsesinnstillingen forteller vakten hvor lang tid det tar. Måler ikke termostaten egen effekt, brukes kW-tallet du oppgir til å anslå hvor mye et rom kan spare.
+
+### Varmtvannsbereder
+
+Heatmind kan slå av kolben i varmtvannsberederen en stund når huset trekker for mye strøm. Varmtvann holder seg i timevis, så den er en bedre last å ta av enn et rom. Legg den til under Rom med **Legg til varmtvannsbereder**, og **Fjern varmtvannsbereder** gir den tilbake til deg.
+
+Velg **bryteren eller stikket** som gir strøm til kolben; listen viser når hver enhet sist ble sett. Har kolben en effektmåler kan du velge den også. Uten måler skriver du inn **effekten i kW** kolben trekker når den varmer (standard 2 kW): Heatmind bruker tallet til å vite hvor mye det sparer å slå den av.
+
+**Prioritet**: tom (standard) betyr at berederen slås av rett etter rommene ingen er i og før alle rom noen kan bruke, og på igjen like før de rommene. Et tall plasserer den blant rommene, som går fra 0,5 til 5: lavere tall går av tidligere.
+
+To regler sørger for at du alltid har varmt vann:
+
+- **Lengste tid av i strekk** (standard 240 minutter, 4 timer): etter det slås kolben på igjen, selv om effekten fortsatt er høy.
+- **Den står på like lenge som den var av**: har kolben vært av i 50 minutter, må den stå på minst 50 minutter før den kan slås av igjen.
+Heatmind slår bare på det den selv har slått av. Slår du kolben av for hånd, lar Heatmind den være, og den slås aldri av mens bryteren er utilgjengelig.
+
+Oversikt viser berederen med tilstand og hvorfor. Når den er av, står det når den gikk av og hva huset trakk (nå, ventet timesnitt og grensen), og når den senest er på igjen. Når den er på etter et stopp, står det hvorfor den kom på og når den kan slås av igjen. Hver avslåing og påslåing skrives også til Loggen med samme opplysninger.
 
 ### Pris, besparelse og varmepumpe
 
@@ -145,6 +175,6 @@ Legg eventuelt til **Heatmind hus**-enheten og en **Rom**-enhet per rom i Homey 
 
 ### Logg, sikkerhetskopi og oppsettguide
 
-**Logg** viser hver endring av et roms satte temperatur og hvorfor, og kan lastes ned som CSV. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.
+**Logg** viser hver endring av et roms satte temperatur og hvorfor, hver gang varmtvannsberederen slås av eller på (med husets effekt), og feil ved å slå den av eller på, og kan lastes ned som CSV. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.
 
 <!-- guide:end -->

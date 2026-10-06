@@ -6,4 +6,6 @@ Hvert rom forklarer hvorfor det har den temperaturen det har. Heatmind styrer ro
 
 Heatmind trenger tilgang til enheter, soner og brukere for å lese sensorer og tilstedeværelse og sette måltemperatur på termostatene dine. Appen sender ikke data noe sted. Værdata hentes fra Meteorologisk institutt (MET) og bruker bare omtrentlig posisjon for Homeyen din.
 
+Heatmind kan også slå av kolben i varmtvannsberederen når huset trekker for mye strøm. Berederen slås av tidlig (etter rom ingen er i), får alltid varmt vann (den står på like lenge som den var av), og hver avslåing og påslåing forklares og logges.
+
 Heatmind setter bare ønsket temperatur, så de fysiske og virtuelle termostatene dine styrer fortsatt selve oppvarmingen. Appen viser også grafer for pris, forbruk og romtemperatur.

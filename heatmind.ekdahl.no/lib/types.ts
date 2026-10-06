@@ -152,10 +152,27 @@ export interface ClimateConfig {
   seasonEnabled: boolean;
 }
 
+/** The heating element of a hot water tank: switched off for a while when the house draws too much power. */
+export interface WaterHeaterConfig {
+  id: string;
+  name: string;
+  /** the switch or socket (onoff) that powers the element */
+  deviceId: string | null;
+  /** optional meter for the element; without it `nominalKw` is used */
+  powerDeviceId: string | null;
+  /** kW the element draws while it heats, used when there is no meter */
+  nominalKw: number;
+  /** null = switched off before everything else; a lower number goes off earlier (rooms are 0.5 to 5) */
+  priority: number | null;
+  /** longest time in a row it may stay off (minutes) */
+  maxOffMinutes: number;
+}
+
 export interface Config {
   version: 1;
   persons: PersonConfig[];
   zones: ZoneConfig[];
+  waterHeaters: WaterHeaterConfig[];
   presence: {
     awayDelayHours: number;
     holidayAfterHours: number;

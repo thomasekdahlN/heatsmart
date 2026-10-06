@@ -84,12 +84,31 @@ function plan(over: Partial<PlanInput>): PlanInput {
 }
 
 describe('shed planner', () => {
-  it('sheds cheapest comfort cost per kW first (away before home, big before small)', () => {
-    const zones = [zone('living', { estKw: 0.4 }), zone('bath', { heatingType: 'electric', preset: 'medium', estKw: 1.5 }), zone('kids', { mode: 'away', estKw: 0.4 })];
-    const r = planShed(plan({ zones }));
-    // required cut = 7 - (4.5-3)/0.5 = 4 kW; all candidates are needed, order by score
-    expect(r.add).toEqual(['kids', 'bath', 'living'].slice(0, r.add.length));
-    expect(r.add[0]).toBe('kids');
+  it('sheds in a fixed order: rooms nobody is in, hot water tank, high, medium, low storage, occupied motion rooms last', () => {
+    const zones = [
+      zone('low', { preset: 'low', estKw: 3 }),
+      zone('occupied', { occupiedMicro: true, estKw: 3 }),
+      zone('medium', { preset: 'medium', estKw: 1 }),
+      zone('high', { preset: 'high', estKw: 0.4 }),
+      zone('away', { mode: 'away', estKw: 0.4 }),
+      zone('tank', { kind: 'heater', estKw: 2 }),
+    ];
+    const r = planShed(plan({ zones, currentKw: 30, projectedKw: 30, accumulatedKwh: 15, remainingH: 0.5 }));
+    // the kW a room frees does not change the order, it only decides how many are needed
+    expect(r.add).toEqual(['away', 'tank', 'high']); // at most three per step
+    const tail = planShed(plan({ zones: zones.filter((z) => !['tank', 'away', 'high'].includes(z.id)), currentKw: 30, projectedKw: 30, accumulatedKwh: 15, remainingH: 0.5 }));
+    expect(tail.add).toEqual(['medium', 'low', 'occupied']);
+  });
+
+  it('among rooms of the same kind the one that frees the most goes first', () => {
+    const zones = [zone('small', { estKw: 0.4 }), zone('big', { estKw: 1.5 })];
+    expect(planShed(plan({ zones, currentKw: 30, projectedKw: 30, accumulatedKwh: 15 })).add).toEqual(['big', 'small']);
+  });
+
+  it('a priority number overrides the order, and an empty priority puts the tank after the rooms nobody is in', () => {
+    const shed = { ...defaultShed(), priority: 0.1 };
+    const zones = [zone('tank', { kind: 'heater', estKw: 2 }), zone('first', { shed, estKw: 0.4 })];
+    expect(planShed(plan({ zones, currentKw: 30, projectedKw: 30, accumulatedKwh: 15 })).add).toEqual(['first', 'tank']);
   });
 
   it('adds at most three rooms per step and flags insufficient heating', () => {
@@ -122,6 +141,28 @@ describe('shed planner', () => {
     expect(r.release[0]?.reason).toBe('maxDrop');
   });
 
+  it('brings loads back in the opposite order: low, medium, high, the tank, rooms nobody is in last', () => {
+    const ids = ['tank', 'away', 'high', 'medium', 'low'];
+    const info: Record<string, ShedZoneInfo> = {
+      tank: zone('tank', { kind: 'heater', estKw: 2 }),
+      away: zone('away', { mode: 'away' }),
+      high: zone('high'),
+      medium: zone('medium', { preset: 'medium' }),
+      low: zone('low', { preset: 'low' }),
+    };
+    const active = new Map(ids.map((id) => [id, { since: 0, dropC: 2, estKw: info[id].estKw }]));
+    const order: string[] = [];
+    let now = 600000;
+    while (active.size) {
+      const r = planShed(plan({ zones: ids.filter((id) => active.has(id)).map((id) => info[id]), active, projectedKw: 1, currentKw: 1, remainingH: 0.5, lastShedAt: 0, lastRestoreAt: 0, now }));
+      expect(r.restore).toHaveLength(1);
+      order.push(r.restore[0]);
+      active.delete(r.restore[0]);
+      now += 200000;
+    }
+    expect(order).toEqual(['low', 'medium', 'high', 'tank', 'away']);
+  });
+
   it('restores one room at a time, only when the hour stays below the limit', () => {
     const active = new Map([
       ['a', { since: 0, dropC: 2, estKw: 0.5 }],
@@ -131,7 +172,7 @@ describe('shed planner', () => {
     const base = { zones, active, projectedKw: 2, currentKw: 2, remainingH: 0.5, lastShedAt: 0, lastRestoreAt: 0, now: 600000 };
     const r = planShed(plan(base));
     expect(r.restore).toHaveLength(1);
-    expect(r.restore[0]).toBe('b'); // highest comfort cost per kW is restored first
+    expect(r.restore[0]).toBe('b'); // the opposite of the shed order: low storage comes back first
     expect(planShed(plan({ ...base, projectedKw: 4.4 })).restore).toEqual([]); // inside the band: hold
     expect(planShed(plan({ ...base, lastRestoreAt: base.now - 30000 })).restore).toEqual([]); // staggered
   });

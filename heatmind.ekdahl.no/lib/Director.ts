@@ -33,6 +33,7 @@ import {
   suggestContactKind,
   suggestHeatingType,
 } from './adapters/thermostat';
+import { canShed, explainHeater, freshHeaterRuntime, heaterShedId, HeaterRuntime } from './waterHeater';
 import { formatAgoCompact, formatWhen, isoWeek, localParts, zonedToUtc } from './time';
 import {
   Config,
@@ -46,6 +47,7 @@ import {
   Reason,
   ZoneConfig,
   ContactRef,
+  WaterHeaterConfig,
   ZoneModeChoice,
   ZoneState,
 } from './types';
@@ -126,6 +128,7 @@ interface PersistedRuntime {
   forced: ForcedHouse | null;
   zones: Record<string, Pick<ZoneRuntime, 'modeOverride' | 'manualTarget' | 'arrivalOverride' | 'lastMotionAt'>>;
   actuator: ActuatorRuntime;
+  heaters: Record<string, HeaterRuntime>;
   /** window/door and motion sensors Heatmind has already seen; null until the first look. Anything new is added to its room. */
   knownSensors: string[] | null;
 }
@@ -196,6 +199,7 @@ export class Director {
       forced: raw.forced ?? null,
       zones: raw.zones ?? {},
       actuator: { originals: raw.actuator?.originals ?? {}, lastWrite: raw.actuator?.lastWrite ?? {} },
+      heaters: raw.heaters ?? {},
       knownSensors: Array.isArray(raw.knownSensors) ? raw.knownSensors : null,
     };
     this.actuator = new Actuator(deps.gateway, this.rt.actuator, deps.log, () => this.now());
@@ -411,6 +415,7 @@ export class Director {
     next.zones = this.dropOwnDevices(next.zones).filter((z) => z.thermostats.length > 0);
     const removed = this.config.zones.filter((z) => !next.zones.some((n) => n.id === z.id));
     for (const z of removed) await this.releaseZone(z);
+    await this.releaseHeaters(this.config.waterHeaters, next.waterHeaters);
     // a person whose source changed starts from scratch: the old state belongs to the old source
     for (const p of next.persons) {
       const before = this.config.persons.find((x) => x.id === p.id);
@@ -507,6 +512,7 @@ export class Director {
       zoneDevices,
       users: gw.getUsers().map((u) => ({ id: u.id, name: u.name })),
       presenceDevices: devices.filter((d) => typeof d.values.presence === 'boolean').map(brief),
+      switches: devices.filter((d) => d.capabilities.includes('onoff') && d.class !== 'light' && !isThermostatCandidate(d.class, d.capabilities)).map(brief),
       powerDevices: devices.filter((d) => d.capabilities.includes('measure_power') && d.class !== 'evcharger').map(brief),
       outdoorCandidates: devices.filter((d) => d.capabilities.includes('measure_temperature') && !isThermostatCandidate(d.class, d.capabilities)).map(brief),
     };
@@ -620,6 +626,7 @@ export class Director {
       outdoor: this.deps.climate.getOutdoor(),
       forecastMax: this.deps.climate.getForecastMax(),
       capacity: this.guard.getSnapshot(),
+      waterHeaters: this.heaterSnapshots(),
       price: {
         type: this.config.price.type,
         zone: this.config.price.zone,
@@ -783,6 +790,7 @@ export class Director {
         this.ledger.save();
       }
       this.pushHouse();
+      await this.applyWaterHeaters(now);
       this.seedTargetsSeen();
       this.persist(false);
     } catch (err) {
@@ -1070,6 +1078,10 @@ export class Director {
     for (const p of this.config.persons) if (p.source.type === 'device') wanted.push({ deviceId: p.source.id, capabilityId: 'presence' });
     if (this.config.climate.outdoorDeviceId) wanted.push({ deviceId: this.config.climate.outdoorDeviceId, capabilityId: 'measure_temperature' });
     if (this.config.capacity.meterDeviceId) wanted.push({ deviceId: this.config.capacity.meterDeviceId, capabilityId: 'measure_power' });
+    for (const h of this.config.waterHeaters) {
+      if (h.deviceId) wanted.push({ deviceId: h.deviceId, capabilityId: 'onoff' });
+      if (h.powerDeviceId) wanted.push({ deviceId: h.powerDeviceId, capabilityId: 'measure_power' });
+    }
     if (this.config.capacity.plantDeviceId) wanted.push({ deviceId: this.config.capacity.plantDeviceId, capabilityId: 'measure_power' });
     this.deps.gateway.syncSubscriptions(wanted, (deviceId, capabilityId, value) => this.onCapability(deviceId, capabilityId, value));
   }
@@ -1152,8 +1164,139 @@ export class Director {
     return idle ? full * 0.3 : full;
   }
 
-  private shedZones(): ShedZoneInfo[] {
+  // ───────────────────────── hot water heaters ─────────────────────────
+
+  /** kW the element frees when it is switched off: the meter if there is one, otherwise the number the user gave. */
+  private heaterKw(h: WaterHeaterConfig): number {
+    const m = h.powerDeviceId ? this.deps.gateway.getDevice(h.powerDeviceId) : undefined;
+    if (m && m.available && typeof m.values.measure_power === 'number') return Math.max(0, (m.values.measure_power as number) / 1000);
+    return h.nominalKw;
+  }
+
+  /** The heaters as loads the power guard can switch off. */
+  private heaterLoads(): ShedZoneInfo[] {
+    const now = this.now();
     const out: ShedZoneInfo[] = [];
+    for (const h of this.config.waterHeaters) {
+      if (!h.deviceId) continue;
+      const dev = this.deps.gateway.getDevice(h.deviceId);
+      const rt = this.rt.heaters[h.id] ?? freshHeaterRuntime();
+      const on = dev?.values.onoff === true;
+      out.push({
+        id: heaterShedId(h.id),
+        kind: 'heater',
+        name: h.name,
+        heatingType: 'electric',
+        preset: 'low',
+        mode: 'home',
+        unshedTarget: 1,
+        minTemp: 0,
+        roomTemp: null,
+        shed: { enabled: true, priority: h.priority, maxMinutes: h.maxOffMinutes, defaultsVersion: 2, maxDropC: 0, nominalKw: h.nominalKw, lagMinutes: 0 },
+        estKw: rt.offByUs ? h.nominalKw : this.heaterKw(h),
+        lagMin: 0,
+        // unavailable, already off by hand, or it has not been on as long as it was off last time
+        protectedRoom: !dev || !dev.available || (!on && !rt.offByUs) || !canShed(rt, now),
+        occupiedMicro: false,
+      });
+    }
+    return out;
+  }
+
+  private heaterFailedAt = new Map<string, number>();
+
+  private async setHeater(h: WaterHeaterConfig, on: boolean): Promise<boolean> {
+    try {
+      await this.deps.gateway.setCapability(h.deviceId as string, 'onoff', on);
+      return true;
+    } catch (err) {
+      const now = this.now();
+      if (now - (this.heaterFailedAt.get(h.id) ?? 0) > 5 * MIN) {
+        this.heaterFailedAt.set(h.id, now);
+        this.eventLog.add('heater', t(this.lang(), 'heater.log.failed', { name: h.name, to: on ? (this.lang() === 'no' ? 'på' : 'on') : this.lang() === 'no' ? 'av' : 'off', error: (err as Error).message }));
+      }
+      return false;
+    }
+  }
+
+  /** Switches the heaters off and on as the power guard decides, and logs why. */
+  private async applyWaterHeaters(now: number): Promise<void> {
+    const lang = this.lang();
+    const tz = this.deps.getTimezone();
+    const cap = this.guard.getSnapshot();
+    for (const h of this.config.waterHeaters) {
+      const rt = (this.rt.heaters[h.id] ??= freshHeaterRuntime());
+      if (!h.deviceId) continue;
+      const dev = this.deps.gateway.getDevice(h.deviceId);
+      if (!dev || !dev.available) continue;
+      const shed = this.guard.getShed(heaterShedId(h.id)) !== null;
+      const on = dev.values.onoff === true;
+      if (shed) {
+        if (!rt.offByUs) {
+          if (!on) continue; // somebody switched it off already
+          if (await this.setHeater(h, false)) {
+            rt.offByUs = true;
+            rt.offSince = now;
+            rt.offNowKw = cap.currentKw;
+            rt.offAvgKw = cap.projectedKw;
+            rt.offLimitKw = cap.limitKw;
+            const f = (n: number | null) => (n === null ? '–' : lang === 'no' ? String(n).replace('.', ',') : String(n));
+            this.eventLog.add('heater', t(lang, 'heater.log.off', { name: h.name, now: f(cap.currentKw), avg: f(cap.projectedKw), limit: f(cap.limitKw) }));
+          }
+        } else if (on) await this.setHeater(h, false); // switched on by hand while it should be off
+      } else if (rt.offByUs) {
+        if (await this.setHeater(h, true)) {
+          const offMs = now - (rt.offSince ?? now);
+          rt.lastOffMs = Math.min(Math.max(0, offMs), h.maxOffMinutes * 60000);
+          rt.onSince = now;
+          rt.onReason = offMs >= h.maxOffMinutes * 60000 - 90000 ? 'maxTime' : cap.active ? 'restore' : 'inactive';
+          rt.onAvgKw = cap.projectedKw;
+          rt.onLimitKw = cap.limitKw;
+          rt.offByUs = false;
+          rt.offSince = null;
+          const reason = explainHeater(h, rt, { now, tz, lang, on: true, available: true })[0];
+          this.eventLog.add('heater', t(lang, 'heater.log.on', { name: h.name, min: Math.round(offMs / MIN), reason }));
+        }
+      }
+    }
+  }
+
+  /** What the settings page shows for each heater: state, kW and why (with the house's power and the times). */
+  private heaterSnapshots() {
+    const now = this.now();
+    const tz = this.deps.getTimezone();
+    const lang = this.lang();
+    return this.config.waterHeaters.map((h) => {
+      const dev = h.deviceId ? this.deps.gateway.getDevice(h.deviceId) : undefined;
+      const rt = this.rt.heaters[h.id] ?? freshHeaterRuntime();
+      const on = dev && typeof dev.values.onoff === 'boolean' ? (dev.values.onoff as boolean) : null;
+      const available = !!dev && dev.available;
+      return {
+        id: h.id,
+        name: h.name,
+        available,
+        on,
+        offByUs: rt.offByUs,
+        kw: Math.round(this.heaterKw(h) * 10) / 10,
+        lines: explainHeater(h, rt, { now, tz, lang, on, available }),
+      };
+    });
+  }
+
+  /** A heater that is removed, or gets another switch, must not stay switched off. */
+  private async releaseHeaters(previous: WaterHeaterConfig[], next: WaterHeaterConfig[]): Promise<void> {
+    for (const old of previous) {
+      const now = next.find((n) => n.id === old.id);
+      const rt = this.rt.heaters[old.id];
+      if (!rt) continue;
+      if (now && now.deviceId === old.deviceId) continue;
+      if (rt.offByUs && old.deviceId) await this.setHeater(old, true);
+      delete this.rt.heaters[old.id];
+    }
+  }
+
+  private shedZones(): ShedZoneInfo[] {
+    const out: ShedZoneInfo[] = this.heaterLoads();
     for (const z of this.config.zones) {
       const d = this.lastDecision.get(z.id);
       if (!z.enabled || !d) continue;

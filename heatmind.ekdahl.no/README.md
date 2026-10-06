@@ -2,6 +2,18 @@
 
 Smart room-by-room heating for Homey Pro (SDK v3, TypeScript). Saves energy by lowering temperatures when they are not needed, and keeps the home below your monthly power limit (Norwegian capacity tariff, "kapasitetsledd"). Heatmind always learns how fast each room warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature, and uses that actively to start heating in time, so a room is warm at the hour you set, not just starting to warm up.
 
+## What it does
+
+- **Sets the wanted temperature** on the thermostats you already have, room by room and hour by hour, with a table for weekdays and one for weekends. The hour in the table is when the room must *be* warm: Heatmind starts early enough, using what it has learned about the room.
+- **Learns every room**: how fast it warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature. Learning is always on and used actively, for every preheat.
+- **Follows who is home**: people from Homey users, presence devices or by hand, visits on a pattern (for example custody weeks, odd or even weeks) and a house mode with Home, Away and Holiday. Rooms can follow the house, specific people or motion.
+- **Explains everything**: every room shows its temperature as a sum (plan, weather, price, power limit, result) under "Why this temperature?", and the Log says why every change was made.
+- **Detects open windows**, from a window sensor or, in rooms without one, from a fast temperature fall (the Log says how big the fall was).
+- **Keeps the home under the power limit** (capacity tariff): it lowers rooms nobody is in first, then switches off the **hot water tank**, then lowers rooms in a fixed order (high, medium, low thermal storage) and brings them back in the opposite order. The tank always gets hot water: it is on as long as it was off, and never off longer than you allow.
+- **Uses the power price**: stores heat when power is cheap in rooms with high thermal storage, and estimates your savings.
+- **Follows Homey**: devices you remove disappear from the rooms, new thermostats are active from the start, and new window and motion sensors are added to their room.
+- **A Help tab** in the settings and this README (English and Norwegian) describe all of it.
+
 ## Quick start
 
 1. Install the app and open its settings. The setup guide lists your zones with thermostats, your people and your energy meter.
@@ -16,7 +28,7 @@ The same text is on the **Help** tab in the settings (Norwegian version: [README
 
 ### How Heatmind works
 
-Heatmind sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself. Every minute (and whenever something changes) it works out the right temperature for every room and explains why.
+Heatmind sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself, with one exception: the heating element of a hot water tank, which it can switch off for a while to keep the house under the power limit (see "Hot water tank"). Every minute (and whenever something changes) it works out the right temperature for every room and explains why.
 
 The wanted temperature starts from who is home, the room's own table for the hour of the day and the weather, and is then adjusted for preheating before an arrival, cheap or expensive power, open windows, the power limit and anything you set by hand.
 
@@ -24,7 +36,7 @@ Heatmind only heats. If a room is warmer than wanted, it simply does not heat it
 
 Under "Why this temperature?" the temperature is worked out as a **sum**, one line per step: the plan from the table, then what the weather, price, power limit or a window added or took away, and the result that is set on the thermostat. Mild weather lowers the plan and cold weather raises it, following the weather curve under Setup. The plan is named after what decided it: **Home plan**, **Away plan**, **Holiday plan**, or **Motion plan** for a room that follows motion (Away plan, no motion when there is none). Only what the sum does not already say is listed besides it, for example who is home for a room that follows people, a house mode you set yourself, or a mode you chose on the room.
 
-The **Overview** shows the house mode, who is home, the power situation, savings and one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.
+The **Overview** shows the house mode, who is home, the power situation, savings and the hot water tank (state and why), one card for every room with the temperature now, the wanted temperature and a short reason. Open "Why this temperature?" for the full chain.
 
 ### People and the house mode
 
@@ -92,9 +104,27 @@ The reason and the log say how big the fall was, for example "Open window (tempe
 
 Your grid fee depends on the highest hourly average power on the three highest days of the month. Set the limit per month (default 10 kW November–March and 5 kW the rest of the year) and your tariff steps (defaults are Lede's prices including VAT). A step starts at its From value and ends just below the next one.
 
-When the hour is heading above the limit, Heatmind lowers rooms for a short time and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered. You can set a priority per room.
+When the hour is heading above the limit, Heatmind lowers rooms for a short time, switches off the hot water tank, and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered.
+
+**The order is fixed unless you change it**: first rooms nobody is in (Away or Holiday), then the hot water tank, then rooms with **high** thermal storage, then **medium**, then **low**, and last rooms that follow motion with someone in them. Among rooms of the same kind they are sorted by disadvantage per freed kW, which in practice means the one that frees the most power goes first. Everything comes back in exactly the opposite order: low storage first, the hot water tank last. A **priority** number on a room or on the tank replaces its place in the order (rooms go from 0.5 to 5 and a lower number goes off earlier; the tank is 0.75 when the priority is empty).
 
 Water floors react slowly: lowering a room does not cut the heat pump power at once, only after the pump no longer has to heat it. The delay setting tells the guard how long that takes. If the thermostat does not measure its own power, the kW number you give is used to estimate how much a room can save.
+
+### Hot water tank
+
+Heatmind can switch the heating element of your hot water tank off for a while when the house draws too much power. Hot water keeps for hours, so it is a better load to take off than a room. Add it under Rooms with **Add hot water tank**, and **Remove hot water tank** gives it back to you.
+
+Pick the **switch or socket** that powers the element; the list shows when each device was last seen. If the element has a power meter you can pick it too. Without a meter, type the **power in kW** the element draws when it heats (default 2 kW): Heatmind uses that number to know how much switching it off saves.
+
+**Priority**: empty (the default) means the tank is switched off right after the rooms nobody is in and before every room someone may use, and switched on again just before those rooms. A number puts it among the rooms, which go from 0.5 to 5: a lower number goes off earlier.
+
+Two rules make sure you always have hot water:
+
+- **Longest time off in a row** (default 240 minutes, 4 hours): after that the element is switched on again, even if the power is still high.
+- **It stays on as long as it was off**: when the element has been off for 50 minutes it must then be on for at least 50 minutes before it can be switched off again.
+Heatmind only switches on what it has switched off itself. If you switch the element off by hand it is left alone, and it is never switched off while the switch is unavailable.
+
+The Overview shows the tank with its state and why. When it is off it says when it went off and what the house was drawing (now, the expected hour average and the limit), and when it will be on again at the latest. When it is on after a stop it says why it came on and when it may be switched off again. Every switch off and on is also written to the Log with the same information.
 
 ### Price, savings and heat pump
 
@@ -143,7 +173,7 @@ Optionally add the **Heatmind house** device and a **Room** device for each room
 
 ### Log, backup and the setup guide
 
-The **Log** records every change of a room's set temperature and why, and can be downloaded as CSV. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
+The **Log** records every change of a room's set temperature and why, every time the hot water tank is switched off or on (with the house's power), and problems with switching it, and can be downloaded as CSV. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
 
 <!-- guide:end -->
 

@@ -477,6 +477,122 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('switches the hot water heater off first when the house draws too much, logs why, and keeps it on as long as it was off', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.zones[0].heatingType = 'electric';
+      c.zones[0].shed.nominalKw = 2;
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', name: 'Bereder bryter', capabilities: ['onoff'], values: { onoff: true } });
+    });
+    await director.start();
+    expect(director.getStatus().waterHeaters[0].lines[0]).toMatch(/switched off early/); // never switched off yet
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+    const off = director.getLog().find((e) => e.text.includes('Bereder: switched off'));
+    expect(off?.text).toMatch(/The house draws 9 kW, expected hour average .* kW, limit 5 kW/);
+    const why = director.getStatus().waterHeaters[0].lines;
+    expect(why[0]).toMatch(/Off since .*: the house was drawing 9 kW/);
+    expect(why[1]).toMatch(/Back on at .* at the latest \(at most 240 min off\)/);
+    // the power falls: it comes on again, and says why
+    for (let i = 0; i < 60 && gw.getDevice('wh')!.values.onoff !== true; i++) {
+      gw.emit('meter', 'measure_power', 500);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    expect(director.getLog().some((e) => /Bereder: switched on again after \d+ min off\. On since/.test(e.text))).toBe(true);
+    const after = director.getStatus().waterHeaters[0].lines;
+    expect(after[0]).toMatch(/^On since .*: the expected hour average fell/);
+    expect(after[1]).toMatch(/It was off for \d+ min, so it stays on until/);
+    // high power again straight away: it has not been on as long as it was off, so it stays on
+    for (let i = 0; i < 2; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(20000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    director.stop();
+  });
+
+  it('brings the heater back after the longest time off, even when the power stays high, and then keeps it on as long', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 60 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', capabilities: ['onoff'], values: { onoff: true } });
+    });
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+    for (let i = 0; i < 70 && gw.getDevice('wh')!.values.onoff !== true; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(60000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    expect(director.getStatus().waterHeaters[0].lines[0]).toMatch(/it had been off for the longest allowed time \(60 min\)/);
+    expect(director.getStatus().waterHeaters[0].lines[1]).toMatch(/It was off for 6\d min, so it stays on until/);
+    // it stays on while the 60 minutes it was off have not passed, whatever the power does
+    for (let i = 0; i < 50; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(60000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    director.stop();
+  });
+
+  it('only switches a heater off for real: unavailable, switched off by hand or without a switch', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }, { id: 'w2', name: 'Ingen bryter', deviceId: null, powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', capabilities: ['onoff'], values: { onoff: false } }); // somebody switched it off
+    });
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(director.getLog().some((e) => e.text.includes('Bereder'))).toBe(false);
+    const st = director.getStatus().waterHeaters;
+    expect(st[0].lines[0]).toMatch(/switched off by hand/);
+    expect(st[1].lines[0]).toMatch(/No switch is picked/);
+    director.stop();
+  });
+
+  it('turns a heater on again when it is removed or gets another switch while it is off', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', capabilities: ['onoff'], values: { onoff: true } });
+    });
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.waterHeaters = [];
+    await director.saveConfig(cfg);
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    director.stop();
+  });
+
   it('stores heat in cheap hours for rooms that opted in (spot price)', async () => {
     const prices = Array.from({ length: 24 }, (_, h) => (h < 6 ? 0.4 : h < 12 ? 1.0 : 1.6));
     const day = (h: number) => `2026-01-14T${String(h).padStart(2, '0')}:00:00+01:00`;

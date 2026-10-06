@@ -195,6 +195,10 @@ function viewOverview() {
   html += capacityCard(st);
   html += savingsCard(st);
   html += curvesCard();
+  if ((st.waterHeaters || []).length) {
+    html += `<h2>${esc(T('ui.heater.title'))}</h2>` + st.waterHeaters.map((w) => `<div class="card"><div class="row"><b class="grow">${esc(w.name)}</b>${w.on === null ? '' : `<span class="badge ${w.on ? 'ok' : 'warn'}">${esc(T(w.on ? 'ui.heater.on' : 'ui.heater.off'))}</span>`}<span class="muted">${w.kw} kW</span></div>
+      <div class="muted">${esc(w.lines[0] || '')}</div>${w.lines.length > 1 ? `<details data-why="heater-${esc(w.id)}" ${S.openWhy['heater-' + w.id] ? 'open' : ''}><summary class="muted">${esc(T('ui.why'))}</summary><ul class="reason">${w.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : ''}</div>`).join('');
+  }
   html += `<h2>${esc(T('ui.rooms'))}</h2>`;
   if (!st.zones.some((x) => x.enabled)) html += `<div class="card muted">${esc(T('ui.noRooms'))}</div>`;
   for (const z of st.zones.filter((x) => x.enabled)) {
@@ -428,6 +432,26 @@ function trend(snap) {
 }
 
 const zoneOptions = () => S.disc.zones;
+/** A hot water heater: picked like a room, switched off by the power guard (first by default) and back on in time. */
+function heaterCard(w, i) {
+  const open = S.openHeater === w.id; const p = `waterHeaters.${i}`;
+  const live = S.status && (S.status.waterHeaters || []).find((x) => x.id === w.id);
+  let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleHeater" data-id="${esc(w.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(w.name)}</b>${live && live.on !== null ? `<span class="badge ${live.on ? 'ok' : 'warn'}">${esc(T(live.on ? 'ui.heater.on' : 'ui.heater.off'))}</span>` : ''}</div>`;
+  if (live && live.lines[0]) h += `<div class="muted">${esc(live.lines[0])}</div>`;
+  if (!open) return h + '</div>';
+  const switches = (S.disc.switches || []).map((d) => [d.id, devLabel(d, true)]);
+  const meters = (S.disc.powerDevices || []).map((d) => [d.id, devLabel(d, true)]);
+  const known = (id, list) => (id && !list.some(([v]) => v === id) ? [[id, T('ui.deviceGone')]] : []);
+  h += `<div class="row"><label class="field grow"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(w.name)}"></label></div>
+    <div class="row"><label class="field grow"><span>${esc(T('ui.heater.switch'))}</span>${sel(p + '.deviceId', w.deviceId || '', [['', T('ui.pickSource')], ...known(w.deviceId, switches), ...switches], 'nullstr')}</label></div>
+    <div class="row"><label class="field grow"><span>${esc(T('ui.heater.meter'))}</span>${sel(p + '.powerDeviceId', w.powerDeviceId || '', [['', T('ui.none')], ...known(w.powerDeviceId, meters), ...meters], 'nullstr')}</label></div>
+    <div class="row"><label class="field"><span>${esc(T('ui.heater.kw'))}</span>${num(p + '.nominalKw', w.nominalKw, 'step="0.1" min="0.1" max="20"')}</label>
+      <label class="field"><span>${esc(T('ui.heater.priority'))}</span>${num(p + '.priority', w.priority, 'step="0.1" min="0" max="100" placeholder="1"', true)}</label>
+      <label class="field"><span>${esc(T('ui.heater.maxOff'))}</span>${num(p + '.maxOffMinutes', w.maxOffMinutes, 'step="10" min="10" max="1440"')}</label></div>
+    <div class="row"><button class="danger ${S.armed === 'heater' + i ? 'arm' : ''}" data-act="rmheater" data-heater="${i}">${esc(S.armed === 'heater' + i ? T('ui.confirmRemove') : T('ui.heater.remove'))}</button></div>`;
+  return h + '</div>';
+}
+
 function viewRooms() {
   const cfg = S.config; let html = ``;
   cfg.zones.forEach((z, i) => { if (z.thermostats.length > 0 && z.enabled) html += roomCard(z, i); }); // never a room without a thermostat
@@ -437,6 +461,7 @@ function viewRooms() {
   const addRow = (name, n, attrs) => `<div class="row"><span class="grow">${esc(name)} <span class="muted">(${n} ${esc(T('ui.thermostats'))})</span></span><button ${attrs}>${esc(T('ui.addRoom'))}</button></div>`;
   html += off.map(([z]) => addRow(z.name, z.thermostats.length, `data-act="enableroom" data-id="${esc(z.id)}"`)).join('') + free.map((d) => addRow(d.name, d.thermostats.length, `data-act="addroom" data-id="${esc(d.id)}"`)).join('');
   if (!off.length && !free.length) html += `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
+  html += `<h2>${esc(T('ui.heater.title'))}</h2>` + (cfg.waterHeaters || []).map((w, i) => heaterCard(w, i)).join('') + `<div class="row"><button data-act="addheater">${esc(T('ui.heater.add'))}</button></div>`;
   return html;
 }
 
@@ -643,6 +668,9 @@ document.addEventListener('click', async (ev) => {
     if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); } renderView(); return; }
     if (act === 'togglePerson') { S.openPerson = S.openPerson === el.dataset.id ? null : el.dataset.id; renderView(); return; }
     if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; renderView(); renderSaveBar(); return; }
+    if (act === 'toggleHeater') { S.openHeater = S.openHeater === el.dataset.id ? null : el.dataset.id; renderView(); return; }
+    if (act === 'addheater') { const id = 'w' + uid(); S.config.waterHeaters = S.config.waterHeaters || []; S.config.waterHeaters.push({ id, name: T('ui.heater.defaultName'), deviceId: null, powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }); S.openHeater = id; renderView(); renderSaveBar(); return; }
+    if (act === 'rmheater') { if (S.armed === 'heater' + el.dataset.heater) { S.config.waterHeaters.splice(el.dataset.heater, 1); S.armed = null; S.openHeater = null; } else { S.armed = 'heater' + el.dataset.heater; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
     if (act === 'enableroom') { const z = S.config.zones.find((x) => x.id === el.dataset.id); if (z) { z.enabled = true; S.openRoom = z.id; } renderView(); renderSaveBar(); return; }
     if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones[el.dataset.room].enabled = false; S.armed = null; S.openRoom = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
     if (act === 'personpresent') { await api('POST', '/person-present', { personId: el.dataset.personId, present: v === 'true' }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }
