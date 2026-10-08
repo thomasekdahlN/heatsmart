@@ -46,6 +46,12 @@ module.exports = {
     if (!ok) throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.unknownZone'));
     return { ok: true };
   },
+  async exportHistory({ homey }: { homey: any }) {
+    return (await director(homey)).exportHistoryCsv();
+  },
+  async exportSun({ homey }: { homey: any }) {
+    return (await director(homey)).exportSunCsv();
+  },
   async exportLog({ homey }: { homey: any }) {
     return (await director(homey)).exportLogCsv();
   },

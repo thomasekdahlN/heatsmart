@@ -195,7 +195,7 @@ Optionally add the **HeatSmart house** device and a **Room** device for each roo
 
 ### Log, backup and the setup guide
 
-The **Log** records every change of a room's set temperature and why, every time the hot water tank is switched off or on (with the house's power), and problems with switching it, and can be downloaded as CSV. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
+The **Log** records every change of a room's set temperature and why, every time the hot water tank is switched off or on (with the house's power), and problems with switching it, and can be downloaded as CSV. Next to it you can download the **room history** (one row per room per hour for up to four months: temperature, target, outdoor temperature, how much of the hour the heat was on, and the sunlight on the windows) and the **sun forecast history** (direct and diffuse sunlight per hour) as CSV files for a spreadsheet. With Norwegian as the app language the files use semicolons and decimal commas, otherwise commas and decimal points; times are in the Homey's time zone. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
 
 <!-- guide:end -->
 

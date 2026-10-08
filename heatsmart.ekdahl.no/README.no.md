@@ -197,6 +197,6 @@ Legg eventuelt til **HeatSmart hus**-enheten og en **Rom**-enhet per rom i Homey
 
 ### Logg, sikkerhetskopi og oppsettguide
 
-**Logg** viser hver endring av et roms satte temperatur og hvorfor, hver gang varmtvannsberederen slås av eller på (med husets effekt), og feil ved å slå den av eller på, og kan lastes ned som CSV. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.
+**Logg** viser hver endring av et roms satte temperatur og hvorfor, hver gang varmtvannsberederen slås av eller på (med husets effekt), og feil ved å slå den av eller på, og kan lastes ned som CSV. Ved siden av kan du laste ned **romhistorikken** (én rad per rom per time i opptil fire måneder: temperatur, mål, utetemperatur, hvor mye av timen varmen var på, og sollyset på vinduene) og **historikken for solprognosen** (direkte og diffust sollys per time) som CSV-filer til et regneark. Med norsk som appspråk bruker filene semikolon og desimalkomma, ellers komma og desimalpunktum; tidene er i Homeys tidssone. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.
 
 <!-- guide:end -->

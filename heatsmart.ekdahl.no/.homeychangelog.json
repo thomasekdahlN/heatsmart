@@ -17,5 +17,9 @@
   "0.7.1": {
     "en": "Room history and the sun forecast are kept for four months in a rolling window (hourly summaries, a few megabytes in all); the model is still fitted on the last 14 days.",
     "no": "Romhistorikk og solprognose lagres i fire måneder i et rullerende vindu (timessammendrag, noen få megabyte til sammen); modellen tilpasses fortsatt på de siste 14 dagene."
+  },
+  "0.7.2": {
+    "en": "Download the room history and the sun forecast history (four months) as CSV from the Log tab.",
+    "no": "Last ned romhistorikken og historikken for solprognosen (fire måneder) som CSV fra Logg-fanen."
   }
 }

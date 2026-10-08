@@ -174,6 +174,11 @@ export class SolarService {
     return verticalIrradiance(dni, dhi, pos.elevation, pos.azimuth, facingDeg) / 1000;
   }
 
+  /** Every hour kept (up to four months): [seconds since epoch, direct normal W/m², diffuse W/m²]. */
+  hourly(): Array<[number, number, number]> {
+    return this.saved.series.map((e) => [e[0], e[1], e[2]]);
+  }
+
   snapshot(): SolarSnapshot {
     return {
       status: this.status,

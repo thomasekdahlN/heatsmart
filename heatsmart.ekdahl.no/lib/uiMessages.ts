@@ -317,4 +317,6 @@ export const UI_MESSAGES: Messages = {
   'ui.model.sun': { en: 'The sun warms this room {s}°C per hour in full sunshine on the windows ({n} sunny periods learned from).', no: 'Sola varmer dette rommet {s}°C per time i full sol på vinduene (lært fra {n} soleperioder).' },
   'ui.solar.down': { en: 'The sun forecast is not available ({error}). HeatSmart runs without it and tries again at {next} at the earliest.', no: 'Solprognosen er ikke tilgjengelig ({error}). HeatSmart kjører uten den og prøver igjen tidligst {next}.' },
   'ui.solar.noLocation': { en: 'The sun forecast needs a location: set it in Homey (Settings, General, Location).', no: 'Solprognosen trenger en posisjon: sett den i Homey (Innstillinger, Generelt, Posisjon).' },
+  'ui.export.history': { en: 'Download room history (4 months, CSV)', no: 'Last ned romhistorikk (4 måneder, CSV)' },
+  'ui.export.sun': { en: 'Download sun forecast history (4 months, CSV)', no: 'Last ned solprognose-historikk (4 måneder, CSV)' },
 };

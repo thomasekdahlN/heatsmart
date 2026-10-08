@@ -622,7 +622,7 @@ function viewClimate() {
 }
 
 function viewLog() {
-  const tools = `<div class="row"><button data-act="exportlog">${esc(T('ui.export.log'))}</button></div>`;
+  const tools = `<div class="row"><button data-act="exportlog">${esc(T('ui.export.log'))}</button><button data-act="exporthistory">${esc(T('ui.export.history'))}</button><button data-act="exportsun">${esc(T('ui.export.sun'))}</button></div>`;
   if (!S.log.length) return tools + `<div class="muted">${esc(T('ui.logEmpty'))}</div>`;
   return tools + `<table>${S.log.map((e) => `<tr><td class="muted">${fmtDateTime(e.t)}</td><td>${esc(e.text)}</td></tr>`).join('')}</table>`;
 }
@@ -705,6 +705,8 @@ document.addEventListener('click', async (ev) => {
     if (act === 'rmsched') { S.config.persons[el.dataset.person].schedule.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
     if (act === 'addexc') { const d = todayStr(); S.config.persons[el.dataset.person].exceptions.push({ id: 'x' + uid(), from: d, to: d, present: true }); renderView(); renderSaveBar(); return; }
     if (act === 'rmexc') { S.config.persons[el.dataset.person].exceptions.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
+    if (act === 'exporthistory') { const r = await api('GET', '/export-history'); download(r.filename, r.content, 'text/csv'); return; }
+    if (act === 'exportsun') { const r = await api('GET', '/export-sun'); download(r.filename, r.content, 'text/csv'); return; }
     if (act === 'exportlog') { const r = await api('GET', '/export-log'); download(r.filename, r.content, 'text/csv'); return; }
     if (act === 'exportcfg') { download('heatsmart-settings.json', JSON.stringify(S.saved, null, 2), 'application/json'); return; }
     if (act === 'setup') { S.wiz = { step: 0, rooms: {}, users: {}, devices: {}, price: null, meter: '', limit: 10 }; S.tab = 'setup'; S.disc = await api('GET', '/discovery'); render(); return; }

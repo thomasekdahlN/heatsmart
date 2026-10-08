@@ -125,5 +125,7 @@ export const RUNTIME_MESSAGES: Messages = {
   'flow.noRoom': { en: 'No room selected', no: 'Ingen rom valgt' },
   'flow.noPerson': { en: 'No person selected', no: 'Ingen person valgt' },
   'flow.invalidTime': { en: 'Invalid time', no: 'Ugyldig klokkeslett' },
+  'csv.history.header': { en: 'time ({tz}),room,room temperature °C,target °C,outdoor °C,heat on % of the hour,sunlight on the windows W/m²', no: 'tid ({tz}),rom,romtemperatur °C,mål °C,ute °C,varme på % av timen,sollys på vinduene W/m²' },
+  'csv.sun.header': { en: 'time ({tz}),direct sunlight W/m²,diffuse sunlight W/m²', no: 'tid ({tz}),direkte sollys W/m²,diffust sollys W/m²' },
   'csv.header': { en: 'time ({tz}),text', no: 'tid ({tz}),tekst' },
 };

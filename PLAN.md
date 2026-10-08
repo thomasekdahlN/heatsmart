@@ -1,11 +1,11 @@
 # HeatSmart: specification and implementation (as built)
 
-Status: **v0.7.1, 2026-10-08.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.7.2, 2026-10-08.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatsmart`, Homey Pro (local platform), Apps SDK v3, TypeScript, permission `homey:manager:api`.
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
 - Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not yet published in the Homey App Store (see section 1c).
-- Tests: 202 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 203 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -319,6 +319,7 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 - **Forecast** (`lib/solar/SolarService.ts`): Open-Meteo hourly `direct_normal_irradiance_instant` and `diffuse_radiation_instant` (yesterday and two days ahead, GMT, no key), coordinates rounded to 2 decimals. **At most one call every 6 hours**, counted from the last attempt whether it answered or not, and kept across restarts (stored under the `solar` setting); no call at all unless an enabled room has a direction. The forecast is judged valid for 30 hours. **The hourly sunlight is kept for 4 months** in the same rolling way (new hours replace old ones with the same time, hours older than 120 days go, about 70 KB; the lookup is a binary search and two hours more than 3 h apart are not joined).
 - **From forecast to a window** (`lib/solar/sun.ts`): sun position from time and the Homey's location (NOAA's simple algorithm); the window gets `DNI · max(0, cos(elevation) · cos(sun azimuth − facing)) + ½ · diffuse` (W/m² on a vertical surface; kW/m² in the model).
 - **Learning**: every 5-minute sample stores the sunlight on the room's windows (W/m², null when unknown); the hourly fit adds a third regressor, ridge towards 0, clamped to 0–8 °C/h per kW/m², and the term is only used with at least 20 sunny 30-minute windows (otherwise S = 0 and the fit is the same as before).
+- **Export**: the Log tab has two more downloads next to the log: `GET /export-history` (one row per room per hour for the four months: time, room, temperature, target, outdoor, share of the hour with heat on, sunlight) and `GET /export-sun` (hour, direct and diffuse sunlight), as CSV in the Homey's time zone; semicolons and decimal commas when the app language is Norwegian, commas and points otherwise.
 - **Use** (only when the forecast is available and S > 0): preheat lead time is simulated in 5-minute steps with the sunshine on the way (`hoursToReachWithSun`); and in Home mode the room's temperature with the heat off over the next 3 hours (`freeRunPeak`) is compared with the target: if it would end above target + 0.2, the target is lowered by the excess, at most 1 °C and not below the room minimum (reason "Sun on its way: no extra heat needed", a line in the sum). Never in Boost, Away, Holiday or preheat.
 - **When the forecast is down** the room is decided exactly as without it: no sun lines, the old preheat formula. The overview shows a warning with when the next attempt may be made, the Log gets "The sun forecast is not available (...)" and, once per outage, a Homey notification; a log line says when it is back. A missing location gives its own message.
 

@@ -1,6 +1,6 @@
 {
   "id": "no.ekdahl.heatsmart",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -71,6 +71,14 @@
     "getLog": {
       "method": "GET",
       "path": "/log"
+    },
+    "exportHistory": {
+      "method": "GET",
+      "path": "/export-history"
+    },
+    "exportSun": {
+      "method": "GET",
+      "path": "/export-sun"
     },
     "exportLog": {
       "method": "GET",

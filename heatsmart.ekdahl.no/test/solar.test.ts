@@ -200,7 +200,7 @@ describe('the sun in the app', () => {
 
   const timers: Timers = { setTimeout: (f, m) => setTimeout(f, m), clearTimeout: (h) => clearTimeout(h), setInterval: (f, m) => setInterval(f, m), clearInterval: (h) => clearInterval(h) };
 
-  function build(facing: ZoneConfig['facing'], fetchOk: boolean) {
+  function build(facing: ZoneConfig['facing'], fetchOk: boolean, lang: 'en' | 'no' = 'en') {
     const gw = new FakeGateway();
     gw.addZone('living', 'Living');
     gw.addThermostat('t1', 'living', 18, 20);
@@ -236,7 +236,7 @@ describe('the sun in the app', () => {
       solar,
       timers,
       getTimezone: () => TZ,
-      getLang: () => 'en',
+      getLang: () => lang,
       log: () => {},
       emit: (e) => events.push(e),
     });
@@ -268,6 +268,30 @@ describe('the sun in the app', () => {
     expect(down.director.getLog().some((e) => /sun forecast is not available \(timeout\)/.test(e.text))).toBe(true);
     expect(down.events.filter((e) => e.type === 'solar')).toEqual([{ type: 'solar', status: 'down', error: 'timeout' }]);
     down.director.stop();
+  });
+
+  it('exports the room history and the sun forecast history as tables (comma and point in English, semicolon and comma in Norwegian)', async () => {
+    const en = build('s', true);
+    await en.director.start();
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    const hist = en.director.exportHistoryCsv();
+    expect(hist.filename).toBe('heatsmart-history.csv');
+    const [head, ...rows] = hist.content.split('\n');
+    expect(head).toBe('time (Europe/Oslo),room,room temperature °C,target °C,outdoor °C,heat on % of the hour,sunlight on the windows W/m²');
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+    expect(rows[0]).toMatch(/^2026-04-10 1\d:00,"Living",20\.0,21\.0,/);
+    const sun = en.director.exportSunCsv();
+    expect(sun.content.split('\n')[0]).toBe('time (Europe/Oslo),direct sunlight W/m²,diffuse sunlight W/m²');
+    expect(sun.content.split('\n').length).toBe(1 + 73);
+    expect(sun.content.split('\n')[1]).toMatch(/^2026-04-09 \d\d:\d\d,500,80$/);
+    en.director.stop();
+    const no = build('s', true, 'no');
+    await no.director.start();
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    const h = no.director.exportHistoryCsv().content.split('\n');
+    expect(h[0]).toBe('tid (Europe/Oslo);rom;romtemperatur °C;mål °C;ute °C;varme på % av timen;sollys på vinduene W/m²');
+    expect(h[1]).toMatch(/^2026-04-10 1\d:00;"Living";20,0;21,0;/);
+    no.director.stop();
   });
 
   it('a room has a direction in its settings, none by default', () => {

@@ -668,6 +668,43 @@ export class Director {
   }
 
   /** The whole log as CSV (time in ISO format, local time zone offset omitted). */
+  /** Text as a table the owner's spreadsheet understands: Norwegian ones use semicolons and decimal commas, others commas and points. */
+  private tableFormat(): { sep: string; num: (n: number | null, decimals: number) => string; stamp: (ms: number) => string } {
+    const no = this.lang() === 'no';
+    const tz = this.deps.getTimezone();
+    return {
+      sep: no ? ';' : ',',
+      num: (n, decimals) => (n === null ? '' : no ? n.toFixed(decimals).replace('.', ',') : n.toFixed(decimals)),
+      stamp: (ms) => {
+        const p = localParts(ms, tz);
+        const two = (v: number) => String(v).padStart(2, '0');
+        return `${p.year}-${two(p.month)}-${two(p.day)} ${two(p.hour)}:${two(p.minute)}`;
+      },
+    };
+  }
+
+  /** The hourly history of every room for as far back as it is kept (four months), as a table. */
+  exportHistoryCsv(): { filename: string; content: string } {
+    const f = this.tableFormat();
+    const tz = this.deps.getTimezone();
+    const lines = [t(this.lang(), 'csv.history.header', { tz }).split(',').join(f.sep)];
+    for (const z of this.config.zones) {
+      for (const h of this.deps.learning.history(z.id)) {
+        lines.push([f.stamp(h.t), `"${z.name.replace(/"/g, '""')}"`, f.num(h.temp, 1), f.num(h.target, 1), f.num(h.outdoor, 1), h.heatShare === null ? '' : String(h.heatShare), h.sun === null ? '' : String(h.sun)].join(f.sep));
+      }
+    }
+    return { filename: 'heatsmart-history.csv', content: lines.join('\n') };
+  }
+
+  /** The hourly sun forecast kept (four months), as a table. */
+  exportSunCsv(): { filename: string; content: string } {
+    const f = this.tableFormat();
+    const tz = this.deps.getTimezone();
+    const lines = [t(this.lang(), 'csv.sun.header', { tz }).split(',').join(f.sep)];
+    for (const [sec, dni, dhi] of this.deps.solar?.hourly() ?? []) lines.push([f.stamp(sec * 1000), String(dni), String(dhi)].join(f.sep));
+    return { filename: 'heatsmart-sun.csv', content: lines.join('\n') };
+  }
+
   exportLogCsv(): { filename: string; content: string } {
     const tz = this.deps.getTimezone();
     const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
