@@ -31,7 +31,6 @@ export function ctx(over: Partial<EvalContext> = {}, zoneOver: Partial<ZoneConfi
     roomTemp: 20.5,
     roomTempAgeHours: 0.1,
     outdoor: { temp: null, avg7: null, stale: false },
-    forecastMax: null,
     windowActive: false,
     windowSince: null,
     modeOverride: null,

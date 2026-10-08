@@ -145,12 +145,6 @@ describe('pipeline: weather', () => {
     c.config = { ...c.config, climate: { ...c.config.climate, curve } };
     expect(evaluateZone(c).target).toBe(12);
   });
-  it('relaxes on warm forecast mornings (opt-in)', () => {
-    const c = ctx({ forecastMax: 20, now: at(2026, 6, 10, 9) }, { weather: { scale: 1, relaxOnWarmDays: true } });
-    expect(evaluateZone(c).target).toBe(20);
-    expect(evaluateZone(ctx({ forecastMax: 20, now: at(2026, 6, 10, 9) })).target).toBe(21);
-    expect(evaluateZone(ctx({ forecastMax: 20, now: at(2026, 6, 10, 15) }, { weather: { scale: 1, relaxOnWarmDays: true } })).target).toBe(21);
-  });
 });
 
 describe('pipeline: preheat', () => {

@@ -1,7 +1,7 @@
 import { formatAgoCompact } from '../lib/time';
 import { describe, expect, it } from 'vitest';
 import { detectFamily, roundToStep, suggestContactKind, suggestHeatingType } from '../lib/adapters/thermostat';
-import { curveOffset, seasonOffset, warmDayRelax } from '../lib/engine/climate';
+import { curveOffset, seasonOffset } from '../lib/engine/climate';
 import { newWindowRuntime, updateWindow } from '../lib/engine/window';
 import { parseMetForecast } from '../lib/climate/met';
 import { preheatLeadMs, zoneThermal } from '../lib/engine/thermal';
@@ -52,12 +52,6 @@ describe('climate math', () => {
     expect(seasonOffset(5)).toBe(0);
     expect(seasonOffset(12)).toBeCloseTo(-0.75);
     expect(seasonOffset(20)).toBe(-1.5);
-  });
-  it('warm day relax is morning only', () => {
-    expect(warmDayRelax(18, 9)).toBe(-1);
-    expect(warmDayRelax(18, 15)).toBe(0);
-    expect(warmDayRelax(10, 9)).toBe(0);
-    expect(warmDayRelax(null, 9)).toBe(0);
   });
 });
 

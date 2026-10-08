@@ -5,5 +5,9 @@
   },
   "0.6.0": {
     "en": "Warm at the hour you set, because it learns. A thermal model per room, fitted continuously from indoor, outdoor and wanted temperature, decides when heating must start. The hour in the table is when the room must be warm. A graph per room shows the model against reality."
+  },
+  "0.6.1": {
+    "en": "The room graphs show heat on the same way everywhere (an amber bar for the periods when the room calls for heat), and the help explains every line. The option to relax heating on warm days is gone.",
+    "no": "Romgrafene viser varme på samme måte overalt (en gul stolpe for periodene da rommet ber om varme), og hjelpen forklarer hver linje. Valget om å slakke på varmen på varme dager er fjernet."
   }
 }

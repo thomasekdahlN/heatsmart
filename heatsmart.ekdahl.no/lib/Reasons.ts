@@ -61,7 +61,7 @@ export function renderDecision(lang: Lang, d: Decision): RenderedDecision {
   if (head && d.headline > 0 && EXTRA.has(head.code)) parts.push(renderReason(lang, head));
   // what the sum already says is not repeated in the list of reasons: the plan (named after who decided it), the
   // weather, price, window, preheating, power limit, manual value and the limits
-  const inSum = new Set(['base', 'weather.offset', 'weather.relax', 'clamp.min', 'clamp.max', 'preheat', 'preheat.plan', 'price.cheap', 'price.expensive', 'window.open', 'window.drop', 'shed.capacity', 'manual.target', 'override.boost']);
+  const inSum = new Set(['base', 'weather.offset', 'clamp.min', 'clamp.max', 'preheat', 'preheat.plan', 'price.cheap', 'price.expensive', 'window.open', 'window.drop', 'shed.capacity', 'manual.target', 'override.boost']);
   // "Someone is home" and the motion reasons are what the name of the plan ("Home plan", "Motion plan") already says
   const implied = (r: Reason) => (r.code === 'rule.house' && r.params?.source !== 'forced') || /^rule\.micro\.(active|recent|idle|never|holiday)$/.test(r.code);
   const full = d.reasons.filter((r, i) => !inSum.has(r.code) && !(i === 0 && implied(r))).map((r) => renderReason(lang, r));

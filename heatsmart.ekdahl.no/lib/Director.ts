@@ -965,7 +965,6 @@ export class Director {
       roomTemp,
       roomTempAgeHours: tempAge,
       outdoor: { temp: outdoor.temp, avg7: outdoor.avg7, stale: outdoor.stale },
-      forecastMax: this.config.climate.useForecast ? this.deps.climate.getForecastMax() : null,
       windowActive: rt.window.active || dropActive,
       windowSince: rt.window.active ? rt.window.activeSince : dropSince,
       windowKind: rt.window.active ? 'contact' : 'drop',

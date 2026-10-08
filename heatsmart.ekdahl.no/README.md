@@ -72,7 +72,7 @@ A motion sensor that has reported motion for more than 30 minutes without lettin
 
 Each room has a minimum and maximum, and a temperature used while a window is open.
 
-The **weather curve** (Setup) raises the wanted temperature when it is cold outside and lowers it when it is mild, using the smoothed outdoor temperature. The seasonal shift follows the 7-day mean. On warm mornings the forecast can relax the wanted temperature a little. Away, Holiday and Boost are not changed by the weather.
+The **weather curve** (Setup) raises the wanted temperature when it is cold outside and lowers it when it is mild, using the smoothed outdoor temperature. The seasonal shift follows the 7-day mean. Away, Holiday and Boost are not changed by the weather.
 
 The outdoor temperature comes from the outdoor sensor you pick, with the MET Norway forecast (the data behind Yr) as a reserve when the sensor is missing or older than three hours. The forecast is also used for the warmest temperature of the next ten hours.
 
@@ -84,7 +84,14 @@ The outdoor temperature comes from the outdoor sensor you pick, with the MET Nor
 
 **Learning is always on and part of how every room is controlled; there is nothing to switch.** HeatSmart learns how fast each room warms up and cools down, from the room's own temperature, the wanted temperature and the outdoor temperature, and uses what it learns actively: for the start time of every preheat, for price coasting and for the power guard's estimates. One model per room, dT/dt = H·u − k·(T − outdoor), where T is the room temperature, u whether the room is heating, H how fast it warms at full heat and k how fast it loses heat. Every five minutes HeatSmart records the room temperature, the wanted temperature, the outdoor temperature and whether it is heating, and refits the model every hour. Newer data counts more (half-life one week). Until there is enough data with and without heating the thermal storage choice is used as the starting point; from then on the learned values take over and keep following the seasons.
 
-In the room settings, "What the room has learned" shows the model against the measured temperature over 48 hours and how many hours the room needs to warm up by outdoor temperature, so you can judge whether the model is right.
+The graphs on a room (**Last 24 hours**, and **What the room has learned** over 48 hours) draw these lines:
+
+- **Room** (solid line): the measured temperature.
+- **Target** (dashed blue): the temperature HeatSmart has set on the thermostat.
+- **Outdoor** (thin grey): the outdoor temperature.
+- **Model** (dashed purple, 48-hour graph): what the room model predicted from the heat and the outdoor temperature, restarted from the real temperature every 3 hours. The closer it follows the solid line, the better the model.
+- **Heat on** (the amber bar along the bottom): the periods when the room is calling for heat. It comes from the thermostat's own signal when it has one (its on/off or heating state, or a floor thermostat that draws power). If the thermostat gives no signal, a period counts as heat on when the room is more than 0.3 °C below the target. It does not measure how much heat is delivered, only whether heat is wanted.
+Flat lines are normal: when the room is at the target and the heat is off, everything runs level. The amber bar shows when heat is used, and the learning uses it to tell heating from cooling. Under the model graph, a second graph shows how many hours the room needs to warm up to 21 °C by outdoor temperature, so you can judge whether the model is right.
 
 ### Windows and doors
 

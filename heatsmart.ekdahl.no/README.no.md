@@ -74,7 +74,7 @@ En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe
 
 Hvert rom har minimum og maksimum, og en temperatur som brukes mens et vindu er åpent.
 
-**Værkurven** (Oppsett) hever ønsket temperatur når det er kaldt ute og senker den når det er mildt, ut fra glattet utetemperatur. Sesongskiftet følger 7-dagers snitt. På varme morgener kan prognosen slappe litt av på ønsket temperatur. Borte, Ferie og Boost påvirkes ikke av været.
+**Værkurven** (Oppsett) hever ønsket temperatur når det er kaldt ute og senker den når det er mildt, ut fra glattet utetemperatur. Sesongskiftet følger 7-dagers snitt. Borte, Ferie og Boost påvirkes ikke av været.
 
 Utetemperaturen kommer fra utesensoren du velger, med MET Norge-prognosen (dataene bak Yr) som reserve når sensoren mangler eller er eldre enn tre timer. Prognosen brukes også til høyeste temperatur de neste ti timene.
 
@@ -86,7 +86,14 @@ Utetemperaturen kommer fra utesensoren du velger, med MET Norge-prognosen (datae
 
 **Læring er alltid på og en del av styringen av hvert rom; det er ingenting å slå av.** HeatSmart lærer hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen, og bruker det aktivt: til starttidspunktet for all forvarming, til prisutnyttelse og til effektvaktens anslag. Én modell per rom, dT/dt = H·u − k·(T − ute), der T er romtemperaturen, u om rommet varmes, H hvor fort det varmes opp ved full varme og k hvor fort det mister varme. Hvert femte minutt lagrer HeatSmart romtemperatur, ønsket temperatur, utetemperatur og om det varmes, og tilpasser modellen hver time. Nyere data teller mer (halveringstid én uke). Til det er nok data med og uten varme brukes valget av varmelagring som utgangspunkt; deretter tar de lærte verdiene over og følger årstidene videre.
 
-I romoppsettet viser «Hva rommet har lært» modellen mot målt temperatur siste 48 timer og hvor mange timer rommet trenger for å varmes opp etter utetemperatur, så du kan vurdere om modellen stemmer.
+Grafene på et rom (**Siste 24 timer**, og **Hva rommet har lært** over 48 timer) tegner disse linjene:
+
+- **Rom** (hel linje): målt temperatur.
+- **Mål** (stiplet blå): temperaturen HeatSmart har satt på termostaten.
+- **Ute** (tynn grå): utetemperaturen.
+- **Modell** (stiplet lilla, 48-timersgrafen): det romsmodellen spådde ut fra varmen og utetemperaturen, startet på nytt fra den ekte temperaturen hver 3. time. Jo nærmere den følger den hele linjen, desto bedre er modellen.
+- **Varme på** (den gule stolpen nederst): periodene da rommet ber om varme. Den kommer fra termostatens eget signal når den har ett (av/på eller varmetilstand, eller en gulvtermostat som trekker effekt). Gir termostaten ikke signal, regnes en periode som varme på når rommet er mer enn 0,3 °C under målet. Den måler ikke hvor mye varme som leveres, bare om det er bedt om varme.
+Flate linjer er normalt: når rommet er på målet og varmen er av, går alt rett fram. Den gule stolpen viser når varme brukes, og læringen bruker den til å skille oppvarming fra nedkjøling. Under modellgrafen viser en ny graf hvor mange timer rommet trenger for å varmes opp til 21 °C etter utetemperatur, så du kan vurdere om modellen stemmer.
 
 ### Vinduer og dører
 

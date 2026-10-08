@@ -14,7 +14,7 @@ import {
 } from '../types';
 import { formatWhen, localParts } from '../time';
 import { homeSetpointAt } from './setpoints';
-import { curveOffset, seasonOffset, warmDayRelax } from './climate';
+import { curveOffset, seasonOffset } from './climate';
 import { preheatLeadMs, ThermalParams } from './thermal';
 import { mostPresent } from '../presence/PresenceModel';
 
@@ -33,7 +33,6 @@ export interface EvalContext {
   roomTemp: number | null;
   roomTempAgeHours: number | null;
   outdoor: { temp: number | null; avg7: number | null; stale: boolean };
-  forecastMax: number | null;
   windowActive: boolean;
   windowSince: number | null;
   /** how the open window was detected; defaults to a contact sensor */
@@ -210,14 +209,6 @@ export function evaluateZone(ctx: EvalContext): Decision {
         target += offset;
         steps.push({ kind: 'add', value: r1(offset), code: offset > 0 ? 'weather.cold' : 'weather.mild', params: { temp: r1(outdoor) } });
         reasons.push({ code: 'weather.offset', params: { temp: r1(outdoor), offset: r1(offset) } });
-      }
-    }
-    if (zone.weather.relaxOnWarmDays) {
-      const relax = warmDayRelax(ctx.forecastMax, hour) * zone.weather.scale;
-      if (Math.abs(relax) >= 0.1) {
-        target += relax;
-        steps.push({ kind: 'add', value: r1(relax), code: 'relax', params: { max: r1(ctx.forecastMax ?? 0) } });
-        reasons.push({ code: 'weather.relax', params: { max: r1(ctx.forecastMax ?? 0), offset: r1(relax) } });
       }
     }
   }

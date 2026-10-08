@@ -159,7 +159,7 @@ export function defaultZone(id: string, name: string, heatingType: HeatingType =
     minTemp: 10,
     maxTemp: 26,
     windowSetpoint: null,
-    weather: { scale: 1, relaxOnWarmDays: false },
+    weather: { scale: 1 },
     shed: defaultShed(),
   };
 }
@@ -290,7 +290,6 @@ export function sanitizeZone(z: any): ZoneConfig {
     windowSetpoint: z?.windowSetpoint == null ? null : num(z.windowSetpoint, 12, 5, 25),
     weather: {
       scale: num(z?.weather?.scale, 1, 0, 2),
-      relaxOnWarmDays: bool(z?.weather?.relaxOnWarmDays, false),
     },
     shed: {
       enabled: bool(z?.shed?.enabled, true),

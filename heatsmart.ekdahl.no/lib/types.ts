@@ -134,7 +134,7 @@ export interface ZoneConfig {
   maxTemp: number;
   /** null = global window setpoint */
   windowSetpoint: number | null;
-  weather: { scale: number; relaxOnWarmDays: boolean };
+  weather: { scale: number };
   shed: ZoneShedConfig;
 }
 
@@ -231,7 +231,6 @@ export type ReasonCode =
   | 'preheat'
   | 'preheat.plan'
   | 'weather.offset'
-  | 'weather.relax'
   | 'window.open'
   | 'window.drop'
   | 'rule.micro.recent'
