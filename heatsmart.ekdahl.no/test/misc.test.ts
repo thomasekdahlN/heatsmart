@@ -1,3 +1,4 @@
+import { EventLog } from '../lib/EventLog';
 import { formatAgoCompact } from '../lib/time';
 import { describe, expect, it } from 'vitest';
 import { detectFamily, roundToStep, suggestContactKind, suggestHeatingType } from '../lib/adapters/thermostat';
@@ -179,5 +180,28 @@ describe('i18n and reasons', () => {
     expect(formatAgoCompact(5 * 3600000, 'en')).toBe('5h');
     expect(formatAgoCompact(3 * 86400000 + 4 * 3600000, 'no')).toBe('3d 4t');
     expect(formatAgoCompact(3 * 86400000, 'en')).toBe('3d');
+  });
+
+  it('saves the log with the timers it is given, so they belong to the app', () => {
+    const calls: string[] = [];
+    let pending: (() => void) | null = null;
+    const data: Record<string, unknown> = {};
+    const log = new EventLog({ get: (k) => data[k], set: (k, v) => void (data[k] = v) }, 'log', () => 1000, {
+      setTimeout: (fn, ms) => {
+        calls.push(`set ${ms}`);
+        pending = fn;
+        return 'handle';
+      },
+      clearTimeout: (h) => void calls.push(`clear ${String(h)}`),
+    });
+    log.add('x', 'one');
+    log.add('x', 'two'); // one save is scheduled, not two
+    expect(calls).toEqual(['set 5000']);
+    pending?.();
+    expect((data.log as unknown[]).length).toBe(2);
+    log.add('x', 'three');
+    log.flush();
+    expect(calls).toEqual(['set 5000', 'set 5000', 'clear handle']);
+    expect((data.log as unknown[]).length).toBe(3);
   });
 });

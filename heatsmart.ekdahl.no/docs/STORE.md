@@ -49,4 +49,4 @@ Nothing is sent outside the Homey except the MET weather request (approximate co
 
 ## Images
 
-Drawn in `design/*.svg` and rendered with `node scripts/graphics.mjs`: app images 1000×700, 500×350 and 250×175; device images 1000, 500 and 75 pixels square; icons are white SVG glyphs on the brand colour #F2704B.
+Drawn in `design/*.svg` and rendered with `node scripts/graphics.mjs`: app images 1000×700, 500×350 and 250×175; device images 1000, 500 and 75 pixels square on a transparent background (a house for the house device, a room with a wall thermostat for the room device, no text); icons are white SVG glyphs on the brand colour #F2704B, and each driver has its own icon, different from the app icon (guidelines 1.4 and 1.6).

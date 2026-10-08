@@ -1,4 +1,5 @@
-// Draws the app and device images from design/*.svg (needs Google Chrome and ImageMagick):
+// Draws the app and device images from design/*.svg (needs Google Chrome and ImageMagick).
+// The device images have no background: the PNGs are transparent where the SVG draws nothing.
 //   node scripts/graphics.mjs
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -16,7 +17,7 @@ const jobs = [
 
 for (const [name, out, w, h, sizes] of jobs) {
   const full = path.join(root, out, 'xlarge.png');
-  execFileSync(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--screenshot=${full}`, `--window-size=${w},${h}`, `file://${path.join(root, 'design', `${name}.svg`)}`], { stdio: 'ignore' });
+  execFileSync(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--default-background-color=00000000', `--screenshot=${full}`, `--window-size=${w},${h}`, `file://${path.join(root, 'design', `${name}.svg`)}`], { stdio: 'ignore' });
   for (const [size, sw, sh] of sizes) {
     if (size === 'xlarge') continue;
     execFileSync('magick', [full, '-filter', 'Lanczos', '-resize', `${sw}x${sh}!`, path.join(root, out, `${size}.png`)]);

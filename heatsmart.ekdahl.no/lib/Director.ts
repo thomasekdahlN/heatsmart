@@ -208,7 +208,7 @@ export class Director {
       knownSensors: Array.isArray(raw.knownSensors) ? raw.knownSensors : null,
     };
     this.actuator = new Actuator(deps.gateway, this.rt.actuator, deps.log, () => this.now());
-    this.eventLog = new EventLog(deps.store, SETTINGS_KEYS.log, () => this.now());
+    this.eventLog = new EventLog(deps.store, SETTINGS_KEYS.log, () => this.now(), deps.timers);
     this.ledger = new SavingsLedger(deps.store, SETTINGS_KEYS.savings);
     this.guard = new CapacityGuard({
       getConfig: () => this.config,

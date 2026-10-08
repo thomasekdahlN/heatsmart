@@ -1,11 +1,11 @@
 # HeatSmart: specification and implementation (as built)
 
-Status: **v0.7.2, 2026-10-08.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.7.3, 2026-10-08.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatsmart`, Homey Pro (local platform), Apps SDK v3, TypeScript, permission `homey:manager:api`.
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
 - Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not yet published in the Homey App Store (see section 1c).
-- Tests: 203 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 204 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -21,6 +21,8 @@ HeatSmart lowers the electricity bill in a Norwegian home in two ways: fewer kWh
 
 - The app is called **HeatSmart**; it was called Heatmind before (that app's versions ran up to 0.11; HeatSmart is a new app and starts at 0.5). Everything carries the new name: app name and texts, the **app id `no.ekdahl.heatsmart`**, the capability ids (`heatsmart_*`), the folder `heatsmart.ekdahl.no/` and the GitHub repository. To Homey this is a **new app**: devices (house and room), flows and the app's settings of the old `no.ekdahl.heatmind` do not follow. The settings (config, runtime, capacity peaks, savings, log, climate history) and the learned room models were copied over once through the app settings (`learningImport` hands the learning file to the new app at its first start). The old app's devices are still recognised as Heatmind's own (by driver id and `heatmind_*` capabilities) so they are never mistaken for thermostats while the old app is installed.
 - Graphics are drawn in `design/*.svg` (a thermostat dial around a house with a flame and a signal dot, on a night-to-ember gradient; the word mark has *Smart* in amber) and turned into PNG by `node scripts/graphics.mjs` (Google Chrome draws, ImageMagick scales): app images 1000×700 / 500×350 / 250×175, device images 1000 / 500 / 75 square. The icons (`assets/icon.svg`, `drivers/*/assets/icon.svg`) are white glyphs on the brand colour `#F2704B`: a house with a flame for the app and the house device, a dial with a flame for rooms.
+- **Store rules for devices** (the first certification asked for this): every driver has **its own icon**, different from the app icon (app: house outline with a heart; house device: a filled house with a chimney, windows and a door; room device: a thermostat dial with a thermometer), and its own **device image on a transparent background** that shows the device itself, not the app artwork: a house for the house device and a room (window with sun, radiator, a thermostat on the wall) for the room device, drawn in `design/driver-house.svg` and `design/driver-room.svg`; `scripts/graphics.mjs` renders them with a transparent background. No text on the device images.
+- **Timers**: every timer in the app goes through the Homey-managed ones (`this.homey.setTimeout` and friends, passed in as `Timers`), including the event log's delayed save.
 
 - **Homey's legacy settings stylesheet** (`/css/homey.css`, added to every settings page) upper-cases every `label`, strips text fields to a single line and recolours buttons. Its escape hatch is the class `hy-nostyle`: the page gives it to every label, input, select, button and fieldset (once at start, after each render and through a mutation observer), so the page's own styles apply (this also makes the selected mode buttons and the text fields show as designed). Drop-downs in a field are at most 340 px wide and never wider than the screen.
 

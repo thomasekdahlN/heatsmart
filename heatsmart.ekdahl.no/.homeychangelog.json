@@ -21,5 +21,9 @@
   "0.7.2": {
     "en": "Download the room history and the sun forecast history (four months) as CSV from the Log tab.",
     "no": "Last ned romhistorikken og historikken for solprognosen (fire måneder) som CSV fra Logg-fanen."
+  },
+  "0.7.3": {
+    "en": "Each device has its own icon and its own picture on a transparent background (a house and a room), and the event log uses the timers Homey manages.",
+    "no": "Hver enhet har eget ikon og eget bilde på gjennomsiktig bakgrunn (et hus og et rom), og hendelsesloggen bruker tidtakerne Homey styrer."
   }
 }
