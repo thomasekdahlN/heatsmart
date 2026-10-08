@@ -8,6 +8,7 @@ import { Director, DirectorEvent } from './lib/Director';
 import { HomeyApiGateway } from './lib/gateway/HomeyApiGateway';
 import { LearningService } from './lib/learning/LearningService';
 import { PriceService } from './lib/price/PriceService';
+import { SolarService } from './lib/solar/SolarService';
 import { normalizeLang, t } from './lib/i18n';
 import { Lang, Mode, ZoneModeChoice } from './lib/types';
 import { localParts, parseHHMM, zonedToUtc } from './lib/time';
@@ -80,6 +81,18 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       log: (m) => this.log(m),
     });
     const learningFile = '/userdata/learning.json';
+    const solar = new SolarService({
+      getLocation: () => {
+        const lat = this.homey.geolocation.getLatitude();
+        const lon = this.homey.geolocation.getLongitude();
+        return typeof lat === 'number' && typeof lon === 'number' ? { lat, lon } : null;
+      },
+      fetchJson: httpsJson,
+      store: this.homey.settings,
+      storeKey: SETTINGS_KEYS.solar,
+      log: (m) => this.log(m),
+      onStatusChange: (status, error) => this.director?.solarStatusChanged(status, error),
+    });
     const learning = new LearningService(
       {
         read: () => (fs.existsSync(learningFile) ? fs.readFileSync(learningFile, 'utf8') : null),
@@ -94,6 +107,7 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       climate,
       price,
       learning,
+      solar,
       timers: {
         setTimeout: (fn, ms) => this.homey.setTimeout(fn, ms),
         clearTimeout: (h) => this.homey.clearTimeout(h),
@@ -163,6 +177,12 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
           .getTriggerCard('house_mode_changed')
           .trigger({ mode: e.mode, previous: e.previous })
           .catch((err: Error) => this.error('[flow] house_mode_changed', err.message));
+      } else if (e.type === 'solar') {
+        // the forecast being down is no emergency, but the owner should know that the app runs without it
+        if (e.status === 'down') {
+          const msg = t(this.getLang(), 'solar.log.down', { error: e.error ?? '–' });
+          this.homey.notifications.createNotification({ excerpt: msg }).catch((err: Error) => this.error('[notify] solar', err.message));
+        }
       } else {
         this.homey.flow
           .getTriggerCard('zone_state_changed')

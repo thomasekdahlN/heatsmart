@@ -33,6 +33,8 @@ import {
   suggestContactKind,
   suggestHeatingType,
 } from './adapters/thermostat';
+import { SolarService, SolarStatus } from './solar/SolarService';
+import { facingDegrees } from './solar/sun';
 import { canShed, explainHeater, freshHeaterRuntime, heaterShedId, HeaterRuntime } from './waterHeater';
 import { formatAgoCompact, formatWhen, isoWeek, localParts, zonedToUtc } from './time';
 import {
@@ -83,7 +85,7 @@ export interface ZoneSnapshot {
   warnings: string[];
   roomTemp: number | null;
   thermostats: Array<{ deviceId: string; name: string; target: number | null; available: boolean }>;
-  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'learned' | 'preset'; coast: 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; presetK: number; presetH: number; usable: boolean } | null;
+  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'learned' | 'preset'; coast: 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; S: number; sunSegments: number; presetK: number; presetH: number; usable: boolean } | null;
 }
 
 export interface HouseSnapshot {
@@ -108,7 +110,8 @@ export interface HouseSink {
 export type DirectorEvent =
   | { type: 'capacity'; event: CapacityEvent }
   | { type: 'houseModeChanged'; mode: Mode; previous: Mode }
-  | { type: 'zoneStateChanged'; zoneId: string; zone: string; state: ZoneState; target: number; reason: string };
+  | { type: 'zoneStateChanged'; zoneId: string; zone: string; state: ZoneState; target: number; reason: string }
+  | { type: 'solar'; status: 'down' | 'up'; error: string | null };
 
 interface ZoneRuntime {
   modeOverride: OverrideMode | null;
@@ -139,6 +142,8 @@ export interface DirectorDeps {
   climate: ClimateService;
   price: PriceService;
   learning: LearningService;
+  /** sunlight forecast; without it (or when it is down) the app runs as before */
+  solar?: SolarService;
   timers: Timers;
   getTimezone: () => string;
   getLang: () => Lang;
@@ -626,6 +631,7 @@ export class Director {
       outdoor: this.deps.climate.getOutdoor(),
       forecastMax: this.deps.climate.getForecastMax(),
       capacity: this.guard.getSnapshot(),
+      solar: this.solarStatus(),
       waterHeaters: this.heaterSnapshots(),
       price: {
         type: this.config.price.type,
@@ -770,6 +776,7 @@ export class Director {
         await this.deps.gateway.refreshUsers();
       }
       await this.deps.climate.update();
+      await this.updateSolar();
       await this.deps.price.update();
       this.deps.learning.analyzeIfDue(this.config.zones); // always learning
       this.updatePersons(now);
@@ -934,6 +941,10 @@ export class Director {
     const info = this.deps.learning.getLearned(zone.id);
     const learned = info && info.usable ? info : null; // only a model with enough data replaces the preset
     const thermal = zoneThermal(zone, learned);
+    // sunlight on this room's windows (kW/m²), from the forecast and the direction the room faces
+    const facingDeg = facingDegrees(zone.facing);
+    const solarFn = facingDeg !== null && this.deps.solar ? (ms: number) => this.deps.solar!.verticalKw(ms, facingDeg) : null;
+    const sunNowKw = solarFn ? solarFn(now) : null;
     // automatic for rooms without a sensor on a window or exterior door
     const hasWindowSensor = zone.contacts.some((c) => c.kind !== 'interiorDoor');
     if (!hasWindowSensor && roomTemp !== null) {
@@ -973,6 +984,7 @@ export class Director {
       manualTarget: rt.manualTarget,
       warnings,
       thermal,
+      solarKw: solarFn && this.deps.solar?.available ? solarFn : null,
       price: shiftOn
         ? { level: priceLevel, nokPerKwh: this.deps.price.nokPerKwh(now), coastMinutes: rt.coastSince === null ? 0 : (now - rt.coastSince) / MIN, maxOverheatC: priceCfg.maxOverheatC, coastDropC: priceCfg.coastDropC }
         : null,
@@ -986,6 +998,7 @@ export class Director {
       outdoor: outdoor.stale ? null : outdoor.temp,
       heating: this.zoneHeating(usable.map((x) => x.dev!)),
       excluded: rt.window.active || dropActive,
+      sun: sunNowKw === null ? null : sunNowKw * 1000,
     });
 
     const key = `${decision.state}|${decision.target}`;
@@ -1046,6 +1059,8 @@ export class Director {
         heatSegments: info?.heatSamples ?? 0,
         k: thermal.k,
         H: thermal.H,
+        S: round1(thermal.S),
+        sunSegments: info?.sunSamples ?? 0,
         presetK: seedModel(zone.preset, zone.heatingType).k,
         presetH: seedModel(zone.preset, zone.heatingType).H,
         usable: !!learned,
@@ -1161,6 +1176,46 @@ export class Director {
       full = nominal ?? 0.5;
     }
     return idle ? full * 0.3 : full;
+  }
+
+  // ───────────────────────── sunlight forecast ─────────────────────────
+
+  private solarWasDown = false;
+
+  /** Asks the forecast service when it is time (at most every 6 hours) and only when a room has a direction. */
+  private async updateSolar(): Promise<void> {
+    if (!this.deps.solar) return;
+    try {
+      await this.deps.solar.update(this.config.zones.some((z) => z.enabled && z.facing !== 'none'));
+    } catch (err) {
+      this.deps.log(`[director] solar update failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** The service calls this when it goes down or comes back. The app keeps running without the forecast, and says so. */
+  solarStatusChanged(status: SolarStatus, error: string | null): void {
+    if (status === 'down' && !this.solarWasDown) {
+      this.solarWasDown = true;
+      this.eventLog.add('solar', t(this.lang(), 'solar.log.down', { error: error ?? '–' }));
+      this.deps.emit?.({ type: 'solar', status: 'down', error });
+    } else if (status === 'ok' && this.solarWasDown) {
+      this.solarWasDown = false;
+      this.eventLog.add('solar', t(this.lang(), 'solar.log.up'));
+      this.deps.emit?.({ type: 'solar', status: 'up', error: null });
+    }
+  }
+
+  /** For the settings page: is the sun forecast in use, and if not why. */
+  private solarStatus() {
+    const needed = this.config.zones.some((z) => z.enabled && z.facing !== 'none');
+    const snap = this.deps.solar?.snapshot();
+    return {
+      needed,
+      status: !this.deps.solar || !needed ? 'off' : snap!.status,
+      lastSuccessAt: snap?.lastSuccessAt ?? null,
+      nextAttemptAt: snap?.nextAttemptAt ?? null,
+      error: snap?.error ?? null,
+    };
   }
 
   // ───────────────────────── hot water heaters ─────────────────────────

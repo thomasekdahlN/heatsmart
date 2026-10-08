@@ -1,16 +1,24 @@
 /**
  * The room model that preheating and learning share:
  *
- *   dT/dt = H · u − k · (T − Tout)
+ *   dT/dt = H · u − k · (T − Tout) + S · sun
  *
  * T = actual room temperature, Tout = outdoor temperature, u = 1 while the room is being heated (0 otherwise),
  * H = how fast the room warms (°C/h) at full heating when it is as warm as outside, k = how fast it loses heat (1/h).
- * The wanted temperature decides u (the thermostat heats when the room is below it).
+ * sun = sunlight on the room's windows in kW/m² (0 without sun or when the room has no direction), S = how much a
+ * kW/m² of sunlight warms this room (°C/h). The wanted temperature decides u (the thermostat heats when the room is below it).
  */
 export interface RoomModel {
   k: number;
   H: number;
+  /** °C per hour per kW/m² of sunlight on the windows; 0 or missing = the sun is not part of the model */
+  S?: number;
 }
+
+/** Sunlight on the room's windows at a time (kW/m²); null = no forecast for that time. */
+export type SolarFn = (tMs: number) => number | null;
+
+const STEP_H = 5 / 60;
 
 const LN = Math.log(20 / 18);
 
@@ -43,4 +51,33 @@ export function hoursToReach(model: RoomModel, t0: number, target: number, tout:
   const b = model.H - model.k * (target - tout);
   if (b <= 0.02 || a <= b) return null;
   return Math.log(a / b) / model.k;
+}
+
+/**
+ * Hours to warm from t0 to target with the heat on, when the sun helps (5-minute steps, at most 12 hours);
+ * null if it does not get there.
+ */
+export function hoursToReachWithSun(model: RoomModel, t0: number, target: number, tout: number, startMs: number, solar: SolarFn): number | null {
+  if (target <= t0) return 0;
+  const S = model.S ?? 0;
+  let T = t0;
+  for (let i = 0; i < 12 * 12; i++) {
+    const g = solar(startMs + i * STEP_H * 3600000) ?? 0;
+    T += (model.H - model.k * (T - tout) + S * g) * STEP_H;
+    if (T >= target) return (i + 1) * STEP_H;
+  }
+  return null;
+}
+
+/** The highest temperature the room reaches in the next `hours` hours with the heat off: only the sun and the cold act on it. */
+export function freeRunPeak(model: RoomModel, t0: number, tout: number, startMs: number, hours: number, solar: SolarFn): number {
+  const S = model.S ?? 0;
+  let T = t0;
+  let peak = t0;
+  for (let i = 0; i < Math.round(hours / STEP_H); i++) {
+    const g = solar(startMs + i * STEP_H * 3600000) ?? 0;
+    T += (-model.k * (T - tout) + S * g) * STEP_H;
+    if (T > peak) peak = T;
+  }
+  return peak;
 }

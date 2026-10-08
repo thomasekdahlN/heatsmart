@@ -16,6 +16,7 @@
 - **Capacity tariff guard (kapasitetsledd) with a fixed, fair order.** Rooms nobody is in, then the hot water tank, then rooms with high, medium and low thermal storage; restored in the opposite order.
 - **Hot water is protected.** The tank is never off longer than a configurable limit (default 4 hours) and stays on at least as long as it was off. Every switch off and on is explained and logged with the house's power.
 - **Presence that fits real families.** Homey users, Smart Presence devices or manual people; visits on a pattern (for example every other week) with a preview; rooms follow the house, people or motion.
+- **Uses the sun.** A direction per room (compass point) lets the room model learn how much sunshine warms it; an hourly sun forecast then shortens preheating and eases the heat when the sun will do the work. Fetched at most every 6 hours; if it is down the app runs without it and tells the user.
 - **Spot price aware.** Stores heat in rooms with heavy floors when power is cheap and coasts when it is expensive.
 - **Open windows with or without a sensor**, judged against the room's own learned cooling.
 - **Follows Homey.** New thermostats and sensors in a room are added automatically; removed devices disappear.
@@ -29,7 +30,7 @@ HeatSmart does not own the thermostats, sensors and meters it uses; they belong 
 2. read capabilities: `target_temperature`, `measure_temperature`, `alarm_contact`, `alarm_motion`, `measure_power`, `presence`, user `present`;
 3. write `target_temperature` on the thermostats the user has enabled.
 
-Nothing is sent outside the Homey except the MET weather request (approximate coordinates rounded to 3 decimals, with an app User-Agent) and the public price request to hvakosterstrommen.no (price area only).
+Nothing is sent outside the Homey except the MET weather request (approximate coordinates rounded to 3 decimals, with an app User-Agent), the sun forecast request to Open-Meteo (coordinates rounded to 2 decimals, only when a room has a direction, at most once every 6 hours) and the public price request to hvakosterstrommen.no (price area only).
 
 ## Safety behaviour reviewers may ask about
 

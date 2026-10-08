@@ -202,6 +202,9 @@ function viewOverview() {
   html += `</div>`;
   const o = st.outdoor;
   html += `<div class="muted">${esc(T('ui.outdoor'))}: ${o.temp === null ? '–' : o.temp + '°C'} (${esc(T('ui.outdoor.' + o.source))})${st.forecastMax !== null ? ' · ' + esc(T('ui.forecastMax', { v: st.forecastMax })) : ''}</div>`;
+  if (st.solar && st.solar.needed && (st.solar.status === 'down' || st.solar.status === 'noLocation')) {
+    html += `<div class="card"><span class="badge warn">⚠</span> <span class="muted">${esc(st.solar.status === 'noLocation' ? T('ui.solar.noLocation') : T('ui.solar.down', { next: st.solar.nextAttemptAt ? fmtWhen(st.solar.nextAttemptAt) : '–', error: st.solar.error || '–' }))}</span></div>`;
+  }
   html += capacityCard(st);
   html += savingsCard(st);
   html += curvesCard();
@@ -345,6 +348,7 @@ function modelSection(z, snap) {
   const src = l.usable ? T('ui.src.learned') : T('ui.src.preset');
   let out = `<h3>${esc(T('ui.model.title'))}</h3>`;
   out += `<div class="row"><span class="badge ${l.usable ? 'ok' : ''}">${esc(src)}</span><span class="muted">${esc(T('ui.learned', { up: l.heatUpHours, coast: l.coastHours, upSrc: T('ui.src.' + l.source.heatUp), coastSrc: T('ui.src.' + l.source.coast) }))}</span></div>`;
+  if (l.S > 0) out += `<div class="muted">${esc(T('ui.model.sun', { s: l.S.toFixed(1), n: l.sunSegments }))}</div>`;
   out += `<div class="muted">${esc(T('ui.model.params', { k: l.k.toFixed(3), H: l.H.toFixed(2), a: l.heatSegments, b: l.idleSegments }))}</div>`;
   const rows = S.history[z.id];
   if (rows && rows.length > 6) {
@@ -501,6 +505,7 @@ function roomCard(z, i) {
   const types = [['hydronic', T('ui.type.hydronic')], ['electric', T('ui.type.electric')], ['other', T('ui.type.other')]];
   h += `<h3>${esc(T('ui.heating'))}</h3><div class="row"><span>${esc(T('ui.heatingType'))}</span>${sel(p + '.heatingType', z.heatingType, types)}
     <span>${esc(T('ui.preset'))}</span>${sel(p + '.preset', z.preset, [['high', T('ui.preset.high')], ['medium', T('ui.preset.medium')], ['low', T('ui.preset.low')]])}</div>`;
+  h += `<div class="row"><label class="field fsel"><span>${esc(T('ui.facing'))}</span>${sel(p + '.facing', z.facing || 'none', ['none', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].map((f) => [f, T('ui.facing.' + f)]))}</label></div>`;
   h += `<h3>${esc(T('ui.thermostats'))}</h3>`;
   h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return `<div class="row">${chk(`${p}.thermostats.${k}.enabled`, t.enabled, info ? devLabel(info) : T('ui.deviceGone'))}
     <span class="muted">${info ? esc(T('ui.family.' + info.family)) : ''}</span></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
@@ -725,7 +730,7 @@ function newRoom(d) {
     thermostats: d.thermostats.map((t) => ({ deviceId: t.id, enabled: true })),
     contacts: dd.contacts.filter((c) => c.suggestedKind && c.suggestedKind !== 'interiorDoor').map((c) => ({ deviceId: c.id, kind: c.suggestedKind })),
     motionDeviceIds: dd.motion.map((m) => m.id), tempSensorId: null, rule: { type: 'house' }, setpoints: sp,
-    minTemp: 10, maxTemp: 26, windowSetpoint: null, weather: { scale: 1 }, shed: { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null } };
+    minTemp: 10, maxTemp: 26, windowSetpoint: null, weather: { scale: 1 }, facing: 'none', shed: { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null } };
 }
 /** The app drops removed devices and activates new thermostats on its own: follow that, keeping any unsaved edits. */
 function adoptServerDevices(server) {

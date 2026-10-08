@@ -1,3 +1,4 @@
+import type { Facing } from './solar/sun';
 export type Lang = 'en' | 'no';
 export type Mode = 'home' | 'away' | 'holiday';
 export type HeatingType = 'hydronic' | 'electric' | 'other';
@@ -122,6 +123,8 @@ export interface ZoneConfig {
   contacts: ContactRef[];
   motionDeviceIds: string[];
   tempSensorId: string | null;
+  /** the compass direction the room's windows face; 'none' = not chosen (the sun is then left out) */
+  facing: Facing;
   rule: PresenceRule;
   /** 2 = defaults were last applied with away 17 and holiday 12 */
   setpointsVersion: number;
@@ -231,6 +234,7 @@ export type ReasonCode =
   | 'preheat'
   | 'preheat.plan'
   | 'weather.offset'
+  | 'sun.coast'
   | 'window.open'
   | 'window.drop'
   | 'rule.micro.recent'

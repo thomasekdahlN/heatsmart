@@ -7,6 +7,7 @@ Everything HeatSmart does is explained. Every room shows its temperature as a si
 What makes it different:
 
 - Learns every room and heats to be ready on time, using its own thermal model per room.
+- Uses the sun: say which way a room's windows face, and it learns how much sunshine warms that room and uses a sun forecast to start heating later or ease off when the sun will do the work. If the forecast is down, it runs without it and tells you.
 - Knows who is home: Homey users, Smart Presence devices or people you set by hand. Visits on a pattern are easy to set up, for example every other week for children who live in two homes.
 - Guards the Norwegian capacity tariff (kapasitetsledd): when the hour is heading over your monthly limit it lowers rooms nobody is in first, switches off the hot water tank, then lowers the rest in a fixed, fair order, and brings everything back in the opposite order.
 - Looks after the hot water: the tank is never off longer than you allow, and once it has been off it stays on at least as long, so you never run out.
@@ -16,4 +17,4 @@ What makes it different:
 - Works with the thermostats you already have. It only sets the wanted temperature, a change made by hand always wins for a while, and you can take a room out at any time to get its original setting back.
 - Built in Help tab, in English and Norwegian.
 
-HeatSmart needs access to your devices, zones and users so that it can read sensors and presence and set the target temperature on your thermostats. It never sends your data anywhere. Outdoor weather comes from the Norwegian Meteorological Institute (MET, the data behind Yr) and prices from hvakosterstrommen.no; only your approximate location and price area are used.
+HeatSmart needs access to your devices, zones and users so that it can read sensors and presence and set the target temperature on your thermostats. It never sends your data anywhere. Outdoor weather comes from the Norwegian Meteorological Institute (MET, the data behind Yr), the sun forecast from Open-Meteo (only for rooms with a direction, at most every 6 hours) and prices from hvakosterstrommen.no; only your approximate location and price area are used.

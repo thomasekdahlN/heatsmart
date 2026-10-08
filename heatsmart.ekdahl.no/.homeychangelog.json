@@ -9,5 +9,13 @@
   "0.6.1": {
     "en": "The room graphs show heat on the same way everywhere (an amber bar for the periods when the room calls for heat), and the help explains every line. The option to relax heating on warm days is gone.",
     "no": "Romgrafene viser varme på samme måte overalt (en gul stolpe for periodene da rommet ber om varme), og hjelpen forklarer hver linje. Valget om å slakke på varmen på varme dager er fjernet."
+  },
+  "0.7.0": {
+    "en": "The sun: choose which way a room's windows face and HeatSmart learns how much sunshine warms the room, then uses an hourly sun forecast (at most every 6 hours; if it is down the app runs without it and tells you) to start heating later or ease off when the sun is about to do the work.",
+    "no": "Sola: velg hvilken vei vinduene i et rom vender, så lærer HeatSmart hvor mye sol som varmer rommet, og bruker en timesprognose for sol (høyst hver 6. time; er den nede, kjører appen uten og sier fra) til å starte varmen senere eller slippe av når sola er i ferd med å gjøre jobben."
+  },
+  "0.7.1": {
+    "en": "Room history and the sun forecast are kept for four months in a rolling window (hourly summaries, a few megabytes in all); the model is still fitted on the last 14 days.",
+    "no": "Romhistorikk og solprognose lagres i fire måneder i et rullerende vindu (timessammendrag, noen få megabyte til sammen); modellen tilpasses fortsatt på de siste 14 dagene."
   }
 }

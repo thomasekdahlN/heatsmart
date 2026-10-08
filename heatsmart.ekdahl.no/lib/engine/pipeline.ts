@@ -16,6 +16,7 @@ import { formatWhen, localParts } from '../time';
 import { homeSetpointAt } from './setpoints';
 import { curveOffset, seasonOffset } from './climate';
 import { preheatLeadMs, ThermalParams } from './thermal';
+import { freeRunPeak, SolarFn } from '../learning/model';
 import { mostPresent } from '../presence/PresenceModel';
 
 export interface EvalContext {
@@ -44,6 +45,8 @@ export interface EvalContext {
   warnings: Reason[];
   /** effective heat-up/coast hours (pinned, learned or preset); optional for tests */
   thermal?: ThermalParams;
+  /** sunlight on this room's windows (kW/m²) from the forecast; null/missing when the room has no direction or there is no forecast */
+  solarKw?: SolarFn | null;
   /** spot-price situation; null when price shifting is off */
   price?: { level: PriceLevel | null; nokPerKwh: number | null; coastMinutes: number; maxOverheatC: number; coastDropC: number } | null;
   /** active capacity shed for this room */
@@ -52,6 +55,8 @@ export interface EvalContext {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const STALE_TEMP_HOURS = 8;
+/** How far ahead the sun is looked at. */
+const SUN_HORIZON_H = 3;
 
 function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
   const { zone, house, persons, now, tz } = ctx;
@@ -161,7 +166,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
     if (arrival !== null) {
       const homeTarget = sp('home', arrival); // the table that applies on the arrival day
       const current = ctx.roomTemp ?? target;
-      const lead = preheatLeadMs(zone, current, homeTarget, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal);
+      const lead = preheatLeadMs(zone, current, homeTarget, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal, ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined);
       if (lead > 0 && now >= arrival - lead) {
         target = homeTarget;
         steps.push({ kind: 'set', value: r1(target), code: 'preheat', params: { time: formatWhen(arrival, ctx.now, tz) } });
@@ -183,7 +188,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
       const boundary = startOfHour + i * 3600000;
       const wanted = homeSetpointAt(zone, boundary, tz);
       if (wanted <= target + 0.2 || (best && wanted <= best.wanted)) continue;
-      const lead = preheatLeadMs(zone, current, wanted, outdoorNow, ctx.thermal);
+      const lead = preheatLeadMs(zone, current, wanted, outdoorNow, ctx.thermal, ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined);
       if (lead > 0 && now >= boundary - lead) best = { at: boundary, wanted };
     }
     if (best) {
@@ -210,6 +215,19 @@ export function evaluateZone(ctx: EvalContext): Decision {
         steps.push({ kind: 'add', value: r1(offset), code: offset > 0 ? 'weather.cold' : 'weather.mild', params: { temp: r1(outdoor) } });
         reasons.push({ code: 'weather.offset', params: { temp: r1(outdoor), offset: r1(offset) } });
       }
+    }
+  }
+
+  // 4a. the sun: when the forecast and what the room has learned say sunshine will lift it above the target within a few
+  // hours, the heat is not needed now, so the target is lowered by that much (at most 1 °C) and the sun does the work
+  if (ctx.solarKw && ctx.thermal && ctx.thermal.S > 0 && ctx.roomTemp !== null && state === 'home' && !boost) {
+    const peak = freeRunPeak(ctx.thermal, ctx.roomTemp, ctx.outdoor.stale ? 5 : ctx.outdoor.temp ?? 5, now, SUN_HORIZON_H, ctx.solarKw);
+    const drop = Math.min(1, Math.round((peak - target - 0.2) * 10) / 10, Math.max(0, target - zone.minTemp));
+    if (drop >= 0.3) {
+      target -= drop;
+      steps.push({ kind: 'add', value: r1(-drop), code: 'sun', params: { peak: r1(peak) } });
+      reasons.push({ code: 'sun.coast', params: { peak: r1(peak), drop: r1(drop) } });
+      headline = reasons.length - 1;
     }
   }
 

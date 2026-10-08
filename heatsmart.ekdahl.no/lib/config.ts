@@ -1,3 +1,4 @@
+import { FACINGS } from './solar/sun';
 import {
   CapacityConfig,
   ClimateConfig,
@@ -24,6 +25,7 @@ export const SETTINGS_KEYS = {
   runtime: 'runtime',
   log: 'log',
   climate: 'climate',
+  solar: 'solar',
 } as const;
 
 const HEATING_TYPES: HeatingType[] = ['hydronic', 'electric', 'other'];
@@ -159,6 +161,7 @@ export function defaultZone(id: string, name: string, heatingType: HeatingType =
     minTemp: 10,
     maxTemp: 26,
     windowSetpoint: null,
+    facing: 'none',
     weather: { scale: 1 },
     shed: defaultShed(),
   };
@@ -288,6 +291,7 @@ export function sanitizeZone(z: any): ZoneConfig {
     minTemp,
     maxTemp,
     windowSetpoint: z?.windowSetpoint == null ? null : num(z.windowSetpoint, 12, 5, 25),
+    facing: oneOf(z?.facing, FACINGS, 'none'),
     weather: {
       scale: num(z?.weather?.scale, 1, 0, 2),
     },
