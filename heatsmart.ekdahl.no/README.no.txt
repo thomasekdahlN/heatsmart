@@ -17,4 +17,4 @@ Dette gjør den annerledes:
 - Virker sammen med termostatene du allerede har. Den setter bare ønsket temperatur, en endring du gjør for hånd vinner alltid en stund, og du kan ta et rom ut når som helst og få den opprinnelige innstillingen tilbake.
 - Innebygd Hjelp-fane, på norsk og engelsk.
 
-HeatSmart trenger tilgang til enheter, soner og brukere for å lese sensorer og tilstedeværelse og sette måltemperatur på termostatene dine. Appen sender ikke data noe sted. Værdata kommer fra Meteorologisk institutt (MET, dataene bak Yr), solprognosen fra Open-Meteo (bare for rom med retning, høyst hver 6. time) og priser fra hvakosterstrommen.no; bare omtrentlig posisjon og prisområde brukes.
+HeatSmart trenger tilgang til enheter, soner og brukere for å lese sensorer og tilstedeværelse og sette måltemperatur på termostatene dine, og til Homeys posisjon for å spørre om vær og sol der du bor. Appen sender ikke data noe sted. Værdata kommer fra Meteorologisk institutt (MET, dataene bak Yr), solprognosen fra Open-Meteo (bare for rom med retning, høyst hver 6. time) og priser fra hvakosterstrommen.no; bare omtrentlig posisjon og prisområde brukes.

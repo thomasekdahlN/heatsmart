@@ -22,6 +22,10 @@
 - **Follows Homey.** New thermostats and sensors in a room are added automatically; removed devices disappear.
 - **Stays out of the way.** Only the wanted temperature is set; manual changes win for a limited time; a room can be taken out at any time and gets its original setting back.
 
+## Why `homey:manager:geolocation` is required
+
+Only to read the Homey's own location (latitude and longitude, as set in Homey's settings), which is needed for the weather request to MET Norway and the sun forecast request to Open-Meteo (coordinates rounded to 2-3 decimals) and for working out where the sun is. Nothing else is read from the location, and it is not stored.
+
 ## Why `homey:manager:api` is required
 
 HeatSmart does not own the thermostats, sensors and meters it uses; they belong to other apps. The permission is used to:

@@ -40,6 +40,18 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     }
   }
 
+  /** Where the Homey is (set in Homey's settings). Reading it needs the permission homey:manager:geolocation. */
+  private location(): { lat: number; lon: number } | null {
+    try {
+      const lat = this.homey.geolocation.getLatitude();
+      const lon = this.homey.geolocation.getLongitude();
+      return typeof lat === 'number' && typeof lon === 'number' && Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+    } catch (err) {
+      this.log(`[location] not available: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
   getLang(): Lang {
     return normalizeLang(this.homey.i18n.getLanguage());
   }
@@ -62,11 +74,7 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     const climate = new ClimateService({
       gateway,
       getConfig: () => (this.director ? this.director.getConfig().climate : { outdoorDeviceId: null, useForecast: false, curve: [], seasonEnabled: false }),
-      getLocation: () => {
-        const lat = this.homey.geolocation.getLatitude();
-        const lon = this.homey.geolocation.getLongitude();
-        return typeof lat === 'number' && typeof lon === 'number' ? { lat, lon } : null;
-      },
+      getLocation: () => this.location(),
       fetchJson: httpsJson,
       store: this.homey.settings,
       storeKey: SETTINGS_KEYS.climate,
@@ -82,11 +90,7 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     });
     const learningFile = '/userdata/learning.json';
     const solar = new SolarService({
-      getLocation: () => {
-        const lat = this.homey.geolocation.getLatitude();
-        const lon = this.homey.geolocation.getLongitude();
-        return typeof lat === 'number' && typeof lon === 'number' ? { lat, lon } : null;
-      },
+      getLocation: () => this.location(),
       fetchJson: httpsJson,
       store: this.homey.settings,
       storeKey: SETTINGS_KEYS.solar,

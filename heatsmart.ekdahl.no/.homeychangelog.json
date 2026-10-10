@@ -25,5 +25,12 @@
   "0.7.3": {
     "en": "Each device has its own icon and its own picture on a transparent background (a house and a room), and the event log uses the timers Homey manages.",
     "no": "Hver enhet har eget ikon og eget bilde på gjennomsiktig bakgrunn (et hus og et rom), og hendelsesloggen bruker tidtakerne Homey styrer."
+  },
+  "0.8.0": {
+    "en": "Adds a sun forecast: set which way a room's windows face and HeatSmart learns how much sunshine warms it, then starts heating later or eases off when the sun will do the work (fetched at most every 6 hours, and the app runs as before if it is down); keeps four months of room and sun history with CSV downloads; shows heat on clearly in the room graphs; and gives every device its own icon and picture."
+  },
+  "0.7.4": {
+    "en": "Fixes the sun forecast and the weather forecast fallback saying the Homey has no location: the app now asks for permission to read the Homey's location.",
+    "no": "Retter at solprognosen og værprognosen som reserve sa at Homey ikke har posisjon: appen ber nå om tillatelse til å lese Homeys posisjon."
   }
 }
