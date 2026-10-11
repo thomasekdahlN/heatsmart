@@ -1,0 +1,30 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: heatsmart.ekdahl.no
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: heatsmart.ekdahl.no/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      # known advisories in homey-api's own dependencies are accepted (nothing to upgrade to); anything serious in ours fails the build
+      - run: npm audit --omit=dev --audit-level=high
+      # athombv/github-action-homey-app-validate always works in the repository root, but the app is in a subfolder
+      - run: npx --yes homey@4.6.0 app validate --level publish

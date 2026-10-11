@@ -1,8 +1,0 @@
-{
-  "type": "boolean",
-  "title": { "en": "Active control", "no": "Aktiv styring" },
-  "getable": true,
-  "setable": true,
-  "uiComponent": "toggle",
-  "insights": false
-}
