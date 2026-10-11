@@ -69,7 +69,7 @@ describe('config', () => {
     const fresh = sanitizeConfig({});
     expect(fresh.manualOverrideHours).toBe(4);
     expect(fresh.boostHours).toBe(4);
-    expect(fresh.presence.awayDelayHours).toBe(0.5);
+    expect(fresh.presence.awayDelayHours).toBe(0.25);
     const old = sanitizeConfig({ manualOverrideMinutes: 120, boostHours: 2 }); // untouched old defaults
     expect(old.manualOverrideHours).toBe(4);
     expect(old.boostHours).toBe(4);
@@ -80,6 +80,10 @@ describe('config', () => {
     expect(saved.manualOverrideHours).toBe(4);
     expect(saved.boostHours).toBe(2);
     expect(saved.presence.awayDelayHours).toBe(0.75);
+    // the old default of half an hour moves to a quarter once; a value chosen later, or another one, stays
+    expect(sanitizeConfig({ presence: { awayDelayHours: 0.5 } }).presence.awayDelayHours).toBe(0.25);
+    expect(sanitizeConfig({ presence: { awayDelayHours: 0.5, defaultsVersion: 2 } }).presence.awayDelayHours).toBe(0.5);
+    expect(sanitizeConfig({ presence: { awayDelayHours: 1 } }).presence.awayDelayHours).toBe(1);
     expect(sanitizeConfig({ manualOverrideHours: 6, presence: { awayDelayHours: 1 } })).toMatchObject({ manualOverrideHours: 6, presence: { awayDelayHours: 1 } });
   });
 

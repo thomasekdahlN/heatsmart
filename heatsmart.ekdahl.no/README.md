@@ -8,7 +8,7 @@ Heating for Homey Pro that makes every room warm **at the hour you choose**, not
 - **It shows its working.** Every room shows its temperature as a sum, for example *Home plan 21° − 0.9° (mild weather) = 20.1°C*, under "Why this temperature?", and the Log says why every change was made.
 - **It uses the sun.** Tell it which way a room's windows face and it learns how much sunshine warms that room, then uses an hourly sun forecast to start heating later or ease off when the sun is about to do the work. The forecast is fetched at most every 6 hours, and if it is down HeatSmart simply runs without it and tells you.
 - **A power guard that is fair to your comfort.** When the hour is heading over the limit it lowers rooms nobody is in first, then switches off the **hot water tank**, then lowers rooms with high, medium and low thermal storage, and brings everything back in the opposite order. The tank always gets hot water: it is never off longer than you allow, and it stays on at least as long as it was off.
-- **It knows who is home.** Homey users, presence devices or people set by hand, a house mode (Home, Away, Holiday) and **visits on a pattern**, such as every other week for children who live in two homes, with a preview. Rooms can follow the house, specific people or motion.
+- **It knows who is home.** We recommend the **Smart Presence** app for detecting it; Homey users, presence devices or people set by hand also work, a house mode (Home, Away, Holiday) and **visits on a pattern**, such as every other week for children who live in two homes, with a preview. Rooms can follow the house, specific people or motion.
 - **Smart with the power price.** Stores heat in rooms with heavy floors when spot power is cheap and coasts when it is expensive, and estimates what you save.
 - **Open windows, with or without a sensor.** Rooms without a window sensor detect a sudden temperature fall, judged against the room's own learned cooling, and the Log says how big the fall was.
 - **It follows Homey.** A new thermostat or sensor in a room is added automatically and removed devices disappear from the rooms.
@@ -43,9 +43,9 @@ The **Overview** shows the house mode, who is home, the power situation, savings
 
 ### People and the house mode
 
-Everyone you add under People counts for the house. A person gets their presence from a **Homey user**, a **presence device** (for example Smart Presence) or is **manual** (set on the People tab or from a flow, and it stays as set).
+Everyone you add under People counts for the house. A person gets their presence from a **Homey user**, a **presence device** (for example Smart Presence) or is **manual** (set on the People tab or from a flow, and it stays as set). **We recommend the Smart Presence app** (from the Homey App Store) to detect who is home: it makes one presence device per person, which HeatSmart reads directly together with when the person was last seen. A Homey user also works, but a presence device is the more reliable source. Smart Presence is slow to say that somebody has left, which is why the default "away after" time is only a quarter of an hour.
 
-A person who leaves counts as home for the "away after" time (default 0.5 h) so a short trip does not matter, then as **away**. After the "holiday after" time (default 12 h) they count as **holiday**. A person whose source has not given a reading is left out and marked.
+A person who leaves counts as home for the "away after" time (default 0.25 h) so a short trip does not matter, then as **away**. After the "holiday after" time (default 12 h) they count as **holiday**. A person whose source has not given a reading is left out and marked.
 
 **House mode** is the most present person: Home beats Away beats Holiday. With nobody added, the house counts as home.
 

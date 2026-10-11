@@ -8,7 +8,7 @@ Dette gjør den annerledes:
 
 - Lærer hvert rom og varmer så det er klart i tide, med en egen varmemodell per rom.
 - Bruker sola: si hvilken vei vinduene i et rom vender, så lærer den hvor mye sol som varmer rommet og bruker en solprognose til å starte varmen senere eller slippe av når sola tar jobben. Er prognosen nede, kjører den uten og sier fra.
-- Vet hvem som er hjemme: Homey-brukere, Smart Presence-enheter eller personer du setter for hånd. Opphold etter et mønster er enkelt å legge inn, for eksempel annenhver uke for barn som bor i to hjem.
+- Vet hvem som er hjemme: vi anbefaler appen Smart Presence for det; Homey-brukere, tilstedeværelsesenheter eller personer du setter for hånd fungerer også. Opphold etter et mønster er enkelt å legge inn, for eksempel annenhver uke for barn som bor i to hjem.
 - Passer på kapasitetsleddet: når timen er på vei over månedsgrensen din senker den rom ingen er i først, slår av varmtvannsberederen, og senker resten i fast og rettferdig rekkefølge. Alt kommer tilbake i motsatt rekkefølge.
 - Passer på det varme vannet: berederen er aldri av lenger enn du tillater, og når den har vært av, står den på minst like lenge, så du aldri går tom.
 - Bruker strømprisen: lagrer varme i rom med tunge gulv når spotprisen er lav, og koser seg på den når den er høy.

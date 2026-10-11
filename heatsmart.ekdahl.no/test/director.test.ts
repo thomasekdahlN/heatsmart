@@ -266,6 +266,18 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('lists only visits that have not begun: one that is under way, or over, is not "coming"', async () => {
+    const { director } = setup();
+    await director.start();
+    // Wednesday 14 January 2026 (week 3): the even-week visit from Sunday 11 January 19:00 is under way until Sunday 18 January
+    const person = { id: 'k', name: 'Kids', source: { type: 'manual', id: 'k' }, schedule: [{ id: 's', enabled: true, weeks: 'even', arrivalDay: 0, arrivalTime: '19:00', departureDay: 0, departureTime: '19:00' }], exceptions: [] };
+    const r = director.previewStays(person);
+    expect(r.stays.length).toBeGreaterThanOrEqual(2);
+    expect(r.stays.every((s) => s.start > Date.now())).toBe(true);
+    expect(new Date(r.stays[0].start).toISOString()).toBe('2026-01-25T18:00:00.000Z'); // the next even-week Sunday, not the one a few days ago
+    director.stop();
+  });
+
   it('does not log drifts of less than half a degree, only the change once it adds up', async () => {
     const { gw, director } = setup((c, g) => {
       c.climate.curve = [{ t: 0, offset: 0 }, { t: 10, offset: -2 }];
@@ -495,7 +507,7 @@ describe('Director', () => {
     expect(director.getSnapshot('living')?.state).toBe('home');
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
     // the log says that the end of the power limit is the reason for the way back up, not just who is home
-    expect(director.getLog().some((e) => /Living room: 19°C → 21°C\. The power limit is no longer at risk, back to the plan\./.test(e.text))).toBe(true);
+    expect(director.getLog().some((e) => /^Living room: 19°C → 21°C\. Power limit over$/.test(e.text))).toBe(true);
     expect(director.getLog().some((e) => /21°C → 19°C\. Lowered to stay under the power limit/.test(e.text))).toBe(true);
     director.stop();
   });

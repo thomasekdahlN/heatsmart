@@ -8,7 +8,7 @@ What makes it different:
 
 - Learns every room and heats to be ready on time, using its own thermal model per room.
 - Uses the sun: say which way a room's windows face, and it learns how much sunshine warms that room and uses a sun forecast to start heating later or ease off when the sun will do the work. If the forecast is down, it runs without it and tells you.
-- Knows who is home: Homey users, Smart Presence devices or people you set by hand. Visits on a pattern are easy to set up, for example every other week for children who live in two homes.
+- Knows who is home: we recommend the Smart Presence app for it; Homey users, presence devices or people you set by hand also work. Visits on a pattern are easy to set up, for example every other week for children who live in two homes.
 - Guards the Norwegian capacity tariff (kapasitetsledd): when the hour is heading over your monthly limit it lowers rooms nobody is in first, switches off the hot water tank, then lowers the rest in a fixed, fair order, and brings everything back in the opposite order.
 - Looks after the hot water: the tank is never off longer than you allow, and once it has been off it stays on at least as long, so you never run out.
 - Uses the power price: stores heat in rooms with heavy floors when spot power is cheap, and coasts when it is expensive.

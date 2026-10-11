@@ -178,7 +178,9 @@ export interface Config {
   persons: PersonConfig[];
   zones: ZoneConfig[];
   waterHeaters: WaterHeaterConfig[];
+  /** 2 = the away delay defaults to 0.25 h (a quarter of an hour) */
   presence: {
+    defaultsVersion: number;
     awayDelayHours: number;
     holidayAfterHours: number;
     forcedHomeHours: number;

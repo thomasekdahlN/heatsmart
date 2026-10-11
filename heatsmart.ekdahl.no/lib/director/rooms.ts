@@ -454,7 +454,8 @@ export class RoomManager {
       // the log only records changes of the set temperature, and why. When something that held the room back has ended
       // (the power limit, an open window, boost, a manual value) that is the reason for the change, then the plan follows
       const endedKey = before && before.state !== decision.state && ['shed', 'window', 'boost', 'manual'].includes(before.state) ? `log.ended.${before.state}` : null;
-      const why = endedKey ? `${t(lang, endedKey)}. ${rendered.headline}` : rendered.headline;
+      // when something that held the room back has ended, that is the whole reason (back on the plan): short, the log is long
+      const why = endedKey ? t(lang, endedKey) : rendered.headline;
       this.d.eventLog.add('temperature', `${zone.name}: ${previous}°C → ${decision.target}°C. ${why}`);
       this.lastLoggedTarget.set(zone.id, decision.target);
     } else if (previous === undefined) this.lastLoggedTarget.set(zone.id, decision.target);

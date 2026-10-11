@@ -52,6 +52,7 @@
     .vgrid .span3 { grid-column: 2 / span 3; }
     .vgrid .vl { font-weight: 600; }
     .field > span { font-size: 12px; color: var(--muted); }
+    .unit { display: inline-block; min-width: 62px; }
     input[type=number] { width: 80px; text-align: right; }
     input[type=time] { width: 100px; }
     input[type=checkbox] { width: auto; }
@@ -96,7 +97,6 @@
   </style>
 </head>
 <body>
-  <h1 id="title">HeatSmart</h1>
   <div class="tabs" id="tabs"></div>
   <div id="view"></div>
   <div class="savebar" id="savebar"><span class="grow muted" id="savemsg"></span><button id="discard"></button><button class="primary" id="save"></button></div>

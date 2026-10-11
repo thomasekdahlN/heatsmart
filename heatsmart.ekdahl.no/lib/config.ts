@@ -108,7 +108,7 @@ export function defaultConfig(): Config {
     persons: [],
     zones: [],
     waterHeaters: [defaultWaterHeater('w1')],
-    presence: { awayDelayHours: 0.5, holidayAfterHours: 12, forcedHomeHours: 6 },
+    presence: { defaultsVersion: 2, awayDelayHours: 0.25, holidayAfterHours: 12, forcedHomeHours: 6 },
     climate: defaultClimate(),
     windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
     manualOverrideHours: 4,
@@ -380,6 +380,17 @@ function overrideDurations(raw: any, d: Config) {
   return { manualOverrideHours: manual, modeOverrideHours: num(raw?.modeOverrideHours, d.modeOverrideHours, 0.5, 72), boostHours: boost, overridesVersion: 2 };
 }
 
+/**
+ * How long a person who has left still counts as home. The default was 0.5 hours and is 0.25 now (Smart Presence is slow to
+ * say that somebody has left, so half an hour on top was too much): an untouched 0.5 moves to 0.25 once, a value chosen by
+ * the user is kept. Older settings counted minutes.
+ */
+function awayDelay(p: any, fallback: number): number {
+  const raw = p?.awayDelayHours !== undefined ? p.awayDelayHours : p?.awayDelayMin !== undefined ? Number(p.awayDelayMin) / 60 : fallback;
+  const v = num(raw, fallback, 0.05, 12);
+  return !(p?.defaultsVersion >= 2) && v === 0.5 ? fallback : v;
+}
+
 /** Validates and clamps any raw object into a complete Config. Never throws. */
 export function sanitizeConfig(raw: any): Config {
   const d = defaultConfig();
@@ -404,7 +415,8 @@ export function sanitizeConfig(raw: any): Config {
     // every house has a hot water tank: there is always one entry, shown straight away (it does nothing until a switch is picked)
     waterHeaters: tanks(raw?.waterHeaters),
     presence: {
-      awayDelayHours: num(raw?.presence?.awayDelayHours !== undefined ? raw.presence.awayDelayHours : raw?.presence?.awayDelayMin !== undefined ? Number(raw.presence.awayDelayMin) / 60 : d.presence.awayDelayHours, d.presence.awayDelayHours, 0.05, 12), // older settings counted minutes
+      defaultsVersion: 2,
+      awayDelayHours: awayDelay(raw?.presence, d.presence.awayDelayHours),
       holidayAfterHours: num(raw?.presence?.holidayAfterHours, d.presence.holidayAfterHours, 1, 720),
       forcedHomeHours: num(raw?.presence?.forcedHomeHours, d.presence.forcedHomeHours, 0.5, 72),
     },

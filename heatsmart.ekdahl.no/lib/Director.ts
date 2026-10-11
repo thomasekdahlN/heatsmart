@@ -352,13 +352,13 @@ export class Director {
     return this.rooms.setTarget(zoneId, value);
   }
 
-  /** The coming visits of a person as edited on the page (not yet saved), plus the current ISO week. */
+  /** The coming visits of a person as edited on the page (not yet saved), plus the current ISO week. A visit that has begun is not coming. */
   previewStays(rawPerson: unknown, weeks = 8): { week: number; stays: Array<{ start: number; end: number }> } {
     const person = sanitizeConfig({ persons: [rawPerson] }).persons[0];
     const now = this.now();
     const tz = this.deps.getTimezone();
     const p = localParts(now, tz);
-    const stays = person ? computeStays(person, now, tz, 8, weeks * 7).filter((s) => s.end > now).slice(0, 6) : [];
+    const stays = person ? computeStays(person, now, tz, 8, weeks * 7).filter((s) => s.start > now).slice(0, 6) : [];
     return { week: isoWeek(p.year, p.month, p.day), stays };
   }
 

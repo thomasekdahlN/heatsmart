@@ -10,7 +10,7 @@ Engelsk versjon: [README.md](README.md).
 - **Den viser regnestykket.** Hvert rom viser temperaturen som et regnestykke, for eksempel *Hjemme-plan 21° − 0,9° (mildt vær) = 20,1°C*, under «Hvorfor denne temperaturen?», og Loggen sier hvorfor hver endring ble gjort.
 - **Den bruker sola.** Si hvilken vei vinduene i et rom vender, så lærer den hvor mye sol som varmer rommet, og bruker en timesprognose for sol til å starte varmen senere eller slippe av når sola er i ferd med å gjøre jobben. Prognosen hentes høyst hver 6. time, og er den nede, kjører HeatSmart bare uten den og sier fra.
 - **En effektvakt som skåner komforten.** Når timen er på vei over grensen, senker den rom ingen er i først, slår så av **varmtvannsberederen**, og senker deretter rom med høy, middels og lav varmelagring, og tar alt tilbake i motsatt rekkefølge. Berederen får alltid varmt vann: den er aldri av lenger enn du tillater, og står på minst like lenge som den var av.
-- **Den vet hvem som er hjemme.** Homey-brukere, tilstedeværelsesenheter eller personer satt for hånd, en husmodus (Hjemme, Borte, Ferie) og **opphold etter et mønster**, for eksempel annenhver uke for barn som bor i to hjem, med forhåndsvisning. Rom kan følge huset, bestemte personer eller bevegelse.
+- **Den vet hvem som er hjemme.** Vi anbefaler appen **Smart Presence** for å registrere det; Homey-brukere, tilstedeværelsesenheter eller personer satt for hånd fungerer også, en husmodus (Hjemme, Borte, Ferie) og **opphold etter et mønster**, for eksempel annenhver uke for barn som bor i to hjem, med forhåndsvisning. Rom kan følge huset, bestemte personer eller bevegelse.
 - **Smart med strømprisen.** Lagrer varme i rom med tunge gulv når spotprisen er lav og koser seg på den når den er høy, og anslår hva du sparer.
 - **Åpne vinduer, med eller uten sensor.** Rom uten vindussensor oppdager et plutselig temperaturfall, vurdert mot rommets egen lærte nedkjøling, og Loggen sier hvor stort fallet var.
 - **Den følger Homey.** En ny termostat eller sensor i et rom legges til av seg selv, og fjernede enheter forsvinner fra rommene.
@@ -45,9 +45,9 @@ Under «Hvorfor denne temperaturen?» regnes temperaturen ut som et **regnestykk
 
 ### Personer og husmodus
 
-Alle du legger til under Personer teller for huset. En person får tilstedeværelse fra en **Homey-bruker**, en **tilstedeværelsesenhet** (for eksempel Smart Presence) eller er **manuell** (settes på Personer-fanen eller fra en flow og beholder verdien).
+Alle du legger til under Personer teller for huset. En person får tilstedeværelse fra en **Homey-bruker**, en **tilstedeværelsesenhet** (for eksempel Smart Presence) eller er **manuell** (settes på Personer-fanen eller fra en flow og beholder verdien). **Vi anbefaler appen Smart Presence** (fra Homey App Store) for å registrere hvem som er hjemme: den lager én tilstedeværelsesenhet per person, som HeatSmart leser direkte sammen med når personen sist ble sett. En Homey-bruker fungerer også, men en tilstedeværelsesenhet er den sikreste kilden. Smart Presence er treg med å si at noen har dratt, og derfor er standard «borte etter»-tid bare et kvarter.
 
-Den som drar regnes som hjemme i «borte etter»-tiden (standard 0,5 t), så en kort tur ikke spiller noen rolle, deretter som **borte**. Etter «ferie etter»-tiden (standard 12 t) regnes personen som på **ferie**. En person uten kilde som gir verdi regnes ikke med og merkes.
+Den som drar regnes som hjemme i «borte etter»-tiden (standard 0,25 t), så en kort tur ikke spiller noen rolle, deretter som **borte**. Etter «ferie etter»-tiden (standard 12 t) regnes personen som på **ferie**. En person uten kilde som gir verdi regnes ikke med og merkes.
 
 **Husmodus** er den som er mest til stede: Hjemme slår Borte slår Ferie. Uten personer regnes huset som hjemme.
 
