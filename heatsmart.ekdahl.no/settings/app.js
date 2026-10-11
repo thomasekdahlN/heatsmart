@@ -382,7 +382,7 @@ function homeRange(z) { const all = [...z.setpoints.home, ...z.setpoints.homeWee
 /** One day type as two rows of 12 hours, each cell coloured by temperature. */
 function tempGrid(z, i, key, title) {
   const [lo, hi] = homeRange(z);
-  let out = `<div class="row"><b class="grow">${esc(title)}</b><span class="muted">${esc(T('ui.setAll'))}</span><input type="number" step="0.5" style="width:70px" data-act="fillrow" data-room="${i}" data-key="${key}"></div>`;
+  let out = fr(`<b>${esc(title)}</b>`, `<span class="muted">${esc(T('ui.setAll'))}</span><input type="number" step="0.5" data-act="fillrow" data-room="${i}" data-key="${key}">`);
   out += `<div class="grid24">${Array.from({ length: 24 }, (_, hr) => `<div class="hcell"><span>${String(hr).padStart(2, '0')}</span><input type="number" step="0.5" class="tcell" data-room="${i}" data-bind="zones.${i}.setpoints.${key}.${hr}" data-type="number" value="${z.setpoints[key][hr]}" style="background:${tempColor(z.setpoints[key][hr], lo, hi)}"></div>`).join('')}</div>`;
   return out;
 }
@@ -524,29 +524,29 @@ const LEDE = [[0, 5, 269], [5, 10, 459], [10, 15, 648], [15, 20, 838], [20, 25, 
 function viewEnergy() {
   const c = S.config.capacity; const pr = S.config.price; const locale = S.lang === 'no' ? 'nb-NO' : 'en-GB';
   const power = (S.disc.powerDevices || []).map((d) => [d.id, devLabel(d, true)]);
+  const none = [['', T('ui.none')], ...power];
   let h = `<h2>${esc(T('ui.meters'))}</h2><div class="card">
-    <div class="row"><label class="field fsel"><span>${esc(T('ui.meter'))}</span>${sel('capacity.meterDeviceId', c.meterDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</label></div>
-    <div class="row"><label class="field fsel"><span>${esc(T('ui.plant'))}</span>${sel('capacity.plantDeviceId', c.plantDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</label></div>
-    <div class="row"><label class="field fsel"><span>${esc(T('ui.heater.meter'))}</span>${sel('waterHeaters.0.powerDeviceId', ((S.config.waterHeaters || [])[0] || {}).powerDeviceId || '', [['', T('ui.none')], ...power], 'nullstr')}</label></div></div>`;
+    ${fr(esc(T('ui.meter')), sel('capacity.meterDeviceId', c.meterDeviceId || '', none, 'nullstr'))}
+    ${fr(esc(T('ui.plant')), sel('capacity.plantDeviceId', c.plantDeviceId || '', none, 'nullstr'))}
+    ${fr(esc(T('ui.heater.meter')), sel('waterHeaters.0.powerDeviceId', ((S.config.waterHeaters || [])[0] || {}).powerDeviceId || '', none, 'nullstr'))}</div>`;
   h += `<h2>${esc(T('ui.limit'))}</h2><div class="card">
-    <div class="row">${chk('capacity.enabled', c.enabled, T('ui.capacity.enable'))}</div>
-    <div class="row"><span>${esc(T('ui.buffer'))}</span>${num('capacity.bufferPct', c.bufferPct, 'min="0" max="40" step="1"')}%</div>
-    <h3>${esc(T('ui.limits.month'))}</h3><div class="row">${c.limitsKw.map((v, m) => `<label class="inline" style="flex-direction:column;align-items:flex-start"><span class="muted">${esc(new Date(2024, m, 1).toLocaleDateString(locale, { month: 'short' }))}</span>${num('capacity.limitsKw.' + m, v, 'step="0.5" min="0" max="100" style="width:64px"')}</label>`).join('')}</div></div>`;
+    ${frChk('capacity.enabled', c.enabled, T('ui.capacity.enable'))}
+    ${fr(esc(T('ui.buffer')), num('capacity.bufferPct', c.bufferPct, 'min="0" max="40" step="1"'), '%')}
+    <h3>${esc(T('ui.limits.month'))}</h3><div class="mgrid">${c.limitsKw.map((v, m) => fr(esc(new Date(2024, m, 1).toLocaleDateString(locale, { month: 'short' })), num('capacity.limitsKw.' + m, v, 'step="0.5" min="0" max="100"'), 'kW')).join('')}</div></div>`;
   h += `<h2>${esc(T('ui.tiers.title'))}</h2><div class="card">`;
   h += `<table class="curve-table tier-table"><thead><tr><th>${esc(T('ui.tier.colFrom'))}</th><th>${esc(T('ui.tier.colTo'))}</th><th>${esc(T('ui.tier.colPrice'))}</th><th></th></tr></thead><tbody>${c.tiers.map((t, k) => `<tr><td>${num(`capacity.tiers.${k}.fromKw`, t.fromKw, 'step="0.5" min="0"')}</td><td>${num(`capacity.tiers.${k}.toKw`, t.toKw, 'step="0.5" min="0" placeholder="∞"', true)}</td><td>${num(`capacity.tiers.${k}.priceNok`, Math.round(t.priceNok), 'step="1" min="0"')}</td><td><button class="icon" data-act="rmtier" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table>`;
   h += `<div class="row"><button data-act="addtier">${esc(T('ui.addTier'))}</button><button data-act="resetlede">${esc(T('ui.resetLede'))}</button></div></div>`;
   h += heaterSection();
 
-  h += `<h2>${esc(T('ui.price'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.price.type'))}</span>${sel('price.type', pr.type, [['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]])}</div>`;
-  if (pr.type === 'fixed') h += `<div class="row"><span>${esc(T('ui.price.fixedValue'))}</span>${num('price.fixedNokPerKwh', pr.fixedNokPerKwh, 'step="0.01" min="0"')}</div>`;
-  else h += `<div class="row"><span>${esc(T('ui.price.zone'))}</span>${sel('price.zone', pr.zone, ['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => [z, z]))}<span>${esc(T('ui.price.vat'))}</span>${num('price.vatPct', pr.vatPct, 'min="0" max="50"')}%</div>
-    `;
-  h += `<div class="row"><span>${esc(T('ui.price.other'))}</span>${num('price.otherChargesNok', pr.otherChargesNok, 'step="0.0001" min="0"')}</div></div>`;
+  h += `<h2>${esc(T('ui.price'))}</h2><div class="card">${fr(esc(T('ui.price.type')), sel('price.type', pr.type, [['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]]))}`;
+  if (pr.type === 'fixed') h += fr(esc(T('ui.price.fixedValue')), num('price.fixedNokPerKwh', pr.fixedNokPerKwh, 'step="0.01" min="0"'), 'kr/kWh');
+  else h += fr(esc(T('ui.price.zone')), sel('price.zone', pr.zone, ['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => [z, z]))) + fr(esc(T('ui.price.vat')), num('price.vatPct', pr.vatPct, 'min="0" max="50"'), '%');
+  h += fr(esc(T('ui.price.other')), num('price.otherChargesNok', pr.otherChargesNok, 'step="0.0001" min="0"'), 'kr/kWh') + `</div>`;
 
   const sv = S.config.savings;
   // only with a power meter for the heating plant: the efficiency then sharpens the estimates (otherwise 3 is used)
   if (c.plantDeviceId) h += `<h2>${esc(T('ui.heatpump'))}</h2><div class="card">
-    <div class="row"><label class="field"><span>${esc(T('ui.cop.label'))}</span>${num('savings.copHydronic', sv.copHydronic, 'step="0.1" min="1" max="8"')}</label></div></div>`;
+    ${fr(esc(T('ui.cop.label')), num('savings.copHydronic', sv.copHydronic, 'step="0.1" min="1" max="8"'))}</div>`;
   return h;
 }
 
@@ -569,10 +569,10 @@ function heaterSection() {
   const known = w.deviceId && !switches.some(([v]) => v === w.deviceId) ? [[w.deviceId, T('ui.deviceGone')]] : [];
   let h = `<h2>${esc(T('ui.heater.title'))}</h2><div class="card">`;
   if (live) h += `<div class="row">${live.on === null ? '' : `<span class="badge ${live.on ? 'ok' : 'warn'}">${esc(T(live.on ? 'ui.heater.on' : 'ui.heater.off'))}</span>`}<span class="muted">${esc(live.lines[0] || '')}</span></div>`;
-  h += `<div class="row"><label class="field fsel"><span>${esc(T('ui.heater.switch'))}</span>${sel(p + '.deviceId', w.deviceId || '', [['', T('ui.pickSource')], ...known, ...switches], 'nullstr')}</label></div>
-    <div class="row"><label class="field"><span>${esc(T('ui.heater.kw'))}</span>${num(p + '.nominalKw', w.nominalKw, 'step="0.1" min="0.1" max="20"')}</label>
-      <label class="field"><span>${esc(T('ui.heater.priority'))}</span>${num(p + '.priority', w.priority, 'step="0.1" min="0" max="100" placeholder="0.75"', true)}</label>
-      <label class="field"><span>${esc(T('ui.heater.maxOff'))}</span>${num(p + '.maxOffMinutes', w.maxOffMinutes, 'step="10" min="10" max="1440"')}</label></div></div>`;
+  h += `${fr(esc(T('ui.heater.switch')), sel(p + '.deviceId', w.deviceId || '', [['', T('ui.pickSource')], ...known, ...switches], 'nullstr'))}
+    ${fr(esc(T('ui.heater.kw')), num(p + '.nominalKw', w.nominalKw, 'step="0.1" min="0.1" max="20"'))}
+    ${fr(esc(T('ui.heater.priority')), num(p + '.priority', w.priority, 'step="0.1" min="0" max="100" placeholder="0.75"', true))}
+    ${fr(esc(T('ui.heater.maxOff')), num(p + '.maxOffMinutes', w.maxOffMinutes, 'step="10" min="10" max="1440"'))}</div>`;
   return h;
 }
 
@@ -597,9 +597,16 @@ function sel(path, value, options, type = 'text') {
 function num(path, value, extra = '', nullable = false) {
   return `<input type="number" data-bind="${path}" data-type="${nullable ? 'nullnum' : 'number'}" value="${value === null || value === undefined ? '' : value}" ${extra}>`;
 }
-function chk(path, value, label) {
-  return `<label class="inline"><input type="checkbox" data-bind="${path}" data-type="bool" ${value ? 'checked' : ''}> ${esc(label)}</label>`;
+
+/** One setting on one line: the text to the left (it wraps if it has to), the box and its unit to the right (never wrapped down). Widths are in em, so they follow the font size. */
+function fr(labelHtml, controlHtml, unit = '') {
+  return `<div class="fr"><span class="fl">${labelHtml}</span><span class="fc">${controlHtml}${unit ? `<span class="muted unit">${esc(unit)}</span>` : ''}</span></div>`;
 }
+/** A checkbox setting: the text to the left, the box to the right; the whole line can be clicked. `attrs` are the box's own attributes. */
+function frBox(attrs, labelHtml, checked) {
+  return `<label class="fr"><span class="fl">${labelHtml}</span><span class="fc"><input type="checkbox" ${attrs} ${checked ? 'checked' : ''}></span></label>`;
+}
+const frChk = (path, value, label) => frBox(`data-bind="${path}" data-type="bool"`, esc(label), value);
 
 function roomCard(z, i) {
   const open = S.openRoom === z.id; const disc = S.disc.zones.find((d) => d.id === z.id); const dd = (S.disc.zoneDevices || {})[z.id] || { contacts: [], motion: [], tempSensors: [] };
@@ -612,48 +619,44 @@ function roomCard(z, i) {
   }
   if (!open) return h + '</div>';
   const types = [['hydronic', T('ui.type.hydronic')], ['electric', T('ui.type.electric')], ['other', T('ui.type.other')]];
-  h += `<h3>${esc(T('ui.heating'))}</h3><div class="row"><span>${esc(T('ui.heatingType'))}</span>${sel(p + '.heatingType', z.heatingType, types)}
-    <span>${esc(T('ui.preset'))}</span>${sel(p + '.preset', z.preset, [['high', T('ui.preset.high')], ['medium', T('ui.preset.medium')], ['low', T('ui.preset.low')]])}</div>`;
-  h += `<div class="row"><label class="field fsel"><span>${esc(T('ui.facing'))}</span>${sel(p + '.facing', z.facing || 'none', ['none', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].map((f) => [f, T('ui.facing.' + f)]))}</label></div>`;
+  h += `<h3>${esc(T('ui.heating'))}</h3>${fr(esc(T('ui.heatingType')), sel(p + '.heatingType', z.heatingType, types))}${fr(esc(T('ui.preset')), sel(p + '.preset', z.preset, [['high', T('ui.preset.high')], ['medium', T('ui.preset.medium')], ['low', T('ui.preset.low')]]))}`;
+  h += fr(esc(T('ui.facing')), sel(p + '.facing', z.facing || 'none', ['none', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].map((f) => [f, T('ui.facing.' + f)])));
   h += `<h3>${esc(T('ui.thermostats'))}</h3>`;
-  h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return `<div class="row">${chk(`${p}.thermostats.${k}.enabled`, t.enabled, info ? devLabel(info) : T('ui.deviceGone'))}
-    <span class="muted">${info ? esc(T('ui.family.' + info.family)) : ''}</span></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
+  h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return frBox(`data-bind="${p}.thermostats.${k}.enabled" data-type="bool"`, `${esc(info ? devLabel(info) : T('ui.deviceGone'))}${info ? ` <span class="muted">${esc(T('ui.family.' + info.family))}</span>` : ''}`, t.enabled); }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.windowsDoors'))}</h3>`;
   h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || ''; const sug = c.suggestedKind ? ` (${T('ui.suggested')}: ${T('ui.kind.' + c.suggestedKind)})` : '';
-    return `<div class="row"><span class="grow">${esc(devLabel(c))}<span class="muted">${esc(sug)}</span></span><select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`; }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
+    return fr(`${esc(devLabel(c))}<span class="muted">${esc(sug)}</span>`, `<select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`); }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.sensors'))}</h3>`;
   // the motion sensors only matter for the motion rule: only there are they listed, and only there is a stuck one pointed out
-  if (z.rule.type === 'micro') h += `<div class="row"><span>${esc(T('ui.motion'))}</span>${dd.motion.map((m) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}" ${z.motionDeviceIds.includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>${m.stuckSince ? `<span class="badge warn">⚠ ${esc(T('ui.motionStuck', { when: fmtWhen(m.stuckSince) }))}</span>` : ''}`).join('') || `<span class="muted">${esc(T('ui.none'))}</span>`}</div>`;
-  h += `<div class="row"><span>${esc(T('ui.tempSensor'))}</span>${sel(p + '.tempSensorId', z.tempSensorId || '', [['', T('ui.useThermostat')], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr')}</div>`;
+  if (z.rule.type === 'micro') h += dd.motion.map((m) => frBox(`data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}"`, `${esc(T('ui.motion'))}: ${esc(m.name)}${m.stuckSince ? ` <span class="badge warn">⚠ ${esc(T('ui.motionStuck', { when: fmtWhen(m.stuckSince) }))}</span>` : ''}`, z.motionDeviceIds.includes(m.id))).join('') || `<div class="muted">${esc(T('ui.motion'))}: ${esc(T('ui.none'))}</div>`;
+  h += fr(esc(T('ui.tempSensor')), sel(p + '.tempSensorId', z.tempSensorId || '', [['', T('ui.useThermostat')], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr'));
   h += `<h3>${esc(T('ui.whenHeat'))}</h3>` + ruleEditor(z, i);
   h += `<h3>${esc(T('ui.comfort'))}</h3>`;
   h += ``;
   h += tempGrid(z, i, 'home', T('ui.cal.weekdays')) + tempGrid(z, i, 'homeWeekend', T('ui.cal.weekend'));
-  h += `<div class="row"><span class="grow"><b>${esc(T('ui.mode.away'))}</b></span>${num(p + '.setpoints.away', z.setpoints.away, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>
-    <div class="row"><span class="grow"><b>${esc(T('ui.mode.holiday'))}</b></span>${num(p + '.setpoints.holiday', z.setpoints.holiday, 'step="0.5" min="5" max="30"')}<span class="muted">°C</span></div>`;
+  h += fr(`<b>${esc(T('ui.mode.away'))}</b>`, num(p + '.setpoints.away', z.setpoints.away, 'step="0.5" min="5" max="30"'), '°C') + fr(`<b>${esc(T('ui.mode.holiday'))}</b>`, num(p + '.setpoints.holiday', z.setpoints.holiday, 'step="0.5" min="5" max="30"'), '°C');
   if (!z.contacts.some((c) => c.kind !== 'interiorDoor')) h += ``;
   h += `<h3>${esc(T('ui.chart.room'))}</h3>${roomChart(z.id)}`;
   const zs = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   h += modelSection(z, zs);
-  h += `<h3>${esc(T('ui.shed'))}</h3><div class="row">${chk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}<span>${esc(T('ui.shed.priority'))}</span>${num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true)}</div>
-    <div class="row"><span>${esc(T('ui.shed.maxMinutes'))}</span>${num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"')}<span>${esc(T('ui.shed.maxDrop'))}</span>${num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"')}<span>${esc(T('ui.shed.nominal'))}</span>${num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true)}<span>${esc(T('ui.shed.lag'))}</span>${num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true)}</div>`;
-  h += `<h3>${esc(T('ui.limits'))}</h3><div class="row"><span>${esc(T('ui.min'))}</span>${num(p + '.minTemp', z.minTemp, 'step="0.5"')}<span>${esc(T('ui.max'))}</span>${num(p + '.maxTemp', z.maxTemp, 'step="0.5"')}
-    <span>${esc(T('ui.windowSetpoint'))}</span>${num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true)}</div>`;
-  h += `<h3>${esc(T('ui.weather'))}</h3><div class="row"><span>${esc(T('ui.weatherScale'))}</span>${num(p + '.weather.scale', z.weather.scale, 'step="0.1" min="0" max="2"')}</div>`;
+  h += `<h3>${esc(T('ui.shed'))}</h3>${frChk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}${fr(esc(T('ui.shed.priority')), num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true))}
+    ${fr(esc(T('ui.shed.maxMinutes')), num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"'))}${fr(esc(T('ui.shed.maxDrop')), num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"'))}${fr(esc(T('ui.shed.nominal')), num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true))}${fr(esc(T('ui.shed.lag')), num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true))}`;
+  h += `<h3>${esc(T('ui.limits'))}</h3>${fr(esc(T('ui.min')), num(p + '.minTemp', z.minTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.max')), num(p + '.maxTemp', z.maxTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.windowSetpoint')), num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true), '°C')}`;
+  h += `<h3>${esc(T('ui.weather'))}</h3>${fr(esc(T('ui.weatherScale')), num(p + '.weather.scale', z.weather.scale, 'step="0.1" min="0" max="2"'))}`;
   h += `<div class="row"><button class="danger ${S.armed === 'room' + i ? 'arm' : ''}" data-act="rmroom" data-room="${i}">${esc(S.armed === 'room' + i ? T('ui.confirmRemove') : T('ui.removeRoom'))}</button></div>`;
   return h + '</div>';
 }
 
 function ruleEditor(z, i) {
   const p = `zones.${i}.rule`; const r = z.rule; const persons = S.config.persons;
-  const typeSel = `<select data-act="ruleType" data-room="${i}">${[['house', T('ui.rule.house')], ['people', T('ui.rule.people')], ['minPeople', T('ui.rule.minPeople')], ['micro', T('ui.rule.micro')], ['always', T('ui.rule.always')]].map(([v, l]) => `<option value="${v}" ${r.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  const people = (path, ids) => persons.map((pp) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${path}" data-id="${esc(pp.id)}" ${ids.includes(pp.id) ? 'checked' : ''}> ${esc(pp.name)}</label>`).join('') || `<span class="muted">${esc(T('ui.addPeopleFirst'))}</span>`;
-  const otherwise = (o) => `<span>${esc(T('ui.otherwise'))}</span>${sel(p + '.otherwise', o, [['follow', T('ui.follow')], ['away', T('ui.mode.away')], ['holiday', T('ui.mode.holiday')]])}`;
-  let h = `<div class="row">${typeSel}</div>`;
-  if (r.type === 'people') h += `<div class="row">${people(p + '.personIds', r.personIds)}</div><div class="row"><span>${esc(T('ui.match'))}</span>${sel(p + '.match', r.match, [['any', T('ui.matchAny')], ['all', T('ui.matchAll')]])}${otherwise(r.otherwise)}</div>`;
-  if (r.type === 'minPeople') h += `<div class="row"><span>${esc(T('ui.atLeast'))}</span>${num(p + '.min', r.min, 'min="1" max="20"')}<span>${esc(T('ui.pool'))}</span>${sel(p + '.pool', r.pool, [['all', T('ui.poolAll')], ['selected', T('ui.poolSelected')]])}${otherwise(r.otherwise)}</div>${r.pool === 'selected' ? `<div class="row">${people(p + '.personIds', r.personIds)}</div>` : ''}`;
+  const typeSel = fr(esc(T('ui.rule.label')), `<select data-act="ruleType" data-room="${i}">${[['house', T('ui.rule.house')], ['people', T('ui.rule.people')], ['minPeople', T('ui.rule.minPeople')], ['micro', T('ui.rule.micro')], ['always', T('ui.rule.always')]].map(([v, l]) => `<option value="${v}" ${r.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`);
+  const people = (path, ids) => persons.map((pp) => frBox(`data-act="toggleIn" data-path="${path}" data-id="${esc(pp.id)}"`, esc(pp.name), ids.includes(pp.id))).join('') || `<div class="muted">${esc(T('ui.addPeopleFirst'))}</div>`;
+  const otherwise = (o) => fr(esc(T('ui.otherwise')), sel(p + '.otherwise', o, [['follow', T('ui.follow')], ['away', T('ui.mode.away')], ['holiday', T('ui.mode.holiday')]]));
+  let h = typeSel;
+  if (r.type === 'people') h += people(p + '.personIds', r.personIds) + fr(esc(T('ui.match')), sel(p + '.match', r.match, [['any', T('ui.matchAny')], ['all', T('ui.matchAll')]])) + otherwise(r.otherwise);
+  if (r.type === 'minPeople') h += fr(esc(T('ui.atLeast')), num(p + '.min', r.min, 'min="1" max="20"')) + fr(esc(T('ui.pool')), sel(p + '.pool', r.pool, [['all', T('ui.poolAll')], ['selected', T('ui.poolSelected')]])) + otherwise(r.otherwise) + (r.pool === 'selected' ? people(p + '.personIds', r.personIds) : '');
   if (r.type === 'always') h += `<div class="muted">${esc(T('ui.rule.alwaysHelp'))}</div>`;
-  if (r.type === 'micro') h += `<div class="row"><span>${esc(T('ui.hold'))}</span>${num(p + '.holdMinutes', r.holdMinutes, 'min="1" max="240"')}</div>`;
+  if (r.type === 'micro') h += fr(esc(T('ui.hold')), num(p + '.holdMinutes', r.holdMinutes, 'min="1" max="240"'), 'min');
   return h;
 }
 
@@ -681,11 +684,11 @@ function viewPeople() {
     const p = `persons.${i}`; const open = S.openPerson === pp.id;
     h += `<div class="card"><div class="row"><b class="grow" data-act="togglePerson" data-id="${esc(pp.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(pp.name)}</b></div>`;
     if (open) {
-      h += `<div class="row"><label class="field grow"><span>${esc(T('ui.name'))}</span><input type="text" data-bind="${p}.name" data-type="text" value="${esc(pp.name)}" placeholder="${esc(T('ui.newPerson'))}"></label>
-        <label class="field"><span>${esc(T('ui.source'))}</span><select data-act="srcType" data-person="${i}">${[['user', T('ui.src.user')], ['device', T('ui.src.device')], ['manual', T('ui.src.manual')]].map(([v, l]) => `<option value="${v}" ${pp.source.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-      if (pp.source.type === 'user') h += `<label class="field fsel"><span>${esc(T('ui.src.user'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.users.map((u) => [u.id, u.name])])}</label>`;
-      if (pp.source.type === 'device') h += `<label class="field fsel"><span>${esc(T('ui.src.device'))}</span>${sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.presenceDevices.map((u) => [u.id, devLabel(u)])])}</label>`;
-      h += `</div>`;
+      h += fr(esc(T('ui.name')), `<input type="text" data-bind="${p}.name" data-type="text" value="${esc(pp.name)}" placeholder="${esc(T('ui.newPerson'))}">`);
+      h += fr(esc(T('ui.source')), `<select data-act="srcType" data-person="${i}">${[['user', T('ui.src.user')], ['device', T('ui.src.device')], ['manual', T('ui.src.manual')]].map(([v, l]) => `<option value="${v}" ${pp.source.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`);
+      if (pp.source.type === 'user') h += fr(esc(T('ui.src.user')), sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.users.map((u) => [u.id, u.name])]));
+      if (pp.source.type === 'device') h += fr(esc(T('ui.src.device')), sel(p + '.source.id', pp.source.id, [['', T('ui.pickSource')], ...S.disc.presenceDevices.map((u) => [u.id, devLabel(u)])]));
+      if (pp.source.type === 'device') h += `<div class="muted">${esc(T('ui.src.deviceHint'))}</div>`;
       if (pp.source.type !== 'manual' && !pp.source.id) h += `<div><span class="badge warn">⚠</span> <span class="muted">${esc(T('ui.noSource'))}</span></div>`;
       if (pp.source.type === 'manual') {
         const live = S.status && S.status.house.persons.find((x) => x.id === pp.id);
@@ -698,7 +701,7 @@ function viewPeople() {
           <span class="vl">${esc(T('ui.visit.arrive'))}</span>${sel(q + '.arrivalDay', e.arrivalDay, days, 'number')}<span class="muted">${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.arrivalTime" data-type="text" value="${esc(e.arrivalTime)}">
           <span class="vl">${esc(T('ui.visit.leave'))}</span>${sel(q + '.departureDay', e.departureDay, days, 'number')}<span class="muted">${esc(T('ui.visit.at'))}</span><input type="time" data-bind="${q}.departureTime" data-type="text" value="${esc(e.departureTime)}">
           <span class="vl">${esc(T('ui.visit.weeks'))}</span><span class="span3">${sel(q + '.weeks', e.weeks, [['every', T('ui.weeks.every')], ['odd', T('ui.weeks.odd')], ['even', T('ui.weeks.even')]])}</span></div>
-          <div class="row">${chk(q + '.enabled', e.enabled, T('ui.visit.active'))}<span class="muted grow">${esc(T('ui.visit.later', { n: later }))}</span><button class="icon" data-act="rmsched" data-person="${i}" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></div></div>`; });
+          ${fr(`${esc(T('ui.visit.active'))} <span class="muted">${esc(T('ui.visit.later', { n: later }))}</span>`, `<input type="checkbox" data-bind="${q}.enabled" data-type="bool" ${e.enabled ? 'checked' : ''}><button class="icon" data-act="rmsched" data-person="${i}" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button>`)}</div>`; });
       h += `<div class="row"><span class="muted">${esc(T('ui.visit.add'))}</span><button data-act="addsched" data-person="${i}" data-v="odd">${esc(T('ui.visit.presetOdd'))}</button><button data-act="addsched" data-person="${i}" data-v="even">${esc(T('ui.visit.presetEven'))}</button><button data-act="addsched" data-person="${i}" data-v="every">${esc(T('ui.visit.presetEvery'))}</button></div>`;
       h += `<h3>${esc(T('ui.exceptions'))}</h3>`;
       pp.exceptions.forEach((e, k) => { const q = `${p}.exceptions.${k}`;
@@ -714,17 +717,17 @@ function viewPeople() {
 
 function viewClimate() {
   const c = S.config.climate; const pr = S.config.presence; const w = S.config.windows;
-  let h = `<h2>${esc(T('ui.outdoorSource'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.outdoorSensor'))}</span>${sel('climate.outdoorDeviceId', c.outdoorDeviceId || '', [['', T('ui.none')], ...S.disc.outdoorCandidates.map((d) => [d.id, `${d.name} (${d.zone})`])], 'nullstr')}</div>
-    <div class="row">${chk('climate.useForecast', c.useForecast, T('ui.useForecast'))}${chk('climate.seasonEnabled', c.seasonEnabled, T('ui.season'))}</div></div>`;
+  let h = `<h2>${esc(T('ui.outdoorSource'))}</h2><div class="card">${fr(esc(T('ui.outdoorSensor')), sel('climate.outdoorDeviceId', c.outdoorDeviceId || '', [['', T('ui.none')], ...S.disc.outdoorCandidates.map((d) => [d.id, `${d.name} (${d.zone})`])], 'nullstr'))}
+    ${frChk('climate.useForecast', c.useForecast, T('ui.useForecast'))}${frChk('climate.seasonEnabled', c.seasonEnabled, T('ui.season'))}</div>`;
   h += `<h2>${esc(T('ui.curve'))}</h2><div class="card">`;
   h += `<table class="curve-table"><thead><tr><th>${esc(T('ui.curve.colTemp'))}</th><th>${esc(T('ui.curve.colOffset'))}</th><th></th></tr></thead><tbody>${c.curve.map((pt, k) => `<tr><td>${num(`climate.curve.${k}.t`, pt.t, 'step="1"')}</td><td>${num(`climate.curve.${k}.offset`, pt.offset, 'step="0.1"')}</td><td><button class="icon" data-act="rmpoint" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table>`;
   h += `<div class="row"><button data-act="addpoint">${esc(T('ui.addPoint'))}</button></div>${curveChart(c.curve, S.status && S.status.outdoor ? S.status.outdoor.temp : null)}</div>`;
-  h += `<h2>${esc(T('ui.presenceTimers'))}</h2><div class="card"><div class="row"><span class="grow">${esc(T('ui.awayDelay'))}</span>${num('presence.awayDelayHours', pr.awayDelayHours, 'step="0.25" min="0.05" max="12"')}<span class="muted unit">${esc(T('ui.unit.hours'))}</span></div>
-    <div class="row"><span class="grow">${esc(T('ui.holidayAfter'))}</span>${num('presence.holidayAfterHours', pr.holidayAfterHours, 'min="1" max="720"')}<span class="muted unit">${esc(T('ui.unit.hours'))}</span></div></div>`;
-  h += `<h2>${esc(T('ui.windowsSection'))}</h2><div class="card"><div class="row"><span class="grow">${esc(T('ui.openDelay'))}</span>${num('windows.openDelaySec', w.openDelaySec, 'min="0"')}<span class="muted unit">${esc(T('ui.unit.seconds'))}</span></div>
-    <div class="row"><span class="grow">${esc(T('ui.closeDelay'))}</span>${num('windows.closeDelaySec', w.closeDelaySec, 'min="0"')}<span class="muted unit">${esc(T('ui.unit.seconds'))}</span></div>
-    <div class="row"><span class="grow">${esc(T('ui.windowSetpointGlobal'))}</span>${num('windows.setpoint', w.setpoint, 'step="0.5"')}<span class="muted unit">°C</span></div></div>`;
-  const row = (labelKey, path, value, extra, unitKey, note = '') => `<div class="row"><span class="grow">${esc(T(labelKey))}</span>${num(path, value, extra)}<span class="muted">${esc(T(unitKey))}${note}</span></div>`;
+  h += `<h2>${esc(T('ui.presenceTimers'))}</h2><div class="card">${fr(esc(T('ui.awayDelay')), num('presence.awayDelayHours', pr.awayDelayHours, 'step="0.25" min="0.05" max="12"'), T('ui.unit.hours'))}
+    ${fr(esc(T('ui.holidayAfter')), num('presence.holidayAfterHours', pr.holidayAfterHours, 'min="1" max="720"'), T('ui.unit.hours'))}</div>`;
+  h += `<h2>${esc(T('ui.windowsSection'))}</h2><div class="card">${fr(esc(T('ui.openDelay')), num('windows.openDelaySec', w.openDelaySec, 'min="0"'), T('ui.unit.seconds'))}
+    ${fr(esc(T('ui.closeDelay')), num('windows.closeDelaySec', w.closeDelaySec, 'min="0"'), T('ui.unit.seconds'))}
+    ${fr(esc(T('ui.windowSetpointGlobal')), num('windows.setpoint', w.setpoint, 'step="0.5"'), '°C')}</div>`;
+  const row = (labelKey, path, value, extra, unitKey) => fr(esc(T(labelKey)), num(path, value, extra), T(unitKey));
   h += `<h2>${esc(T('ui.overrides'))}</h2><div class="card">
     ${row('ui.ovr.temp', 'manualOverrideHours', S.config.manualOverrideHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
     ${row('ui.ovr.home', 'presence.forcedHomeHours', S.config.presence.forcedHomeHours, 'min="0.5" max="72" step="0.5"', 'ui.unit.hours')}
@@ -758,7 +761,7 @@ function viewHelp() {
 
 function viewSystem() {
   return viewClimate() + `<h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
-    <h2>${esc(T('ui.system.backup'))}</h2><div class="card"><div class="row"><button data-act="exportcfg">${esc(T('ui.export.config'))}</button><label class="inline">${esc(T('ui.import.config'))} <input type="file" id="importfile" accept="application/json"></label></div></div>`;
+    <h2>${esc(T('ui.system.backup'))}</h2><div class="card"><div class="row"><button data-act="exportcfg">${esc(T('ui.export.config'))}</button></div>${fr(esc(T('ui.import.config')), '<input type="file" id="importfile" accept="application/json">')}</div>`;
 }
 
 // ───────────────────────── editing ─────────────────────────
@@ -873,19 +876,20 @@ function viewSetup() {
   if (w.step === 1) {
     h += `<h2>${esc(T('ui.setup.rooms'))}</h2><div class="muted">${esc(T('ui.setup.roomsHelp'))}</div>`;
     h += [...d.zones].sort(byName).map((z) => { const checked = w.rooms[z.id] !== undefined ? w.rooms[z.id] : !S.config.zones.some((c) => c.id === z.id) ? true : false; w.rooms[z.id] = checked; const t = z.thermostats[0];
-      return `<div class="row"><label class="inline"><input type="checkbox" data-wiz="rooms:${esc(z.id)}" ${checked ? 'checked' : ''}> ${esc(z.name)}</label><span class="muted">${z.thermostats.length} ${esc(T('ui.thermostats'))}${t ? ' · ' + esc(T('ui.type.' + t.suggestedType)) : ''}${S.config.zones.some((c) => c.id === z.id) ? ' · ' + esc(T('ui.setup.already')) : ''}</span></div>`; }).join('') || `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
+      return frBox(`data-wiz="rooms:${esc(z.id)}"`, `${esc(z.name)} <span class="muted">${z.thermostats.length} ${esc(T('ui.thermostats'))}${t ? ' · ' + esc(T('ui.type.' + t.suggestedType)) : ''}${S.config.zones.some((c) => c.id === z.id) ? ' · ' + esc(T('ui.setup.already')) : ''}</span>`, checked); }).join('') || `<div class="muted">${esc(T('ui.noFreeRooms'))}</div>`;
   }
   if (w.step === 2) {
     h += `<h2>${esc(T('ui.setup.people'))}</h2><div class="muted">${esc(T('ui.setup.peopleHelp'))}</div>`;
-    h += d.users.map((u) => { const c = w.users[u.id] !== undefined ? w.users[u.id] : true; w.users[u.id] = c; return `<div class="row"><label class="inline"><input type="checkbox" data-wiz="users:${esc(u.id)}" ${c ? 'checked' : ''}> ${esc(u.name)} <span class="muted">(${esc(T('ui.src.user'))})</span></label></div>`; }).join('');
-    h += d.presenceDevices.map((u) => { const c = w.devices[u.id] !== undefined ? w.devices[u.id] : false; w.devices[u.id] = c; return `<div class="row"><label class="inline"><input type="checkbox" data-wiz="devices:${esc(u.id)}" ${c ? 'checked' : ''}> ${esc(devLabel(u))} <span class="muted">(${esc(T('ui.src.device'))})</span></label></div>`; }).join('');
+    h += d.users.map((u) => { const c = w.users[u.id] !== undefined ? w.users[u.id] : true; w.users[u.id] = c; return frBox(`data-wiz="users:${esc(u.id)}"`, `${esc(u.name)} <span class="muted">(${esc(T('ui.src.user'))})</span>`, c); }).join('');
+    h += d.presenceDevices.map((u) => { const c = w.devices[u.id] !== undefined ? w.devices[u.id] : false; w.devices[u.id] = c; return frBox(`data-wiz="devices:${esc(u.id)}"`, `${esc(devLabel(u))} <span class="muted">(${esc(T('ui.src.device'))})</span>`, c); }).join('');
   }
   if (w.step === 3) {
     const pr = w.price || (w.price = Object.assign({}, S.config.price));
     const power = (d.powerDevices || []).map((x) => [x.id, devLabel(x, true)]);
-    h += `<h2>${esc(T('ui.setup.energy'))}</h2><div class="card"><div class="row"><span>${esc(T('ui.price.type'))}</span><select data-wiz="ptype:x">${[['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]].map(([v, l]) => `<option value="${v}" ${pr.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-      ${pr.type === 'fixed' ? `<span>${esc(T('ui.price.fixedValue'))}</span><input type="number" step="0.01" data-wiz="pfixed:x" value="${pr.fixedNokPerKwh}">` : `<span>${esc(T('ui.price.zone'))}</span><select data-wiz="pzone:x">${['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => `<option ${pr.zone === z ? 'selected' : ''}>${z}</option>`).join('')}</select>`}</div>
-      <div class="row"><span>${esc(T('ui.meter'))}</span><select data-wiz="meter:x">${[['', T('ui.none')], ...power].map(([v, l]) => `<option value="${esc(v)}" ${w.meter === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span>${esc(T('ui.setup.limit'))}</span><input type="number" step="0.5" min="0" data-wiz="limit:x" value="${w.limit}"></div><div class="muted">${esc(T('ui.setup.energyHelp'))}</div></div>`;
+    h += `<h2>${esc(T('ui.setup.energy'))}</h2><div class="card">${fr(esc(T('ui.price.type')), `<select data-wiz="ptype:x">${[['fixed', T('ui.price.fixed')], ['spot', T('ui.price.spot')]].map(([v, l]) => `<option value="${v}" ${pr.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
+      ${pr.type === 'fixed' ? fr(esc(T('ui.price.fixedValue')), `<input type="number" step="0.01" data-wiz="pfixed:x" value="${pr.fixedNokPerKwh}">`, 'kr/kWh') : fr(esc(T('ui.price.zone')), `<select data-wiz="pzone:x">${['NO1', 'NO2', 'NO3', 'NO4', 'NO5'].map((z) => `<option ${pr.zone === z ? 'selected' : ''}>${z}</option>`).join('')}</select>`)}
+      ${fr(esc(T('ui.meter')), `<select data-wiz="meter:x">${[['', T('ui.none')], ...power].map(([v, l]) => `<option value="${esc(v)}" ${w.meter === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`)}
+      ${fr(esc(T('ui.setup.limit')), `<input type="number" step="0.5" min="0" data-wiz="limit:x" value="${w.limit}">`, 'kW')}<div class="muted">${esc(T('ui.setup.energyHelp'))}</div></div>`;
   }
   if (w.step === 4) h += `<h2>${esc(T('ui.setup.done'))}</h2><div class="card"><p>${esc(T('ui.setup.doneText'))}</p></div>`;
   h += `<div class="row">${w.step > 0 ? `<button data-act="wizBack">${esc(T('ui.back'))}</button>` : ''}${w.step < steps - 1 ? `<button class="primary" data-act="wizNext">${esc(T('ui.next'))}</button>` : `<button class="primary" data-act="wizFinish" data-v="go">${esc(T('ui.setup.finish'))}</button>`}<button data-act="wizFinish" data-v="skip">${esc(T('ui.setup.skip'))}</button></div>`;

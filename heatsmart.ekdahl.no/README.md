@@ -102,7 +102,7 @@ Flat lines are normal: when the room is at the target and the heat is off, every
 
 ### The sun
 
-Sunshine through the windows can heat a room for free, and how much depends on which way the windows face. Under **Direction the windows face** in a room's settings you choose north, north-east, east, south-east, south, south-west, west or north-west. A room with no direction chosen leaves the sun out, exactly as before.
+Sunshine through the windows can heat a room for free, and how much depends on which way the windows face. Under **Window direction (sun)** in a room's settings you choose north, north-east, east, south-east, south, south-west, west or north-west. A room with no direction chosen leaves the sun out, exactly as before.
 
 For rooms with a direction HeatSmart fetches an hourly **sun forecast** (direct and diffuse sunlight, from Open-Meteo, which needs no account) and works out how much of it reaches that room's windows from where the sun is in the sky at each hour. The room model then gets one more term: how many degrees per hour full sunshine on the windows warms **this** room. It is learned from the room's own history, like the rest of the model, and starts at zero. It is only used once the room has a model of its own and at least 60 hours of sunshine on the windows, on at least 14 different days; in a dark winter that may take a while, and until then the room runs as it does without the sun.
 

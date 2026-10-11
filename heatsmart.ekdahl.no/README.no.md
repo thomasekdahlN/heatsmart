@@ -104,7 +104,7 @@ Flate linjer er normalt: når rommet er på målet og varmen er av, går alt ret
 
 ### Sola
 
-Sol gjennom vinduene kan varme opp et rom gratis, og hvor mye avhenger av hvilken vei vinduene vender. Under **Himmelretning for vinduene** i et romoppsett velger du nord, nordøst, øst, sørøst, sør, sørvest, vest eller nordvest. Et rom uten valgt retning tar ikke med sola, akkurat som før.
+Sol gjennom vinduene kan varme opp et rom gratis, og hvor mye avhenger av hvilken vei vinduene vender. Under **Vindusretning (sol)** i et romoppsett velger du nord, nordøst, øst, sørøst, sør, sørvest, vest eller nordvest. Et rom uten valgt retning tar ikke med sola, akkurat som før.
 
 For rom med retning henter HeatSmart en timesvis **solprognose** (direkte og diffust sollys, fra Open-Meteo, som ikke trenger konto) og regner ut hvor mye av den som når vinduene til det rommet, ut fra hvor sola står på himmelen hver time. Romsmodellen får da ett ledd til: hvor mange grader per time full sol på vinduene varmer **dette** rommet. Det læres fra rommets egen historikk, som resten av modellen, og starter på null. Det brukes først når rommet har en egen modell og minst 60 timer med sol på vinduene, fordelt på minst 14 ulike dager; i en mørk vinter kan det ta tid, og til da kjører rommet som uten sola.
 

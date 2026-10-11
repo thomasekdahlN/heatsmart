@@ -52,8 +52,32 @@
     .vgrid .span3 { grid-column: 2 / span 3; }
     .vgrid .vl { font-weight: 600; }
     .field > span { font-size: 12px; color: var(--muted); }
+    /* one setting per line: the text to the left (it wraps rather than push the box down), the box to the right; em widths follow the font size */
+    .fr { display: flex; align-items: center; gap: .7em; margin: .4em 0; }
+    .fr .fl { flex: 1 1 0; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+    .fr .fc { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: .4em; max-width: 62%; min-width: 0; }
+    .fr .fc input[type=number] { width: 5.8em; }
+    .fr .fc input[type=text] { width: 13em; min-width: 0; max-width: 100%; }
+    .fr .fc input[type=time], .fr .fc input[type=date] { width: auto; }
+    .fr .fc select { width: 16em; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+    .fr .fc input[type=checkbox] { width: 1.15em; height: 1.15em; margin: 0; }
+    .fr .fc input[type=file] { max-width: 100%; }
+    .fr .fc .unit { min-width: 4.4em; text-align: left; }
+    label.fr { cursor: pointer; }
+    .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); gap: 0 1.2em; }
+    .mgrid .fr .fc .unit { min-width: 2em; }
+    @media (max-width: 480px) {
+      .fr { gap: .5em; }
+      .fr .fc input[type=number] { width: 4.6em; padding-left: 4px; padding-right: 6px; }
+      .fr .fc .unit { min-width: 0; }
+      .fr .fc select { width: 10.5em; }
+      .fr .fc input[type=text] { width: 9em; }
+      .fr .fc { max-width: 58%; }
+    }
+    table.curve-table th { text-align: right; }
+    table.curve-table th:last-child { width: 1%; }
     .unit { display: inline-block; min-width: 62px; }
-    input[type=number] { width: 80px; text-align: right; }
+    input[type=number] { width: 5.8em; text-align: right; }
     input[type=time] { width: 100px; }
     input[type=checkbox] { width: auto; }
     label.inline { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
