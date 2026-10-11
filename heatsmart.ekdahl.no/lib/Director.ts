@@ -1,4 +1,4 @@
-import { ActuatorRuntime } from './Actuator';
+import { SetpointWriterRuntime } from './SetpointWriter';
 import { CapacityGuard, CapacitySnapshot } from './capacity/CapacityGuard';
 import { ShedZoneInfo } from './capacity/shedPlanner';
 import { LearningService } from './learning/LearningService';
@@ -38,7 +38,7 @@ interface PersistedRuntime {
   manualPresence: Record<string, boolean>;
   forced: ForcedHouse | null;
   zones: Record<string, SavedZone>;
-  actuator: ActuatorRuntime;
+  actuator: SetpointWriterRuntime;
   heaters: Record<string, HeaterRuntime>;
   /** window/door and motion sensors HeatSmart has already seen; null until the first look. Anything new is added to its room. */
   knownSensors: string[] | null;
@@ -111,6 +111,7 @@ export class Director {
       manualPresence: raw.manualPresence ?? {},
       forced: raw.forced ?? null,
       zones: raw.zones ?? {},
+      // the saved key keeps its old name "actuator" so that stored original setpoints survive the rename
       actuator: { originals: raw.actuator?.originals ?? {}, lastWrite: raw.actuator?.lastWrite ?? {} },
       heaters: raw.heaters ?? {},
       knownSensors: Array.isArray(raw.knownSensors) ? raw.knownSensors : null,

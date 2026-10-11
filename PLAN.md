@@ -39,7 +39,7 @@ HeatSmart lowers the electricity bill in a Norwegian home in two ways: fewer kWh
 ```
 app.ts, api.ts                      wiring, settings-page endpoints
 lib/Director.ts                     ties it together: a round every minute + on events, user actions, status, saving
-lib/director/rooms.ts               RoomManager: evaluates each room, mode/manual/arrival asks, writes (Actuator), what room devices show, loads for the guard
+lib/director/rooms.ts               RoomManager: evaluates each room, mode/manual/arrival asks, writes (SetpointWriter), what room devices show, loads for the guard
 lib/director/presence.ts            PresenceTracker: persons and house state from user, device or manual source
 lib/director/heaters.ts             HeaterController: hot water tanks as guard loads, switch off/on, restore at stop
 lib/director/reconcile.ts           DeviceReconciler: follows Homey (removed/added devices and sensors), new rooms, empty rooms
@@ -54,7 +54,7 @@ lib/price/PriceService.ts           spot prices (hvakosterstrommen.no) or fixed 
 lib/climate/{ClimateService,met}.ts outdoor sensor + MET forecast
 lib/learning/{model,analyze,LearningService}.ts   room model, hourly fit, samples
 lib/savings.ts                      savings ledger and estimate
-lib/Actuator.ts                     writes target temperatures, restore on release
+lib/SetpointWriter.ts                writes target temperatures, restore on release
 lib/adapters/thermostat.ts          thermostat families, heating-type suggestion, contact-name suggestion, HeatSmart's own devices
 lib/gateway/{DeviceGateway,HomeyApiGateway}.ts   the only door to other devices (homey-api)
 lib/{config,types,messages,uiMessages,i18n,Reasons,EventLog,time}.ts
@@ -93,7 +93,7 @@ flowchart LR
   GUARD["CapacityGuard\n(every 10 s)"]
   LEARN["LearningService\n(room model, refit hourly)"]
   SAV["Savings ledger"]
-  ACT["Actuator\n(set target temperature)"]
+  ACT["SetpointWriter\n(set target temperature)"]
   UI["Settings page,\nroom + house devices,\nflow cards"]
   TH --> GW
   SE --> GW
@@ -313,7 +313,7 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 
 ## 7. Writing to thermostats
 
-`Actuator` writes `target_temperature`: rounded to the device step/range, hysteresis of 0.4 °C measured on the unrounded target (no flipping around a rounding edge), 30-minute rate limit for drifts under 1 °C, 2 hours before the same value is written again (a thermostat that did not take it); only a change of state, a manual value or an open window is urgent and bypasses these, a plain drift of the target (weather, sun, price) is not, original setpoint remembered and restored on release, writes to an unreachable thermostat backed off for 5 minutes. A change seen on the thermostat that HeatSmart did not make (and that differs from what HeatSmart would have set) becomes a manual override. Every value written in the last 5 minutes counts as HeatSmart's own (a slow thermostat can report an earlier write after the next one has gone out).
+`SetpointWriter` writes `target_temperature`: rounded to the device step/range, hysteresis of 0.4 °C measured on the unrounded target (no flipping around a rounding edge), 30-minute rate limit for drifts under 1 °C, 2 hours before the same value is written again (a thermostat that did not take it); only a change of state, a manual value or an open window is urgent and bypasses these, a plain drift of the target (weather, sun, price) is not, original setpoint remembered and restored on release, writes to an unreachable thermostat backed off for 5 minutes. A change seen on the thermostat that HeatSmart did not make (and that differs from what HeatSmart would have set) becomes a manual override. Every value written in the last 5 minutes counts as HeatSmart's own (a slow thermostat can report an earlier write after the next one has gone out).
 
 ## 8. Room model and learning
 

@@ -2,7 +2,7 @@ import { DeviceGateway } from './gateway/DeviceGateway';
 import { ZoneConfig } from './types';
 import { roundToStep } from './adapters/thermostat';
 
-export interface ActuatorRuntime {
+export interface SetpointWriterRuntime {
   /** deviceId → target before HeatSmart first wrote (restored on release) */
   originals: Record<string, number>;
   /** deviceId → last value we wrote and when */
@@ -25,14 +25,14 @@ const BIG_CHANGE = 1;
 const ECHO_WINDOW_MS = 5 * 60000;
 
 /** Writes target temperatures to the real thermostats: rounding, hysteresis, rate limiting, restore. */
-export class Actuator {
+export class SetpointWriter {
   private failedUntil = new Map<string, number>();
   /** every value written in the last ECHO_WINDOW_MS per device (memory only): any of them may come back as a late report */
   private recent = new Map<string, Array<{ value: number; at: number }>>();
 
   constructor(
     private readonly gateway: DeviceGateway,
-    private readonly rt: ActuatorRuntime,
+    private readonly rt: SetpointWriterRuntime,
     private readonly log: (msg: string) => void,
     private readonly now: () => number = Date.now,
   ) {}
@@ -83,7 +83,7 @@ export class Actuator {
         result.wrote++;
       } catch (err) {
         this.failedUntil.set(ref.deviceId, this.now() + 5 * 60000); // do not hammer an unreachable thermostat
-        this.log(`[actuator] write to ${dev.name} failed: ${(err as Error).message}`);
+        this.log(`[setpoint] write to ${dev.name} failed: ${(err as Error).message}`);
         result.skipped.push({ deviceId: ref.deviceId, reason: 'error' });
       }
     }
@@ -113,7 +113,7 @@ export class Actuator {
       try {
         if (this.gateway.getDevice(ref.deviceId)) await this.gateway.setCapability(ref.deviceId, 'target_temperature', original);
       } catch (err) {
-        this.log(`[actuator] restore of ${ref.deviceId} failed: ${(err as Error).message}`);
+        this.log(`[setpoint] restore of ${ref.deviceId} failed: ${(err as Error).message}`);
       }
       delete this.rt.originals[ref.deviceId];
       delete this.rt.lastWrite[ref.deviceId];

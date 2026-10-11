@@ -1,4 +1,4 @@
-import { Actuator, ActuatorRuntime } from '../Actuator';
+import { SetpointWriter, SetpointWriterRuntime } from '../SetpointWriter';
 import { heatingSignal, plausibleIndoor, roundToStep } from '../adapters/thermostat';
 import { defaultLagMinutes, ShedZoneInfo } from '../capacity/shedPlanner';
 import { ClimateService } from '../climate/ClimateService';
@@ -55,7 +55,7 @@ export interface RoomDeps {
   /** the shed the power guard has put on a room, or null */
   getShed: (zoneId: string) => { dropC: number; projectedKw: number; limitKw: number } | null;
   /** the runtime state that is saved with the rest: rooms and the thermostats' original setpoints */
-  runtime: { zones: Record<string, SavedZone>; actuator: ActuatorRuntime };
+  runtime: { zones: Record<string, SavedZone>; actuator: SetpointWriterRuntime };
   now: () => number;
   getLang: () => Lang;
   getTimezone: () => string;
@@ -73,7 +73,7 @@ function round1(n: number): number {
  * (mode, a temperature by hand, an expected arrival), the writes to the thermostats, and what each room device shows.
  */
 export class RoomManager {
-  private readonly actuator: Actuator;
+  private readonly writer: SetpointWriter;
   private zoneRt = new Map<string, ZoneRuntime>();
   private snapshots = new Map<string, ZoneSnapshot>();
   private lastKey = new Map<string, string>();
@@ -85,7 +85,7 @@ export class RoomManager {
   private targetSeen = new Map<string, number>();
 
   constructor(private readonly d: RoomDeps) {
-    this.actuator = new Actuator(d.gateway, d.runtime.actuator, d.log, () => d.now());
+    this.writer = new SetpointWriter(d.gateway, d.runtime.actuator, d.log, () => d.now());
   }
 
   // ───────────────────────── a round ─────────────────────────
@@ -171,7 +171,7 @@ export class RoomManager {
       if (!unchanged) {
         const zone = config.zones.find((z) => z.enabled && z.thermostats.some((th) => th.deviceId === deviceId && th.enabled));
         const decided = zone ? this.lastDecision.get(zone.id) : undefined;
-        if (zone && decided && !this.actuator.isEcho(deviceId, value)) {
+        if (zone && decided && !this.writer.isEcho(deviceId, value)) {
           // compare with what the device would have been given (rounded to its own step), not the raw target
           const range = this.d.gateway.getDevice(deviceId)?.ranges.target_temperature ?? {};
           const wanted = roundToStep(decided.target, range.min ?? 5, range.max ?? 35, range.step ?? 0.5);
@@ -234,7 +234,7 @@ export class RoomManager {
 
   /** Puts the thermostats of a room back to what they were before HeatSmart took over. */
   async release(zone: ZoneConfig): Promise<void> {
-    await this.actuator.release(zone);
+    await this.writer.release(zone);
   }
 
   // ───────────────────────── for the power guard ─────────────────────────
@@ -297,7 +297,7 @@ export class RoomManager {
     const tz = this.d.getTimezone();
     const gw = this.d.gateway;
     if (!zone.enabled) {
-      await this.actuator.release(zone);
+      await this.writer.release(zone);
       this.publish(zone, this.disabledSnapshot(zone));
       return null;
     }
@@ -452,10 +452,10 @@ export class RoomManager {
 
     {
       // only a change of state is urgent; the target drifting inside the same state (weather, sun, price) waits for the
-      // actuator's hysteresis and rate limit, so the thermostats are not written to for every small step
+      // setpoint writer's hysteresis and rate limit, so the thermostats are not written to for every small step
       const urgent = !before || before.state !== decision.state || decision.state === 'manual' || decision.state === 'window';
       // a slow or unreachable thermostat must not hold up the other rooms: all rooms write in parallel
-      this.pendingWrites.push(this.actuator.apply(zone, decision.target, urgent).catch((err: Error) => this.d.log(`[director] write for ${zone.name} failed: ${err.message}`)));
+      this.pendingWrites.push(this.writer.apply(zone, decision.target, urgent).catch((err: Error) => this.d.log(`[director] write for ${zone.name} failed: ${err.message}`)));
     }
 
     const snapshot: ZoneSnapshot = {
