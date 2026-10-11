@@ -168,6 +168,8 @@ export function defaultZone(id: string, name: string, heatingType: HeatingType =
 }
 
 function num(v: unknown, fallback: number, min: number, max: number): number {
+  // an empty or missing value is "not given", never 0 (Number('') and Number(null) are 0)
+  if (typeof v !== 'number' && (typeof v !== 'string' || v.trim() === '')) return fallback;
   const n = typeof v === 'number' ? v : Number(v);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));

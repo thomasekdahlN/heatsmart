@@ -142,7 +142,7 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
   it('recovers cooling and heating behaviour from a simulated room', () => {
     const k = 0.02;
     const H = 0.9;
-    const rows = simulate(10, k, H);
+    const rows = simulate(30, k, H);
     const fit = fitModel(rows, prior, nowOf(rows));
     expect(fit.usable).toBe(true);
     expect(fit.k).toBeGreaterThan(k * 0.8);
@@ -150,14 +150,14 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
     expect(fit.H).toBeGreaterThan(H * 0.75);
     expect(fit.H).toBeLessThan(H * 1.25);
     expect(fit.coastHours).toBeCloseTo(coastHoursFromK(k), 0);
-    expect(fit.idleSamples).toBeGreaterThan(40);
-    expect(fit.heatSamples).toBeGreaterThan(40);
+    expect(fit.idleSamples).toBeGreaterThan(96);
+    expect(fit.heatSamples).toBeGreaterThan(96);
   });
 
   it('uses the outdoor temperature: a room losing heat faster in cold weather still gives the right k', () => {
     const k = 0.015;
     const H = 1.2;
-    const cold = simulate(12, k, H, { outdoor: (i) => -12 + 5 * Math.sin(i / 90) });
+    const cold = simulate(30, k, H, { outdoor: (i) => -12 + 5 * Math.sin(i / 90) });
     const fit = fitModel(cold, prior, nowOf(cold));
     expect(fit.k).toBeGreaterThan(k * 0.8);
     expect(fit.k).toBeLessThan(k * 1.2);
@@ -168,7 +168,7 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
     const H = 0.9;
     // a thermostat without signal, but with the usual night setback (21 °C by day, 18 °C from 22:00 to 06:00)
     const night = (i: number) => { const h = (i / 12) % 24; return h >= 22 || h < 6 ? 18 : 21; };
-    const rows = simulate(14, k, H, { code: 'inferred', band: [-0.3, 0], target: night });
+    const rows = simulate(30, k, H, { code: 'inferred', band: [-0.3, 0], target: night });
     const fit = fitModel(rows, prior, nowOf(rows));
     expect(fit.usable).toBe(true);
     expect(fit.k).toBeGreaterThan(k * 0.6);
@@ -184,6 +184,44 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
     expect(fit.k).toBeCloseTo(prior.k, 2);
   });
 
+  it('is not usable until it has a month of data, however many windows that holds: the preset stays', () => {
+    const three = simulate(21, 0.02, 0.9);
+    const short = fitModel(three, prior, nowOf(three));
+    expect(short.idleSamples).toBeGreaterThanOrEqual(96); // plenty of windows of both kinds, on plenty of days...
+    expect(short.heatSamples).toBeGreaterThanOrEqual(96);
+    expect(Math.min(short.idleDays, short.heatDays)).toBeGreaterThanOrEqual(10);
+    expect(short.spanDays).toBeLessThan(28);
+    expect(short.usable).toBe(false); // ...but not a month
+    const month = simulate(30, 0.02, 0.9);
+    const full = fitModel(month, prior, nowOf(month));
+    expect(full.spanDays).toBeGreaterThanOrEqual(28);
+    expect(full.usable).toBe(true);
+  });
+
+  it('keeps a model that was good when the sliding month no longer holds enough heating (the room does not forget its winter in summer)', () => {
+    let blob: string | null = null;
+    let now = Date.UTC(2026, 0, 1);
+    const z = defaultZone('z', 'Z');
+    const svc = new LearningService({ read: () => blob, write: (d) => void (blob = d) }, () => now);
+    const feed = (days: number, heating: (i: number) => boolean) => {
+      const rows = simulate(days, 0.02, 0.9, { startMin: Math.floor(now / 60000) });
+      for (const r of rows) {
+        now = r[0] * 60000;
+        svc.sample('z', { roomTemp: r[1] / 10, target: 21, outdoor: (r[3] as number) / 10, heating: heating(r[0]) ? r[4] === 1 : false });
+      }
+    };
+    feed(30, () => true);
+    svc.analyzeIfDue([z], true);
+    const winter = svc.getLearned('z')!;
+    expect(winter.usable).toBe(true);
+    // a warm month: the heating never comes on, so the month has no heating windows to learn from
+    now += 5 * 60000;
+    feed(31, () => false);
+    svc.analyzeIfDue([z], true);
+    expect(svc.getLearned('z')).toMatchObject({ usable: true, k: winter.k, H: winter.H });
+    expect(svc.spanDays('z')).toBeGreaterThan(28);
+  });
+
   it('ignores excluded samples (window open)', () => {
     const rows = simulate(10, 0.02, 0.9).map((r) => [r[0], r[1], r[2], r[3], 2] as Row);
     const fit = fitModel(rows, prior, nowOf(rows));
@@ -192,9 +230,9 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
   });
 
   it('keeps learning: newer data move the model, older data fade (seasons)', () => {
-    const winter = simulate(10, 0.02, 0.9, { startMin: Math.floor(Date.UTC(2026, 0, 1) / 60000) });
+    const winter = simulate(30, 0.02, 0.9, { startMin: Math.floor(Date.UTC(2026, 0, 1) / 60000) });
     const lastWinter = nowOf(winter);
-    const spring = simulate(10, 0.01, 0.9, { startMin: lastWinter + 5 });
+    const spring = simulate(30, 0.01, 0.9, { startMin: lastWinter + 5 });
     const all = [...winter, ...spring];
     const fit = fitModel(all, prior, nowOf(all));
     const winterOnly = fitModel(winter, prior, lastWinter);
@@ -207,7 +245,7 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
     let now = Date.UTC(2026, 0, 1);
     const z = defaultZone('z', 'Z');
     const svc = new LearningService({ read: () => blob, write: (d) => void (blob = d) }, () => now);
-    const rows = simulate(10, 0.02, 0.9);
+    const rows = simulate(30, 0.02, 0.9);
     for (const r of rows) {
       now = r[0] * 60000;
       svc.sample('z', { roomTemp: r[1] / 10, target: 21, outdoor: (r[3] as number) / 10, heating: r[4] === 1 });

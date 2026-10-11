@@ -66,3 +66,14 @@ export function zonePathOf(zones: ZoneInfo[], zoneId: string): string {
   }
   return names.join(' > ');
 }
+
+/** The only things HeatSmart ever writes to another device: a thermostat's wanted temperature and a switch. */
+export const WRITABLE_CAPABILITIES: readonly string[] = ['target_temperature', 'onoff'];
+
+/** The app holds permission to control every device in the Homey, so the gateway itself refuses to write anything else. */
+export function assertWritable(capabilityId: string): void {
+  if (!WRITABLE_CAPABILITIES.includes(capabilityId)) throw new Error(`HeatSmart does not write ${capabilityId}`);
+}
+
+/** A write that has not been answered after this long is given up on (the thermostat or the radio network is stuck). */
+export const WRITE_TIMEOUT_MS = 15000;

@@ -86,6 +86,9 @@ function get(url: string, headers: Record<string, string>, redirects: number): P
         return;
       }
       let body = '';
+      // a connection that drops in the middle of the answer ends neither with 'end' nor with an error on the request
+      res.on('aborted', () => reject(new Error('connection closed before the answer was complete')));
+      res.on('error', reject);
       res.setEncoding('utf8');
       res.on('data', (c: string) => {
         body += c;

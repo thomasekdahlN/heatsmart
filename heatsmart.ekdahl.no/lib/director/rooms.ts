@@ -1,4 +1,4 @@
-import { SetpointWriter, SetpointWriterRuntime } from '../SetpointWriter';
+import { echoTolerance, SetpointWriter, SetpointWriterRuntime } from '../SetpointWriter';
 import { heatingSignal, plausibleIndoor, roundToStep } from '../adapters/thermostat';
 import { defaultLagMinutes, ShedZoneInfo } from '../capacity/shedPlanner';
 import { ClimateService } from '../climate/ClimateService';
@@ -9,7 +9,7 @@ import { newWindowRuntime, updateWindow, WindowRuntime } from '../engine/window'
 import { EventLog } from '../EventLog';
 import { DeviceGateway, DeviceInfo } from '../gateway/DeviceGateway';
 import { t } from '../i18n';
-import { LearningService } from '../learning/LearningService';
+import { LEARN_DAYS_NEEDED, LearningService } from '../learning/LearningService';
 import { PriceService } from '../price/PriceService';
 import { renderDecision, stateLabel } from '../Reasons';
 import { SolarService } from '../solar/SolarService';
@@ -128,6 +128,8 @@ export class RoomManager {
     rt.manualTarget = null;
     if (choice === 'auto') rt.modeOverride = null;
     else if (choice === 'boost') rt.modeOverride = { mode: 'boost', until: now + (hours ?? config.boostHours) * HOUR };
+    // Always on stays until another choice is made, unless hours were given
+    else if (choice === 'always') rt.modeOverride = { mode: 'always', until: hours ? now + hours * HOUR : null };
     else rt.modeOverride = { mode: choice, until: now + (hours ?? config.modeOverrideHours) * HOUR };
     this.d.requestTick(0);
     return true;
@@ -139,7 +141,8 @@ export class RoomManager {
     if (!zone || !Number.isFinite(value)) return false;
     const rt = this.zrt(zoneId);
     rt.manualTarget = { target: Math.min(30, Math.max(5, value)), until: this.d.now() + config.manualOverrideHours * HOUR };
-    rt.modeOverride = null;
+    // a temperature set by hand ends a mode chosen for a while, but not Always on: that was chosen to stay, and the hand wins for its own hours
+    if (rt.modeOverride?.mode !== 'always') rt.modeOverride = null;
     this.d.requestTick(0);
     return true;
   }
@@ -171,11 +174,12 @@ export class RoomManager {
       if (!unchanged) {
         const zone = config.zones.find((z) => z.enabled && z.thermostats.some((th) => th.deviceId === deviceId && th.enabled));
         const decided = zone ? this.lastDecision.get(zone.id) : undefined;
-        if (zone && decided && !this.writer.isEcho(deviceId, value)) {
+        const range = this.d.gateway.getDevice(deviceId)?.ranges.target_temperature ?? {};
+        const tolerance = echoTolerance(range.step);
+        if (zone && decided && !this.writer.isEcho(deviceId, value, tolerance)) {
           // compare with what the device would have been given (rounded to its own step), not the raw target
-          const range = this.d.gateway.getDevice(deviceId)?.ranges.target_temperature ?? {};
           const wanted = roundToStep(decided.target, range.min ?? 5, range.max ?? 35, range.step ?? 0.5);
-          if (Math.abs(value - wanted) > 0.1) {
+          if (Math.abs(value - wanted) > tolerance) {
             this.setTarget(zone.id, value);
             return true;
           }
@@ -223,6 +227,9 @@ export class RoomManager {
     for (const id of zoneIds) {
       this.snapshots.delete(id);
       this.zoneRt.delete(id);
+      this.lastKey.delete(id);
+      this.lastLoggedTarget.delete(id);
+      this.lastDecision.delete(id);
     }
   }
 
@@ -235,6 +242,19 @@ export class RoomManager {
   /** Puts the thermostats of a room back to what they were before HeatSmart took over. */
   async release(zone: ZoneConfig): Promise<void> {
     await this.writer.release(zone);
+    for (const th of zone.thermostats) this.targetSeen.delete(th.deviceId);
+  }
+
+  /**
+   * Thermostats that were controlled by the rooms `before` and no longer are by the rooms `after` (switched off in their room,
+   * taken out of it, or gone from Homey) are handed back; one that now sits in another room HeatSmart controls stays as it is.
+   */
+  async releaseLeaving(before: ZoneConfig[], after: ZoneConfig[]): Promise<void> {
+    const controlled = (zones: ZoneConfig[]) => new Set(zones.filter((z) => z.enabled).flatMap((z) => z.thermostats.filter((t) => t.enabled).map((t) => t.deviceId)));
+    const now = controlled(after);
+    const leaving = [...controlled(before)].filter((id) => !now.has(id));
+    await this.writer.releaseDevices(leaving);
+    for (const id of leaving) this.targetSeen.delete(id);
   }
 
   // ───────────────────────── for the power guard ─────────────────────────
@@ -257,7 +277,7 @@ export class RoomManager {
         shed: z.shed,
         estKw: this.estimateKw(z),
         lagMin: z.shed.lagMinutes ?? defaultLagMinutes(z.heatingType, z.preset),
-        protectedRoom: d.state === 'manual' || d.state === 'boost' || d.state === 'window',
+        protectedRoom: d.state === 'manual' || d.state === 'boost' || d.state === 'window' || d.state === 'always',
         occupiedMicro: z.rule.type === 'micro' && d.zoneMode === 'home',
       });
     }
@@ -302,7 +322,7 @@ export class RoomManager {
       return null;
     }
     const rt = this.zrt(zone.id);
-    if (rt.modeOverride && rt.modeOverride.until <= now) rt.modeOverride = null;
+    if (rt.modeOverride && rt.modeOverride.until !== null && rt.modeOverride.until <= now) rt.modeOverride = null;
     if (rt.manualTarget && rt.manualTarget.until <= now) rt.manualTarget = null;
     if (rt.arrivalOverride !== null && now > rt.arrivalOverride + 2 * HOUR) rt.arrivalOverride = null;
 
@@ -337,7 +357,7 @@ export class RoomManager {
     const w = updateWindow(rt.window, rawOpen, now, this.d.getConfig().windows.openDelaySec * 1000, this.d.getConfig().windows.closeDelaySec * 1000);
     rt.window = w.rt;
     // a contact sensor that says "open" for half a day has most likely stuck: the room would stay at the window temperature
-    if (w.rt.active && rawOpen && w.rt.activeSince !== null && now - w.rt.activeSince > WINDOW_LONG_MS) {
+    if (rt.modeOverride?.mode !== 'always' && w.rt.active && rawOpen && w.rt.activeSince !== null && now - w.rt.activeSince > WINDOW_LONG_MS) {
       warnings.push({ code: 'warn.windowLong', params: { since: formatWhen(w.rt.activeSince, now, tz), temp: round1(zone.windowSetpoint ?? this.d.getConfig().windows.setpoint) } });
     }
 
@@ -385,7 +405,7 @@ export class RoomManager {
     const shiftOn = priceCfg.type === 'spot' && zone.preset === 'high';
     const priceLevel = shiftOn ? this.d.price.level(now) : null;
     if (priceLevel !== 'expensive') rt.coastSince = null;
-    if (outdoor.stale && this.d.getConfig().climate.outdoorDeviceId) warnings.push({ code: 'warn.outdoorStale' });
+    if (outdoor.sensorStale && this.d.getConfig().climate.outdoorDeviceId) warnings.push({ code: 'warn.outdoorStale' });
 
     const decision = evaluateZone({
       now,
@@ -465,7 +485,7 @@ export class RoomManager {
       target: decision.target,
       state: decision.state,
       stateLabel: stateLabel(lang, decision.state),
-      modeChoice: rt.modeOverride ? (rt.modeOverride.mode === 'boost' ? 'boost' : rt.modeOverride.mode) : 'auto',
+      modeChoice: rt.modeOverride ? rt.modeOverride.mode : 'auto',
       zoneMode: decision.zoneMode,
       reasonShort: rendered.short,
       calcFormula: rendered.formula,
@@ -495,6 +515,8 @@ export class RoomManager {
         presetK: seedModel(zone.preset, zone.heatingType).k,
         presetH: seedModel(zone.preset, zone.heatingType).H,
         usable: !!learned,
+        spanDays: Math.round(this.d.learning.spanDays(zone.id) * 10) / 10,
+        needDays: LEARN_DAYS_NEEDED,
       },
     };
     this.publish(zone, snapshot);

@@ -5,8 +5,10 @@ import { forecastMaxFrom, forecastTempAt, JsonFetcher, MetForecast, parseMetFore
 export interface OutdoorState {
   temp: number | null;
   source: 'sensor' | 'forecast' | 'none';
-  /** configured sensor exists but its data is old/unavailable */
+  /** the temperature cannot be used (a sensor is configured, its data is old, and there is no forecast to fall back on) */
   stale: boolean;
+  /** the configured sensor's data is old or unavailable, whether or not the forecast has taken over */
+  sensorStale: boolean;
   avg7: number | null;
 }
 
@@ -27,7 +29,7 @@ export class ClimateService {
   private history: Array<{ h: number; t: number }> = [];
   private forecast: MetForecast | null = null;
   private forecastTriedAt = 0;
-  private outdoor: OutdoorState = { temp: null, source: 'none', stale: false, avg7: null };
+  private outdoor: OutdoorState = { temp: null, source: 'none', stale: false, sensorStale: false, avg7: null };
 
   constructor(
     private readonly deps: {
@@ -76,7 +78,9 @@ export class ClimateService {
     this.outdoor = {
       temp: raw === null ? null : Math.round((this.smoothed ?? raw) * 10) / 10,
       source,
-      stale: sensorTemp.stale,
+      // an old sensor is covered by the forecast: only when there is nothing to use is the outdoor temperature unusable
+      stale: sensorTemp.stale && source !== 'forecast',
+      sensorStale: sensorTemp.stale,
       avg7: this.avg7(now),
     };
   }

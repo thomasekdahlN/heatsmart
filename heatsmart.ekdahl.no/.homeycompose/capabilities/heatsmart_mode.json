@@ -10,6 +10,7 @@
     { "id": "home", "title": { "en": "Home", "no": "Hjemme" } },
     { "id": "away", "title": { "en": "Away", "no": "Borte" } },
     { "id": "holiday", "title": { "en": "Holiday", "no": "Ferie" } },
-    { "id": "boost", "title": { "en": "Boost", "no": "Boost" } }
+    { "id": "boost", "title": { "en": "Boost", "no": "Boost" } },
+    { "id": "always", "title": { "en": "Always on", "no": "Alltid på" } }
   ]
 }

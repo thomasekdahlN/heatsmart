@@ -1,6 +1,6 @@
 HeatSmart gjør at hvert rom er varmt på klokkeslettet du velger, ikke bare begynner å varme da.
 
-Appen lærer hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, temperaturen du vil ha og været ute, og bruker det til å starte varmen akkurat i tide. En graf på hvert rom viser det appen har lært mot det som faktisk skjedde, så du kan se at den stemmer.
+Appen lærer hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, temperaturen du vil ha og været ute, og bruker det, etter om lag en måned med egne data per rom, til å starte varmen akkurat i tide. En graf på hvert rom viser det appen har lært mot det som faktisk skjedde, så du kan se at den stemmer.
 
 Alt HeatSmart gjør blir forklart. Hvert rom viser temperaturen som et enkelt regnestykke, for eksempel «Hjemme-plan 21 - 0,9 (mildt vær) = 20,1 grader», og loggen sier hvorfor hver endring ble gjort.
 

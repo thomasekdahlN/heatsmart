@@ -13,7 +13,8 @@
         { "id": "preheat", "label": { "en": "preheating", "no": "forvarmer" } },
         { "id": "window", "label": { "en": "window open", "no": "vindu åpent" } },
         { "id": "manual", "label": { "en": "manual", "no": "manuell" } },
-        { "id": "boost", "label": { "en": "boost", "no": "boost" } }
+        { "id": "boost", "label": { "en": "boost", "no": "boost" } },
+        { "id": "always", "label": { "en": "always on", "no": "alltid på" } }
       ]
     }
   ]

@@ -1,6 +1,6 @@
 HeatSmart makes every room warm at the hour you choose, not just start warming at that hour.
 
-It learns how fast each of your rooms heats up and cools down, from the room's own temperature, the temperature you want and the weather outside, and uses that to start heating at exactly the right time. A graph on every room shows what it has learned against what really happened, so you can see that it is right.
+It learns how fast each of your rooms heats up and cools down, from the room's own temperature, the temperature you want and the weather outside, and, after about a month of its own data per room, uses that to start heating at exactly the right time. A graph on every room shows what it has learned against what really happened, so you can see that it is right.
 
 Everything HeatSmart does is explained. Every room shows its temperature as a simple sum, for example "Home plan 21 - 0.9 (mild weather) = 20.1 degrees", and the log tells you why each change was made.
 

@@ -41,7 +41,7 @@ module.exports = {
   },
   async setZoneMode({ homey, body }: { homey: any; body: { zoneId?: string; mode?: string; hours?: number } }) {
     const mode = body?.mode;
-    if (!['auto', 'home', 'away', 'holiday', 'boost'].includes(mode ?? '')) throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.invalidMode'));
+    if (!['auto', 'home', 'away', 'holiday', 'boost', 'always'].includes(mode ?? '')) throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.invalidMode'));
     const ok = (await director(homey)).setZoneMode(String(body.zoneId), mode as never, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
     if (!ok) throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.unknownZone'));
     return { ok: true };

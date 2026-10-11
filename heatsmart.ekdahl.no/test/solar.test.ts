@@ -43,11 +43,11 @@ describe('where the sun is and what reaches a window', () => {
 });
 
 describe('learning the sun term of a room', () => {
-  /** A room (k 0.06, H 1.2, S 2) simulated for two weeks, heated by a thermostat on 21 °C, 0 °C outside. */
+  /** A room (k 0.06, H 1.2, S 2) simulated for a month, heated by a thermostat on 21 °C, 0 °C outside. */
   function simulate(S: number, withSun: boolean): Row[] {
     const rows: Row[] = [];
     let T = 20;
-    for (let m = 0; m < 14 * 24 * 60; m += 5) {
+    for (let m = 0; m < 30 * 24 * 60; m += 5) {
       const hour = (m / 60) % 24;
       const day = Math.floor(m / 1440);
       const cloud = day % 3 === 1 ? 0.2 : 1; // every third day is grey
@@ -61,14 +61,20 @@ describe('learning the sun term of a room', () => {
 
   it('finds how much the sun warms the room, and leaves it at zero when there is no sun data', () => {
     const prior = { k: 0.06, H: 1.2 };
-    const withSun = fitModel(simulate(2, true), prior, 14 * 24 * 60);
+    const withSun = fitModel(simulate(2, true), prior, 30 * 24 * 60);
     expect(withSun.usable).toBe(true);
     expect(withSun.sunSamples).toBeGreaterThan(40);
     expect(withSun.S).toBeGreaterThan(1.2);
     expect(withSun.S).toBeLessThan(3);
     expect(withSun.k).toBeGreaterThan(0.045);
     expect(withSun.k).toBeLessThan(0.075);
-    const without = fitModel(simulate(2, false), prior, 14 * 24 * 60);
+    // the same room with only twelve days of data: plenty of sunny windows, but too few different days for the sun term
+    const twelve = simulate(2, true).filter((r) => r[0] < 12 * 1440);
+    const short = fitModel(twelve, prior, 12 * 1440);
+    expect(short.sunSamples).toBeGreaterThan(120);
+    expect(short.sunDays).toBeLessThan(14);
+    expect(short.S).toBe(0);
+    const without = fitModel(simulate(2, false), prior, 30 * 24 * 60);
     expect(without.S).toBe(0);
     expect(without.sunSamples).toBe(0);
   });

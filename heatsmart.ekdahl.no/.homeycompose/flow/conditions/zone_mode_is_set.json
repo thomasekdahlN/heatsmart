@@ -58,6 +58,13 @@
             "en": "boost",
             "no": "boost"
           }
+        },
+        {
+          "id": "always",
+          "label": {
+            "en": "always on",
+            "no": "alltid på"
+          }
         }
       ]
     }

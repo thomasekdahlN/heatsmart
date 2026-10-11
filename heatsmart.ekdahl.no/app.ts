@@ -64,7 +64,11 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       const moved = this.homey.settings.get('migration');
       if (moved && typeof moved === 'object') {
         for (const key of ['config', 'runtime', 'capacity', 'savings', 'log', 'climate']) if (moved[key] !== undefined && moved[key] !== null) this.homey.settings.set(key, moved[key]);
-        if (typeof moved.learning === 'string' && moved.learning) fs.writeFileSync('/userdata/learning.json', moved.learning);
+        // only data that really is a learning file is written: it is read back as JSON with a `zones` object
+        if (typeof moved.learning === 'string' && moved.learning.length < 20 * 1024 * 1024) {
+          const parsed = JSON.parse(moved.learning);
+          if (parsed && typeof parsed.zones === 'object') fs.writeFileSync('/userdata/learning.json', moved.learning);
+        }
         this.homey.settings.unset('migration');
         this.log('[migration] settings and learning data moved over from the old app');
       }
@@ -292,7 +296,12 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       this.homey.flow.getConditionCard('price_level_is').registerRunListener(async (args: any) => director.getPriceLevel() === args.level);
     });
     guard('set_capacity_limit', () => {
-      this.homey.flow.getActionCard('set_capacity_limit').registerRunListener(async (args: any) => director.setMonthLimit(Number(args.limit)));
+      this.homey.flow.getActionCard('set_capacity_limit').registerRunListener(async (args: any) => {
+        // an empty or garbled value (a token that did not resolve) must not change the limit, and certainly not silently
+        const limit = typeof args.limit === 'number' ? args.limit : typeof args.limit === 'string' && args.limit.trim() !== '' ? Number(args.limit) : NaN;
+        if (!director.setMonthLimit(limit)) throw new Error(t(this.getLang(), 'flow.invalidLimit'));
+        return true;
+      });
     });
     guard('set_person_present', () => {
       const card = this.homey.flow.getActionCard('set_person_present');

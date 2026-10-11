@@ -66,6 +66,7 @@ export class CapacityGuard {
   private lastShedAt = 0;
   private lastRestoreAt = 0;
   private lastSavedAt = 0;
+  private lastSavedJson = '';
   private insufficient = false;
   private insufficientHour = -1;
   private lastZones: ShedZoneInfo[] = [];
@@ -206,13 +207,18 @@ export class CapacityGuard {
 
   save(now = this.d.now()): void {
     this.lastSavedAt = now;
-    this.d.store.set(this.d.storeKey, {
+    const state = {
       acc: this.acc.state(),
       peaks: this.peaks,
       history: this.history,
       active: [...this.active.entries()],
       cooldown: [...this.cooldown.entries()],
-    });
+    };
+    // without a meter nothing changes: do not wear the flash with the same data every minute
+    const json = JSON.stringify(state);
+    if (json === this.lastSavedJson) return;
+    this.lastSavedJson = json;
+    this.d.store.set(this.d.storeKey, state);
   }
 
   private buildSnapshot(now: number, hasMeter: boolean, stale: boolean, limit: number, allowed: number, requiredCut: number, sheddable: number, controlling = false): CapacitySnapshot {

@@ -1,5 +1,6 @@
 import { HomeyAPI } from 'homey-api';
-import { DeviceGateway, DeviceInfo, UserInfo, ZoneInfo, zonePathOf, zoneTreeOf } from './DeviceGateway';
+import { withTimeout } from '../director/timeout';
+import { assertWritable, DeviceGateway, DeviceInfo, UserInfo, WRITE_TIMEOUT_MS, ZoneInfo, zonePathOf, zoneTreeOf } from './DeviceGateway';
 
 type Logger = (msg: string) => void;
 
@@ -89,9 +90,12 @@ export class HomeyApiGateway implements DeviceGateway {
   }
 
   async setCapability(deviceId: string, capabilityId: string, value: unknown): Promise<void> {
+    assertWritable(capabilityId);
     const device = this.raw.get(deviceId);
     if (!device) throw new Error(`device ${deviceId} not found`);
-    await device.setCapabilityValue({ capabilityId, value });
+    // one stuck device must not hold up the round for everybody else (and the hot water switch behind it)
+    const timers = { setTimeout: (fn: () => void, ms: number) => this.homey.setTimeout(fn, ms), clearTimeout: (h: unknown) => this.homey.clearTimeout(h) };
+    await withTimeout(timers, device.setCapabilityValue({ capabilityId, value }), WRITE_TIMEOUT_MS, `write to ${device.name ?? deviceId}`);
     const info = this.devices.get(deviceId);
     if (info) {
       info.values[capabilityId] = value;

@@ -6,7 +6,7 @@ Engelsk versjon: [README.md](README.md).
 
 ## Dette gjør den annerledes
 
-- **Varmt i tide, fordi den lærer.** Hvert rom får sin egen varmemodell, tilpasset hele tiden ut fra rommets temperatur, ønsket temperatur og utetemperaturen. Klokkeslettet i tabellen er når rommet skal *være* varmt: HeatSmart starter i god tid. En graf på hvert rom viser modellen mot virkeligheten, så du kan kontrollere den.
+- **Varmt i tide, fordi den lærer.** Hvert rom får sin egen varmemodell, tilpasset ut fra rommets temperatur, ønsket temperatur og utetemperaturen over en glidende måned. Et rom bruker valget av varmelagring til det har en måned med egne data, og romoppsettet viser hvor langt det har kommet. Klokkeslettet i tabellen er når rommet skal *være* varmt: HeatSmart starter i god tid. En graf på hvert rom viser modellen mot virkeligheten, så du kan kontrollere den.
 - **Den viser regnestykket.** Hvert rom viser temperaturen som et regnestykke, for eksempel *Hjemme-plan 21° − 0,9° (mildt vær) = 20,1°C*, under «Hvorfor denne temperaturen?», og Loggen sier hvorfor hver endring ble gjort.
 - **Den bruker sola.** Si hvilken vei vinduene i et rom vender, så lærer den hvor mye sol som varmer rommet, og bruker en timesprognose for sol til å starte varmen senere eller slippe av når sola er i ferd med å gjøre jobben. Prognosen hentes høyst hver 6. time, og er den nede, kjører HeatSmart bare uten den og sier fra.
 - **En effektvakt som skåner komforten.** Når timen er på vei over grensen, senker den rom ingen er i først, slår så av **varmtvannsberederen**, og senker deretter rom med høy, middels og lav varmelagring, og tar alt tilbake i motsatt rekkefølge. Berederen får alltid varmt vann: den er aldri av lenger enn du tillater, og står på minst like lenge som den var av.
@@ -65,7 +65,7 @@ Opphold brukes til å **forvarme** rommene som følger personen før ankomst. Se
 
 ### Rom og hvem de følger
 
-Et rom er en Homey-sone med minst én termostat plassert direkte i seg. Legg til rom under Rom med **Legg til rom**; **Fjern rom** stopper HeatSmart fra å styre det og gir termostaten tilbake sin opprinnelige temperatur, og innstillingene beholdes hvis du legger det til igjen.
+Et rom er en Homey-sone med minst én termostat plassert direkte i seg. Legg til rom under Rom med **Legg til rom**; **Fjern rom** stopper HeatSmart fra å styre det og gir termostaten tilbake sin opprinnelige temperatur, og innstillingene beholdes hvis du legger det til igjen. Fjern rommene (eller slå dem av) før du avinstallerer appen: HeatSmart kan ikke skille en avinstallering fra en omstart, så en termostat som akkurat da er senket (åpent vindu, effektgrensen) ellers blir stående på den lave temperaturen. Det samme gjelder en termostat du slår av i et rom: den får sin egen temperatur tilbake med en gang.
 
 Hvert rom følger én regel: huset (standard), bestemte personer, minst N personer, eller **bevegelse i rommet**. Med bevegelsesregelen er rommet Hjemme så lenge det er bevegelse (pluss en holdetid) og ellers Borte, men bevegelse overstyrer aldri huset: når ingen er hjemme følger rommet huset.
 
@@ -77,17 +77,19 @@ En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe
 
 Hvert rom har minimum og maksimum, og en temperatur som brukes mens et vindu er åpent.
 
-**Værkurven** (Oppsett) hever ønsket temperatur når det er kaldt ute og senker den når det er mildt, ut fra glattet utetemperatur. Sesongskiftet følger 7-dagers snitt. Borte, Ferie og Boost påvirkes ikke av været.
+**Alltid på** er en modus du kan velge for ethvert rom (modusknappene på rommet, rom-enheten eller flow-handlingen). Rommet følger da Hjemme-tabellen for dagen, ukedagstabellen mandag til fredag og helgetabellen lørdag og søndag, **uansett hvem som er hjemme**, og **ingenting annet: det er ingen smarthet i denne modusen i det hele tatt**. Ingen forvarming, ingen værkurve, ingen sol, ingen prisutnyttelse, ingen regel for åpent vindu (et vindu som åpnes i rommet endrer ingenting) og ingen effektvakt (rommet senkes aldri for å holde seg under grensen, og vakten regner ikke med det). Det som gjelder er det du gjør selv og rommets egne grenser: en temperatur satt for hånd på termostaten vinner i sine timer, og rommets minimum og maksimum holder. Alltid på har ingen slutt: det varer til du velger en annen modus, med mindre du oppgir et antall timer i en flow. En temperatur satt for hånd avslutter det ikke.
+
+**Værkurven** (Oppsett) hever ønsket temperatur når det er kaldt ute og senker den når det er mildt, ut fra glattet utetemperatur. Sesongskiftet følger 7-dagers snitt. Borte, Ferie, Boost og Alltid på påvirkes ikke av været.
 
 Utetemperaturen kommer fra utesensoren du velger, med MET Norge-prognosen (dataene bak Yr) som reserve når sensoren mangler eller er eldre enn tre timer. Prognosen brukes også til høyeste temperatur de neste ti timene.
 
 ### Varmelagring, forvarming og læring
 
-**Varmelagring** sier hvor sakte et rom varmes opp og kjøles ned. **Høy**: tunge gulv som betong eller fliser. **Middels**: parkett på betong eller lett avrettingsmasse. **Lav**: tre, laminat eller vinyl. Det er bare utgangspunktet: HeatSmart lærer de ekte verdiene for hvert rom, og de lærte verdiene tar over.
+**Varmelagring** sier hvor sakte et rom varmes opp og kjøles ned. **Høy**: tunge gulv som betong eller fliser. **Middels**: parkett på betong eller lett avrettingsmasse. **Lav**: tre, laminat eller vinyl. Det er bare utgangspunktet: HeatSmart lærer de ekte verdiene for hvert rom, og når et rom har en måned med egne data tar de lærte verdiene over.
 
-**Forvarming** starter tidlig nok til at rommet har ønsket temperatur i tide, alltid og i alle rom, uten noe du må slå på. Den gjelder når noen kommer (fra et opphold, en flow eller «kommer hjem») og når Hjemme-tabellen går opp til høyere temperatur, for eksempel fra 19 °C om natten til 21 °C kl. 06:00: HeatSmart ser opptil 12 timer fram og starter når romsmodellen sier at rommet trenger den tiden som er igjen, pluss 10 % og 15 minutter. Et tregt rom (høy varmelagring) starter tidligere enn et raskt, og et rom som allerede er varmt nok starter ikke i det hele tatt. Årsaken står som «Forvarmer for å være varm kl. 06:00».
+**Forvarming** starter tidlig nok til at rommet har ønsket temperatur i tide, alltid og i alle rom, uten noe du må slå på. Den gjelder når noen kommer (fra et opphold, en flow eller «kommer hjem») og når Hjemme-tabellen går opp til høyere temperatur, for eksempel fra 19 °C om natten til 21 °C kl. 06:00: HeatSmart ser opptil 12 timer fram og starter når romsmodellen sier at rommet trenger den tiden som er igjen, pluss 10 % og 15 minutter. Et tregt rom (høy varmelagring) starter tidligere enn et raskt, og et rom som allerede er varmt nok starter ikke i det hele tatt. Årsaken står som «Forvarmer for å være varm kl. 06:00». Et rom i **Alltid på** forvarmer aldri: det har tabellens temperatur på klokkeslettet tabellen sier, og ikke før.
 
-**Læring er alltid på og en del av styringen av hvert rom; det er ingenting å slå av.** HeatSmart lærer hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen, og bruker det aktivt: til starttidspunktet for all forvarming, til prisutnyttelse og til effektvaktens anslag. Én modell per rom, dT/dt = H·u − k·(T − ute) + S·sol, der T er romtemperaturen, u om rommet varmes, H hvor fort det varmes opp ved full varme, k hvor fort det mister varme og S hvor mye sola varmer rommet (bare for rom med retning, se «Sola»). Hvert femte minutt lagrer HeatSmart romtemperatur, ønsket temperatur, utetemperatur og om det varmes, og tilpasser modellen hver time. Nyere data teller mer (halveringstid én uke). Målingene fra de siste 14 dagene lagres hvert 5. minutt og er det modellen tilpasses på; eldre målinger slås sammen til ett sammendrag per time (temperatur, mål, utetemperatur, hvor mye av timen varmen var på, og sollys) og lagres i **fire måneder** i et rullerende vindu, sammen med timesprognosen for sol i samme periode. Alt blir på din Homey og tar noen få megabyte. Til det er nok data med og uten varme brukes valget av varmelagring som utgangspunkt; deretter tar de lærte verdiene over og følger årstidene videre.
+**Læring er alltid på og en del av styringen av hvert rom; det er ingenting å slå av.** HeatSmart lærer hvor fort hvert rom varmes opp og kjøles ned, ut fra rommets egen temperatur, ønsket temperatur og utetemperaturen, og bruker det aktivt: til starttidspunktet for all forvarming, til prisutnyttelse og til effektvaktens anslag. Én modell per rom, dT/dt = H·u − k·(T − ute) + S·sol, der T er romtemperaturen, u om rommet varmes, H hvor fort det varmes opp ved full varme, k hvor fort det mister varme og S hvor mye sola varmer rommet (bare for rom med retning, se «Sola»). Hvert femte minutt lagrer HeatSmart romtemperatur, ønsket temperatur, utetemperatur og om det varmes, og tilpasser modellen hver time. Modellen tilpasses på en **glidende måned**: målingene fra de siste 30 dagene lagres hvert 5. minutt, og nyere data teller mer (halveringstid to uker). Eldre målinger slås sammen til ett sammendrag per time (temperatur, mål, utetemperatur, hvor mye av timen varmen var på, og sollys) og lagres i **fire måneder** i et rullerende vindu, sammen med timesprognosen for sol i samme periode. Alt blir på din Homey og tar noen få megabyte. **Et rom må samle en måned med data først.** Valget av varmelagring brukes til målingene dekker 28 dager og inneholder minst 48 timer med varmen på og 48 timer med den av, fordelt på minst 10 ulike dager hver: en uke er én ukes vær og vaner, og sier for lite om rommet. Romoppsettet viser hvor langt det har kommet («Samler data: 12 av 28 dager»). Deretter glir vinduet videre, og modellen følger rommet og årstidene. Hvis den siste måneden ikke lenger har nok av begge deler (en varm sommer uten oppvarming), beholdes den siste gode modellen til en måned som har det, tar over.
 
 Grafene på et rom (**Siste 24 timer**, og **Hva rommet har lært** over 48 timer) tegner disse linjene:
 
@@ -102,7 +104,7 @@ Flate linjer er normalt: når rommet er på målet og varmen er av, går alt ret
 
 Sol gjennom vinduene kan varme opp et rom gratis, og hvor mye avhenger av hvilken vei vinduene vender. Under **Himmelretning for vinduene** i et romoppsett velger du nord, nordøst, øst, sørøst, sør, sørvest, vest eller nordvest. Et rom uten valgt retning tar ikke med sola, akkurat som før.
 
-For rom med retning henter HeatSmart en timesvis **solprognose** (direkte og diffust sollys, fra Open-Meteo, som ikke trenger konto) og regner ut hvor mye av den som når vinduene til det rommet, ut fra hvor sola står på himmelen hver time. Romsmodellen får da ett ledd til: hvor mange grader per time full sol på vinduene varmer **dette** rommet. Det læres fra rommets egen historikk, som resten av modellen, og starter på null.
+For rom med retning henter HeatSmart en timesvis **solprognose** (direkte og diffust sollys, fra Open-Meteo, som ikke trenger konto) og regner ut hvor mye av den som når vinduene til det rommet, ut fra hvor sola står på himmelen hver time. Romsmodellen får da ett ledd til: hvor mange grader per time full sol på vinduene varmer **dette** rommet. Det læres fra rommets egen historikk, som resten av modellen, og starter på null. Det brukes først når rommet har en egen modell og minst 60 timer med sol på vinduene, fordelt på minst 14 ulike dager; i en mørk vinter kan det ta tid, og til da kjører rommet som uten sola.
 
 Når rommet har lært hvordan sola varmer det, bruker HeatSmart prognosen på to måter:
 
@@ -112,9 +114,9 @@ Solprognosen hentes **høyst hver 6. time**, også på tvers av omstarter, og ba
 
 ### Vinduer og dører
 
-Velg hva hver kontaktsensor i et rom er: vindu, ytterdør eller innerdør. Innerdører ignoreres. Når et vindu eller en ytterdør har vært åpen i åpne-forsinkelsen (standard 120 s) senkes rommet til vindustemperaturen (standard 12 °C), og det gjenopprettes etter at det har vært lukket i lukke-forsinkelsen.
+Velg hva hver kontaktsensor i et rom er: vindu, ytterdør eller innerdør. Innerdører ignoreres. Når et vindu eller en ytterdør har vært åpen i åpne-forsinkelsen (standard 120 s) senkes rommet til vindustemperaturen (standard 12 °C), og det gjenopprettes etter at det har vært lukket i lukke-forsinkelsen. Et rom i **Alltid på** senkes ikke av et åpent vindu.
 
-**Rom uten vindus- eller ytterdørsensor** oppdager åpent vindu automatisk ut fra romtemperaturen. HeatSmart regner med at et vindu er åpent når alt dette stemmer:
+**Rom uten vindus- eller ytterdørsensor** oppdager åpent vindu automatisk ut fra romtemperaturen (ikke rom i Alltid på). HeatSmart regner med at et vindu er åpent når alt dette stemmer:
 
 - temperaturen har falt **minst 2 °C på 10 minutter**, og de tre siste målingene er alle minst så langt under den varme (én rar måling er ikke nok)
 - fallet er minst 6 °C i timen, og **minst seks ganger raskere enn rommet kjøles ned av seg selv**. HeatSmart kjenner rommets egen nedkjøling fra det den har lært (tapsraten ganger forskjellen til utetemperaturen), så et rom som lekker varme eller en veldig kald dag lurer den ikke
@@ -131,7 +133,7 @@ Fanen **Strøm** har tre rammer for dette. **Effektmålere**: **effektmåleren f
 
 Nettleien din avhenger av høyeste timesnitt av effekt på de tre dyreste dagene i måneden. Sett grensen per måned (standard 10 kW november–mars og 5 kW resten av året) og trinnene i tariffen din (standard er Ledes priser inkl. mva). Et trinn begynner ved Fra-verdien og slutter like under neste.
 
-Når timen er på vei over grensen, senker HeatSmart rom en kort stund, slår av varmtvannsberederen og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke. HeatSmart prøver å holde seg under grensen, men kan ikke love det: den kan bare senke varmen og slå av varmtvannsberederen, så andre laster som bilbader eller matlaging kan fortsatt presse timen over. Klarer ikke varmen alene det, sier Oversikt fra, og flow-utløseren «Varmen alene klarer ikke holde seg under grensen» utløses.
+Når timen er på vei over grensen, senker HeatSmart rom en kort stund, slår av varmtvannsberederen og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost, **Alltid på** eller med åpent vindu senkes ikke. HeatSmart prøver å holde seg under grensen, men kan ikke love det: den kan bare senke varmen og slå av varmtvannsberederen, så andre laster som bilbader eller matlaging kan fortsatt presse timen over. Klarer ikke varmen alene det, sier Oversikt fra, og flow-utløseren «Varmen alene klarer ikke holde seg under grensen» utløses.
 
 **Rekkefølgen er fast hvis du ikke endrer den**: først rom ingen er i (Borte eller Ferie), så varmtvannsberederen, så rom med **høy** varmelagring, så **middels**, så **lav**, og sist rom som følger bevegelse med noen i. Blant rom av samme slag sorteres de etter ulempe per frigjort kW, som i praksis betyr at det som frigjør mest effekt går først. Alt kommer tilbake i nøyaktig motsatt rekkefølge: lav lagring først, varmtvannsberederen sist. Et **prioritetstall** på et rom eller på berederen erstatter plassen i rekkefølgen (rom går fra 0,5 til 5 og lavere tall går av tidligere; berederen er 0,75 når prioriteten er tom).
 
@@ -161,7 +163,7 @@ Velg **spotpris** (sone NO1–NO5, priser fra hvakosterstrommen.no, med mva) ell
 
 ### Manuelle endringer og modusknapper
 
-Endrer du temperaturen direkte på en termostat, respekterer HeatSmart det i et antall timer (standard 4) og sier det som årsak. Modusknappene på et rom (Auto, Hjemme, Borte, Ferie, Boost) varer også et antall timer (standard 4); Boost varmer 1 °C over Hjemme-temperaturen i sine timer (standard 4). Tidene settes under Oppsett.
+Endrer du temperaturen direkte på en termostat, respekterer HeatSmart det i et antall timer (standard 4) og sier det som årsak. Modusknappene på et rom (Auto, Hjemme, Borte, Ferie, Boost) varer også et antall timer (standard 4), unntatt Alltid på, som varer til du velger noe annet; Boost varmer 1 °C over Hjemme-temperaturen i sine timer (standard 4). Tidene settes under Oppsett.
 
 På knappene er en fylt knapp med hake ditt valg og en knapp med ramme og prikk det Auto har valgt akkurat nå. Rommet viser også tilstanden nå, for eksempel manuell, vindu åpent eller senket.
 
@@ -187,7 +189,7 @@ Legg eventuelt til **HeatSmart hus**-enheten og en **Rom**-enhet per rom i Homey
 - Huset er hjemme, borte eller på ferie
 - Husmodus er satt til (det som er valgt: auto, hjemme, borte, ferie)
 - Rommet har status
-- Rommets modus er satt til (det som er valgt: auto, hjemme, borte, ferie, boost)
+- Rommets modus er satt til (det som er valgt: auto, hjemme, borte, ferie, boost, alltid på)
 - HeatSmart senker rom for å spare effekt
 - Strømprisen er billig, normal eller dyr
 **Handlinger:**

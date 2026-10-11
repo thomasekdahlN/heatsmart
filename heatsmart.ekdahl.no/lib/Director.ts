@@ -65,6 +65,8 @@ const HOUR = 3600000;
 const FULL_REFRESH_MS = 5 * MIN;
 /** The device list is asked for with a time limit: a hanging call must never hold the control loop. */
 const REFRESH_TIMEOUT_MS = 30000;
+/** The weather, sun and price services get this long each round; the heating must not wait for the internet. */
+const SERVICE_TIMEOUT_MS = 25000;
 /** A tick that has not finished after this long is given up on and a new one starts. */
 const TICK_WATCHDOG_MS = 5 * MIN;
 /** The power guard waits for the first evaluation of the rooms after a start, but never longer than this. */
@@ -99,9 +101,13 @@ export class Director {
   private evaluated = false;
   private startedAt = 0;
   private again = false;
+  /** the next round was asked for by the power guard: skip the slow inputs */
+  private quickRound = false;
   private lastRefresh = 0;
   private lastPersisted = '';
   private started = false;
+  /** the app is stopping: a round that is still running must not write or open new connections */
+  private stopped = false;
 
   constructor(private readonly deps: DirectorDeps) {
     this.config = sanitizeConfig(deps.store.get(SETTINGS_KEYS.config) ?? defaultConfig());
@@ -157,6 +163,7 @@ export class Director {
       eventLog: this.eventLog,
       getHeaters: () => this.config.waterHeaters,
       state: this.rt.heaters,
+      saveState: () => this.persist(false),
       timers: deps.timers,
       now: () => this.now(),
       getLang: deps.getLang,
@@ -174,7 +181,10 @@ export class Director {
       storeKey: SETTINGS_KEYS.capacity,
       log: deps.log,
       getZones: () => this.shedZones(),
-      onShedChange: () => this.requestTick(0),
+      onShedChange: () => {
+        this.quickRound = true;
+        this.requestTick(0);
+      },
       emit: (e) => {
         deps.emit?.({ type: 'capacity', event: e });
       },
@@ -194,6 +204,7 @@ export class Director {
   async start(background = false): Promise<void> {
     if (this.started) return;
     this.started = true;
+    this.stopped = false;
     this.startedAt = this.now();
     try {
       await this.withTimeout(this.deps.gateway.refresh(), REFRESH_TIMEOUT_MS, 'device list');
@@ -228,11 +239,14 @@ export class Director {
 
   async stop(): Promise<void> {
     this.started = false;
+    this.stopped = true;
     if (this.interval) this.deps.timers.clearInterval(this.interval);
     if (this.guardInterval) this.deps.timers.clearInterval(this.guardInterval);
     this.guardInterval = null;
     if (this.debounce) this.deps.timers.clearTimeout(this.debounce);
     this.debounce = null;
+    // give a round that is under way a moment to finish (it stops at the next room), so it does not write after the hand-back below
+    for (let i = 0; i < 30 && this.ticking; i++) await new Promise<void>((resolve) => this.deps.timers.setTimeout(resolve, 100));
     await this.heaters.restoreAll(); // nothing is evaluated any more, so nothing switches it off again
     this.guard.save();
     this.ledger.save();
@@ -264,7 +278,11 @@ export class Director {
 
   /** Keeps the room list true to Homey (see DeviceReconciler). */
   reconcileDevices(): boolean {
-    return this.reconciler.reconcile();
+    const before = this.config.zones;
+    const changed = this.reconciler.reconcile();
+    // a thermostat that left its room (removed from Homey, moved out of HeatSmart's rooms) gets its own setpoint back
+    if (changed) void this.rooms.releaseLeaving(before, this.config.zones).catch((err: Error) => this.deps.log(`[director] hand-back of thermostats failed: ${err.message}`));
+    return changed;
   }
 
   async saveConfig(raw: unknown): Promise<Config> {
@@ -272,6 +290,7 @@ export class Director {
     next.zones = this.reconciler.dropOwnDevices(next.zones).filter((z) => z.thermostats.length > 0);
     const removed = this.config.zones.filter((z) => !next.zones.some((n) => n.id === z.id));
     const previousHeaters = this.config.waterHeaters;
+    const previousZones = this.config.zones;
     this.presence.resetChangedSources(this.config.persons, next.persons);
     // the new settings take effect first, so an evaluation that runs while the old thermostats are handed back cannot write to them again
     this.config = next;
@@ -280,6 +299,7 @@ export class Director {
       await this.rooms.release(z);
       this.rooms.forget([z.id]);
     }
+    await this.rooms.releaseLeaving(previousZones, next.zones); // a thermostat switched off in a room, or taken out of it
     await this.heaters.release(previousHeaters, next.waterHeaters);
     this.reconcileDevices(); // a page that was open while a device was removed or added must not bring the old list back
     for (const z of this.config.zones) if (!z.enabled) this.rooms.publishDisabled(z);
@@ -404,9 +424,9 @@ export class Director {
     return this.guard.getSnapshot();
   }
 
-  /** Flow action: sets the kW limit for the current month. */
+  /** Flow action: sets the kW limit for the current month (0 = no limit). False when the value is not a number from 0 to 100. */
   setMonthLimit(kw: number): boolean {
-    if (!Number.isFinite(kw) || kw < 0) return false;
+    if (!Number.isFinite(kw) || kw < 0 || kw > 100) return false;
     const month = localParts(this.now(), this.deps.getTimezone()).month;
     const limits = [...this.config.capacity.limitsKw];
     limits[month - 1] = Math.min(100, kw);
@@ -480,6 +500,7 @@ export class Director {
   }
 
   async tick(): Promise<void> {
+    if (this.stopped) return;
     if (this.ticking) {
       // a tick that has hung (a call that never answers) is given up on, otherwise nothing would ever be controlled again
       if (this.now() - this.tickStartedAt < TICK_WATCHDOG_MS) {
@@ -494,29 +515,23 @@ export class Director {
     let pending: number | null = null;
     try {
       const now = this.now();
-      if (now - this.lastRefresh >= FULL_REFRESH_MS) {
-        // if the device list cannot be read, the rooms are still evaluated with what is known (and it is tried again next minute)
-        await this.step('device refresh', async () => {
-          await this.withTimeout(this.deps.gateway.refresh(), REFRESH_TIMEOUT_MS, 'device list');
-          this.lastRefresh = now;
-          this.reconcileDevices();
-          this.syncSubscriptions();
-        });
-      } else {
-        await this.step('user refresh', () => this.withTimeout(this.deps.gateway.refreshUsers(), REFRESH_TIMEOUT_MS, 'user list'));
-      }
-      await this.step('outdoor temperature', () => this.deps.climate.update());
-      await this.updateSolar();
-      await this.step('prices', () => this.deps.price.update());
-      this.deps.learning.analyzeIfDue(this.config.zones); // always learning
+      // the power guard asked for this round: the rooms it lowers or restores are written first, the slow parts wait for the next
+      const quick = this.quickRound;
+      this.quickRound = false;
+      if (!quick) await this.refreshInputs(now);
       this.presence.update(now);
       const tz = this.deps.getTimezone();
       const arrivals: Record<string, number | null> = {};
       for (const p of this.config.persons) arrivals[p.id] = nextArrival(p, now, tz);
       this.rooms.beginRound();
       for (const zone of this.config.zones) {
+        if (this.stopped) break;
         const p = await this.rooms.evaluate(zone, now, arrivals);
         if (p !== null && (pending === null || p < pending)) pending = p;
+      }
+      if (this.stopped) {
+        await this.rooms.settleWrites();
+        return;
       }
       this.evaluated = true;
       await this.rooms.settleWrites();
@@ -542,6 +557,25 @@ export class Director {
         } else if (pending !== null) this.requestTick(pending + 200);
       }
     }
+  }
+
+  /** Reads Homey, the weather, the sun and the prices. Each step may fail or be slow without taking the others with it. */
+  private async refreshInputs(now: number): Promise<void> {
+    if (now - this.lastRefresh >= FULL_REFRESH_MS) {
+      // if the device list cannot be read, the rooms are still evaluated with what is known (and it is tried again next minute)
+      await this.step('device refresh', async () => {
+        await this.withTimeout(this.deps.gateway.refresh(), REFRESH_TIMEOUT_MS, 'device list');
+        this.lastRefresh = now;
+        this.reconcileDevices();
+        this.syncSubscriptions();
+      });
+    } else {
+      await this.step('user refresh', () => this.withTimeout(this.deps.gateway.refreshUsers(), REFRESH_TIMEOUT_MS, 'user list'));
+    }
+    await this.step('outdoor temperature', () => this.withTimeout(this.deps.climate.update(), SERVICE_TIMEOUT_MS, 'weather service'));
+    await this.updateSolar();
+    await this.step('prices', () => this.withTimeout(this.deps.price.update(), SERVICE_TIMEOUT_MS, 'price service'));
+    this.deps.learning.analyzeIfDue(this.config.zones); // always learning
   }
 
   private pushHouse(): void {
@@ -587,7 +621,7 @@ export class Director {
   private async updateSolar(): Promise<void> {
     if (!this.deps.solar) return;
     try {
-      await this.deps.solar.update(this.config.zones.some((z) => z.enabled && z.facing !== 'none'));
+      await this.withTimeout(this.deps.solar.update(this.config.zones.some((z) => z.enabled && z.facing !== 'none')), SERVICE_TIMEOUT_MS, 'sun forecast');
     } catch (err) {
       this.deps.log(`[director] solar update failed: ${(err as Error).message}`);
     }

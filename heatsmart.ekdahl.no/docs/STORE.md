@@ -24,7 +24,7 @@
 
 ## Why `homey:manager:geolocation` is required
 
-Only to read the Homey's own location (latitude and longitude, as set in Homey's settings), which is needed for the weather request to MET Norway and the sun forecast request to Open-Meteo (coordinates rounded to 2-3 decimals) and for working out where the sun is. Nothing else is read from the location, and it is not stored.
+Only to read the Homey's own location (latitude and longitude, as set in Homey's settings), which is needed for the weather request to MET Norway and the sun forecast request to Open-Meteo (coordinates rounded to 2 decimals) and for working out where the sun is. Nothing else is read from the location, and it is not stored.
 
 ## Why `homey:manager:api` is required
 
@@ -34,16 +34,18 @@ HeatSmart does not own the thermostats, sensors and meters it uses; they belong 
 2. read capabilities: `target_temperature`, `measure_temperature`, `alarm_contact`, `alarm_motion`, `measure_power`, `presence`, user `present`;
 3. write `target_temperature` on the thermostats the user has enabled.
 
-Nothing is sent outside the Homey except the MET weather request (approximate coordinates rounded to 3 decimals, with an app User-Agent), the sun forecast request to Open-Meteo (coordinates rounded to 2 decimals, only when a room has a direction, at most once every 6 hours) and the public price request to hvakosterstrommen.no (price area only).
+Nothing is sent outside the Homey except the MET weather request (approximate coordinates rounded to 2 decimals, with an app User-Agent), the sun forecast request to Open-Meteo (coordinates rounded to 2 decimals, only when a room has a direction, at most once every 6 hours) and the public price request to hvakosterstrommen.no (price area only).
 
 ## Safety behaviour reviewers may ask about
 
 - HeatSmart only controls the rooms the user has added and enabled; a room can be switched off at any time, which restores its thermostat's original setpoint.
 - Writes are rounded to the device step and kept to a minimum for battery-powered thermostats: a change of state or a manual value is sent at once; a small drift of the wanted temperature waits until it is at least 0.4 °C away from the thermostat's value and 30 minutes have passed since the last write (changes of 1 °C or more never wait); a value the thermostat did not take is not repeated for 2 hours; an unreachable thermostat is left alone for 5 minutes.
 - Manual changes on a thermostat or on the room tile always win for a bounded time.
-- A thermostat's original setpoint is restored when a room is disabled or removed.
+- A thermostat's original setpoint is restored when a room is disabled or removed, and when a single thermostat is switched off in a room or taken out of it. The app cannot tell an uninstall from a restart, so rooms should be removed before uninstalling; the Help says so.
+- The app writes only `target_temperature` (thermostats) and `onoff` (the hot water switch); the gateway refuses anything else, and a write to a device that does not answer is given up on after 15 s.
+- Learning keeps a sliding month of 5-minute readings per room (a few hundred kilobytes) plus four months of hourly summaries, all in the app's own storage on the Homey, and trusts its own model only after a month of data.
 - HeatSmart only sets target temperatures: electric and water-floor thermostats stay in charge of heating.
-- Capacity shedding never lowers rooms in manual or boost mode or with an open window, and never below the room minimum.
+- Capacity shedding never lowers rooms in manual, boost or Always on mode or with an open window, and never below the room minimum. Always on (a room mode) has no smartness at all: no preheating, weather curve, sun, price shifting, open-window rule or power guard; only the weekday/weekend table, a temperature set by hand and the room's minimum and maximum.
 
 ## Test notes
 

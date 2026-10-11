@@ -131,16 +131,28 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // chip override on the room
   let boost = false;
-  if (ctx.modeOverride && ctx.modeOverride.until > now) {
-    if (ctx.modeOverride.mode === 'boost') {
+  let always = false;
+  if (ctx.modeOverride && (ctx.modeOverride.until === null || ctx.modeOverride.until > now)) {
+    if (ctx.modeOverride.mode === 'always') {
+      // Always on: the Home table of the day (weekday or weekend) and nothing else, whoever is home and whatever the presence
+      // rule says. No smartness at all: no preheating, no weather offset, no sun, no price shifting, no open-window rule and no
+      // power guard (the room is not a load the guard may lower). What is left is the user's own: a temperature set by hand
+      // and the room's minimum and maximum. The presence reasons are not shown.
+      always = true;
+      zoneMode = 'home';
+      state = 'always';
+      reasons.length = 0;
+      reasons.push({ code: 'override.always' });
+      headline = 0;
+    } else if (ctx.modeOverride.mode === 'boost') {
       boost = true;
       zoneMode = 'home';
       state = 'boost';
-      reasons.push({ code: 'override.boost', params: { until: formatWhen(ctx.modeOverride.until, ctx.now, tz) } });
+      reasons.push({ code: 'override.boost', params: { until: formatWhen(ctx.modeOverride.until as number, ctx.now, tz) } });
     } else {
       zoneMode = ctx.modeOverride.mode;
       state = zoneMode;
-      reasons.push({ code: 'override.mode', params: { mode: zoneMode, until: formatWhen(ctx.modeOverride.until, ctx.now, tz) } });
+      reasons.push({ code: 'override.mode', params: { mode: zoneMode, until: formatWhen(ctx.modeOverride.until as number, ctx.now, tz) } });
     }
     headline = reasons.length - 1;
   }
@@ -156,7 +168,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
     // the plan is named after what decided it: "Motion plan" instead of "Home plan" for a motion room, so the
     // reason for the plan need not be repeated
     const cause = resolved.reasons[0]?.code;
-    const code = cause === 'rule.micro.active' || cause === 'rule.micro.recent' ? 'base.motion' : cause === 'rule.micro.idle' || cause === 'rule.micro.never' ? 'base.nomotion' : 'base';
+    const code = always ? 'base.always' : cause === 'rule.micro.active' || cause === 'rule.micro.recent' ? 'base.motion' : cause === 'rule.micro.idle' || cause === 'rule.micro.never' ? 'base.nomotion' : 'base';
     steps.push({ kind: 'set', value: r1(target), code, params: { mode: zoneMode, hour } });
   }
 
@@ -179,7 +191,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // 3b. the table is a time to BE warm, not a time to start heating: when a later hour of the Home table asks for a
   // higher temperature, start early enough (room model) for the room to reach it at that hour
-  if (zoneMode === 'home' && !boost && state !== 'preheat') {
+  if (zoneMode === 'home' && !boost && !always && state !== 'preheat') {
     const startOfHour = now - (localParts(now, tz).minute * 60000 + (now % 60000));
     const current = ctx.roomTemp ?? target;
     const outdoorNow = ctx.outdoor.stale ? null : ctx.outdoor.temp;
@@ -201,8 +213,8 @@ export function evaluateZone(ctx: EvalContext): Decision {
     }
   }
 
-  // 4. weather compensation (not for holiday, boost)
-  if (state !== 'holiday' && !boost) {
+  // 4. weather compensation (not for holiday, boost, always on)
+  if (state !== 'holiday' && !boost && !always) {
     const outdoor = ctx.outdoor.stale ? null : ctx.outdoor.temp;
     let offset = 0;
     if (outdoor !== null) {
@@ -233,7 +245,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // 4b. price shifting, automatic for rooms with high heat storage: store heat when power is cheap and coast when it
   // is expensive (home/preheat rooms only). It is always explained as the reason for the change.
-  if (ctx.price && zone.preset === 'high' && ctx.price.level && (state === 'home' || state === 'preheat')) {
+  if (ctx.price && !always && zone.preset === 'high' && ctx.price.level && (state === 'home' || state === 'preheat')) {
     const coastHours = ctx.thermal?.coastHours ?? Infinity;
     if (ctx.price.level === 'cheap' && ctx.price.maxOverheatC > 0) {
       const room = Math.max(0, zone.maxTemp - target);
@@ -259,8 +271,8 @@ export function evaluateZone(ctx: EvalContext): Decision {
     }
   }
 
-  // 6. window
-  if (ctx.windowActive) {
+  // 6. window (not for always on)
+  if (ctx.windowActive && !always) {
     const dropParams: Record<string, number> = ctx.windowKind === 'drop' && ctx.windowDrop ? { drop: ctx.windowDrop.dropC, min: ctx.windowDrop.minutes } : {};
     const ws = zone.windowSetpoint ?? ctx.config.windows.setpoint;
     if (target > ws) {
@@ -274,7 +286,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // 6b. capacity shed: bounded drop to stay under the monthly limit (never for manual, boost, window)
   const unshedTarget = target;
-  if (ctx.shed && state !== 'window' && state !== 'holiday' && !boost) {
+  if (ctx.shed && state !== 'window' && state !== 'holiday' && !boost && !always) {
     const lowered = Math.max(zone.minTemp, target - ctx.shed.dropC);
     if (lowered < target - 0.05) {
       target = lowered;

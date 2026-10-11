@@ -8,9 +8,10 @@ export type PriceLevel = 'cheap' | 'normal' | 'expensive';
 export type ContactKind = 'window' | 'exteriorDoor' | 'interiorDoor';
 export type OtherwiseMode = 'follow' | 'away' | 'holiday';
 /** What the user can pick on a room device. */
-export type ZoneModeChoice = 'auto' | Mode | 'boost';
+/** What can be chosen for a room: Auto, one of the modes, Boost, or Always on (the weekday/weekend table whatever the house does). */
+export type ZoneModeChoice = 'auto' | Mode | 'boost' | 'always';
 /** What a room can be displaying/doing. */
-export type ZoneState = Mode | 'preheat' | 'window' | 'manual' | 'boost' | 'shed';
+export type ZoneState = Mode | 'preheat' | 'window' | 'manual' | 'boost' | 'shed' | 'always';
 
 export interface ScheduleEntry {
   id: string;
@@ -231,6 +232,7 @@ export type ReasonCode =
   | 'rule.micro.idle'
   | 'override.mode'
   | 'override.boost'
+  | 'override.always'
   | 'preheat'
   | 'preheat.plan'
   | 'weather.offset'
@@ -287,10 +289,8 @@ export interface Decision {
   headline: number;
 }
 
-export interface OverrideMode {
-  mode: Mode | 'boost';
-  until: number;
-}
+/** A mode chosen on a room. Always on has no end unless hours were given: it stays until another choice is made. */
+export type OverrideMode = { mode: Mode | 'boost'; until: number } | { mode: 'always'; until: number | null };
 
 export interface OverrideTarget {
   target: number;

@@ -19,16 +19,38 @@ export interface Fit {
   /** 30-minute windows without / with heating that the fit is based on */
   idleSamples: number;
   heatSamples: number;
+  /** how many days the samples span, first to last */
+  spanDays: number;
+  /** on how many different days those windows (and the sunny ones) lie */
+  idleDays: number;
+  heatDays: number;
+  sunDays: number;
   /** enough of both kinds of data for the result to replace the preset */
   usable: boolean;
 }
 
 const WINDOW_MIN = 30;
 const MAX_WINDOW_MIN = 40;
-const HALF_LIFE_MIN = 7 * 24 * 60; // newer data counts more, so the model follows the seasons
-const PRIOR_WEIGHT = 30;
-const MIN_PER_KIND = 40;
-const MIN_SUNNY_WINDOWS = 20;
+// the fit looks at a sliding month; newer data counts more (half-life two weeks: the oldest day still counts about a fifth of the newest)
+const HALF_LIFE_MIN = 14 * 24 * 60;
+// The windows do not overlap, so the prior weighs a third of what it did when they did. "Enough data" is both a number of windows
+// and a spread over time: a few hours of heating and of idling can lie on one single day, and one day (its weather, who was home)
+// says too little about how the room behaves. The preset stays in use until the room has shown both kinds of behaviour on several days.
+const PRIOR_WEIGHT = 10;
+/**
+ * The model is only trusted after a month of data: the samples have to span 28 days (the sliding window holds 30), with 96
+ * separate half-hours (48 hours) of heating and of idling, on at least 10 different days each. A week of a room's behaviour is
+ * one week's weather and one week's habits.
+ */
+export const MIN_SPAN_DAYS = 28;
+const MIN_PER_KIND = 96;
+const MIN_DAYS_PER_KIND = 10;
+/**
+ * The sun term is more demanding: 120 sunny half-hours (60 hours) on at least 14 different days, because weather and season differ
+ * so much. In a dark winter that may never be reached; the sun is then simply left out, as it is for a room without a direction.
+ */
+const MIN_SUNNY_WINDOWS = 120;
+const MIN_SUN_DAYS = 14;
 const MAX_S = 8;
 
 /** Solves the 3×3 system a·x = b (Gaussian elimination); null if it is singular. */
@@ -79,12 +101,20 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
   let idle = 0;
   let heat = 0;
   let sunny = 0;
+  const idleDays = new Set<number>();
+  const heatDays = new Set<number>();
+  const sunDays = new Set<number>();
   const n = rows.length;
-  for (let i = 0; i < n - 1; i += 2) {
+  // consecutive windows do not overlap: an overlapping window would count the same samples again and make the fit look surer
+  // than it is (and "enough data" come too early); a stretch that cannot be used is stepped over one sample at a time
+  for (let i = 0; i < n - 1; ) {
     const r0 = rows[i];
     let j = i + 1;
     while (j < n && rows[j][0] - r0[0] < WINDOW_MIN) j++;
-    if (j >= n || rows[j][0] - r0[0] > MAX_WINDOW_MIN) continue;
+    if (j >= n || rows[j][0] - r0[0] > MAX_WINDOW_MIN) {
+      i++;
+      continue;
+    }
     let ok = true;
     let uSum = 0;
     let xSum = 0;
@@ -102,7 +132,11 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
       zSum += (rows[q][5] ?? 0) / 1000;
       cnt++;
     }
-    if (!ok || cnt === 0) continue;
+    if (!ok || cnt === 0) {
+      i++;
+      continue;
+    }
+    i = j;
     const dtH = (rows[j][0] - r0[0]) / 60;
     const y = (rows[j][1] - r0[1]) / 10 / dtH;
     const u = uSum / cnt;
@@ -118,9 +152,19 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
     s_xz += w * x * z;
     s_zz += w * z * z;
     s_zy += w * z * y;
-    if (z > 0.1) sunny++;
-    if (u <= 0.2) idle++;
-    if (u >= 0.8) heat++;
+    const day = Math.floor(r0[0] / 1440);
+    if (z > 0.1) {
+      sunny++;
+      sunDays.add(day);
+    }
+    if (u <= 0.2) {
+      idle++;
+      idleDays.add(day);
+    }
+    if (u >= 0.8) {
+      heat++;
+      heatDays.add(day);
+    }
   }
   // ridge towards the prior: H is of order 0.5 with u ≈ 0.5, k·x² of order 400 with x ≈ 20 °C
   const lamH = PRIOR_WEIGHT * 0.5;
@@ -142,7 +186,7 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
     k = sol[1];
     S = sol[2];
   }
-  S = sunny >= MIN_SUNNY_WINDOWS ? Math.min(MAX_S, Math.max(0, S)) : 0;
+  S = sunny >= MIN_SUNNY_WINDOWS && sunDays.size >= MIN_SUN_DAYS ? Math.min(MAX_S, Math.max(0, S)) : 0;
   k = Math.min(0.5, Math.max(0.002, k));
   H = Math.min(6, Math.max(0.05, H));
   if (H <= 20 * k * 1.05) H = Math.max(H, 20 * k * 1.05 + 0.02); // a room that could never warm up is not believable
@@ -156,6 +200,10 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
     sunSamples: sunny,
     idleSamples: idle,
     heatSamples: heat,
-    usable: idle >= MIN_PER_KIND && heat >= MIN_PER_KIND,
+    spanDays: n > 1 ? (rows[n - 1][0] - rows[0][0]) / 1440 : 0,
+    idleDays: idleDays.size,
+    heatDays: heatDays.size,
+    sunDays: sunDays.size,
+    usable: n > 1 && (rows[n - 1][0] - rows[0][0]) / 1440 >= MIN_SPAN_DAYS && idle >= MIN_PER_KIND && heat >= MIN_PER_KIND && idleDays.size >= MIN_DAYS_PER_KIND && heatDays.size >= MIN_DAYS_PER_KIND,
   };
 }

@@ -1,6 +1,6 @@
 {
   "name": "no.ekdahl.heatsmart",
-  "version": "0.7.10",
+  "version": "0.7.12",
   "private": true,
   "description": "HeatSmart: intelligent room-by-room heating director for Homey Pro",
   "main": "app.js",
@@ -13,7 +13,7 @@
     "docs": "node scripts/docs.mjs"
   },
   "dependencies": {
-    "homey-api": "^3.20.0"
+    "homey-api": "^3.20.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
@@ -22,7 +22,10 @@
     "eslint": "^9.39.5",
     "globals": "^16.0.0",
     "typescript": "~5.9",
-    "typescript-eslint": "^8.71.0",
+    "typescript-eslint": "^8.71.1",
     "vitest": "^5.0.3"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

@@ -19,6 +19,8 @@ export interface HeaterDeps {
   state: Record<string, HeaterRuntime>;
   timers: Timers;
   now: () => number;
+  /** saves the runtime state now: a tank that was switched off must be remembered even if the app dies a moment later */
+  saveState?: () => void;
   getLang: () => Lang;
   getTimezone: () => string;
   log: (msg: string) => void;
@@ -108,6 +110,7 @@ export class HeaterController {
             rt.offNowKw = cap.currentKw;
             rt.offAvgKw = cap.projectedKw;
             rt.offLimitKw = cap.limitKw;
+            this.d.saveState?.();
             const f = (n: number | null) => (n === null ? '–' : lang === 'no' ? String(n).replace('.', ',') : String(n));
             this.d.eventLog.add('heater', t(lang, 'heater.log.off', { name: this.name(), now: f(cap.currentKw), avg: f(cap.projectedKw), limit: f(cap.limitKw) }));
           }

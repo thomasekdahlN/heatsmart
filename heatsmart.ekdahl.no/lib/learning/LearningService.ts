@@ -1,4 +1,4 @@
-import { fitModel, Row } from './analyze';
+import { fitModel, MIN_SPAN_DAYS, Row } from './analyze';
 import { seedModel, LearnedThermal } from '../engine/thermal';
 import { ZoneConfig } from '../types';
 
@@ -26,23 +26,27 @@ export interface LearnedInfo extends LearnedThermal {
 export type HourRow = [number, number, number, number | null, number | null, number | null, number];
 
 interface ZoneData {
-  /** 5-minute samples of the last 14 days: what the model is fitted on */
+  /** 5-minute samples of the last 30 days (a sliding month): what the model is fitted on */
   rows: Row[];
   /** hourly summaries of everything older, up to 4 months back */
   hourly?: HourRow[];
   learned?: LearnedInfo;
 }
 
-/** Samples every 5 minutes are kept this long; older ones are squeezed into hourly summaries. */
-const RETENTION_MS = 14 * 86400000;
-const MAX_ROWS = 4200;
+/** Samples every 5 minutes are kept this long (a sliding month); older ones are squeezed into hourly summaries. */
+const RETENTION_MS = 30 * 86400000;
+/** 30 days of 5-minute samples are 8640 rows */
+const MAX_ROWS = 9000;
+/** Days of data the learning needs before its model replaces the thermal storage choice (see analyze.ts). */
+export const LEARN_DAYS_NEEDED = MIN_SPAN_DAYS;
 /** The hourly summaries are kept this long (a rolling window of four months). */
 export const ARCHIVE_DAYS = 120;
 const SAMPLE_EVERY_MS = 5 * 60000;
 /** A room that has left the settings loses its learned data after this long without samples. */
 const GONE_AFTER_MS = 30 * 86400000;
 const ANALYZE_EVERY_MS = 3600000; // refit every hour: the model keeps following the room and the seasons
-const SAVE_EVERY_MS = 30 * 60000;
+// a month of samples is a bigger file: written every hour (and when the app stops), not every half hour
+const SAVE_EVERY_MS = 60 * 60000;
 
 export interface SampleInput {
   roomTemp: number | null;
@@ -94,7 +98,7 @@ export class LearningService {
     this.dirty = true;
   }
 
-  /** Squeezes samples that are leaving the 14-day window into hourly summaries and drops summaries older than 4 months. */
+  /** Squeezes samples that are leaving the 30-day window into hourly summaries and drops summaries older than 4 months. */
   private archive(z: ZoneData, old: Row[], now: number): void {
     const hourly = (z.hourly ??= []);
     const lastHour = hourly.length ? hourly[hourly.length - 1][0] : -1;
@@ -164,9 +168,18 @@ export class LearningService {
       const z = this.zones[cfg.id];
       if (!z || z.rows.length < 40) continue;
       const fit = fitModel(z.rows, seedModel(cfg.preset, cfg.heatingType), Math.floor(now / 60000));
+      // The window slides: in a season without heating the last month may no longer hold enough of both kinds. A model that was
+      // good keeps being used until a new month that qualifies replaces it (the room does not forget its winter in summer).
+      if (!fit.usable && z.learned?.usable) continue;
       z.learned = { k: fit.usable ? fit.k : null, H: fit.usable ? fit.H : null, S: fit.usable ? fit.S : null, sunSamples: fit.sunSamples, heatUpHours: fit.usable ? fit.heatUpHours : null, coastHours: fit.usable ? fit.coastHours : null, idleSamples: fit.idleSamples, heatSamples: fit.heatSamples, usable: fit.usable, updatedAt: now };
       this.dirty = true;
     }
+  }
+
+  /** How many days of samples a room has (first to last), for showing how far it is from a model of its own. */
+  spanDays(zoneId: string): number {
+    const rows = this.zones[zoneId]?.rows ?? [];
+    return rows.length > 1 ? (rows[rows.length - 1][0] - rows[0][0]) / 1440 : 0;
   }
 
   /**

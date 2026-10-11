@@ -24,6 +24,16 @@ const BIG_CHANGE = 1;
 /** A thermostat that wakes up only now and then (battery, Zigbee, Z-Wave) can report a write minutes later, after the next one went out. */
 const ECHO_WINDOW_MS = 5 * 60000;
 
+/**
+ * How far a thermostat's reported setpoint may be from the wanted one before the difference means something: a little more than
+ * half its own step (it rounds what it is given), but never less than 0.1 °C. One tolerance for the echo of our own write and for
+ * the check for a change made by hand.
+ */
+export function echoTolerance(step: number | undefined): number {
+  const s = step !== undefined && step > 0 ? step : 0.5;
+  return Math.max(0.1, s / 2 + 0.01);
+}
+
 /** Writes target temperatures to the real thermostats: rounding, hysteresis, rate limiting, restore. */
 export class SetpointWriter {
   private failedUntil = new Map<string, number>();
@@ -97,27 +107,36 @@ export class SetpointWriter {
     this.recent.set(deviceId, kept);
   }
 
-  /** True if the value is (close to) something we ourselves wrote a moment ago, i.e. the echo of our own change. */
-  isEcho(deviceId: string, value: number): boolean {
+  /**
+   * True if the value is (close to) something we ourselves wrote a moment ago, i.e. the echo of our own change.
+   * `tolerance` is how far a thermostat's report may be from what was written: just over half its own step.
+   */
+  isEcho(deviceId: string, value: number, tolerance = echoTolerance(0.5)): boolean {
     const now = this.now();
-    if ((this.recent.get(deviceId) ?? []).some((w) => Math.abs(w.value - value) < 0.26 && now - w.at < ECHO_WINDOW_MS)) return true;
+    if ((this.recent.get(deviceId) ?? []).some((w) => Math.abs(w.value - value) < tolerance && now - w.at < ECHO_WINDOW_MS)) return true;
     const last = this.rt.lastWrite[deviceId]; // written before the app (re)started: only memory of the very last one
-    return !!last && Math.abs(last.value - value) < 0.26 && now - last.at < ECHO_WINDOW_MS;
+    return !!last && Math.abs(last.value - value) < tolerance && now - last.at < ECHO_WINDOW_MS;
   }
 
-  /** Puts the thermostats back to what the user had before HeatSmart took over. */
+  /** Puts the thermostats of a room back to what the user had before HeatSmart took over. */
   async release(zone: ZoneConfig): Promise<void> {
-    for (const ref of zone.thermostats) {
-      const original = this.rt.originals[ref.deviceId];
+    await this.releaseDevices(zone.thermostats.map((t) => t.deviceId));
+  }
+
+  /** Puts these thermostats back (a thermostat that left the room, was switched off in it, or is gone from Homey). */
+  async releaseDevices(deviceIds: string[]): Promise<void> {
+    for (const deviceId of deviceIds) {
+      const original = this.rt.originals[deviceId];
       if (original === undefined) continue;
       try {
-        if (this.gateway.getDevice(ref.deviceId)) await this.gateway.setCapability(ref.deviceId, 'target_temperature', original);
+        if (this.gateway.getDevice(deviceId)) await this.gateway.setCapability(deviceId, 'target_temperature', original);
       } catch (err) {
-        this.log(`[setpoint] restore of ${ref.deviceId} failed: ${(err as Error).message}`);
+        this.log(`[setpoint] restore of ${deviceId} failed: ${(err as Error).message}`);
       }
-      delete this.rt.originals[ref.deviceId];
-      delete this.rt.lastWrite[ref.deviceId];
-      this.recent.delete(ref.deviceId);
+      delete this.rt.originals[deviceId];
+      delete this.rt.lastWrite[deviceId];
+      this.recent.delete(deviceId);
+      this.failedUntil.delete(deviceId);
     }
   }
 }

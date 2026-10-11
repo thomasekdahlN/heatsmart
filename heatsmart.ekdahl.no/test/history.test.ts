@@ -21,16 +21,17 @@ describe('four months of history, rolling', () => {
     return { svc, feed, now: () => clock, saved: () => saved, advance: (ms: number) => void (clock += ms), flush: () => svc.saveIfDue(true) };
   }
 
-  it('keeps 5-minute samples for 14 days and squeezes older ones into hourly summaries', () => {
+  it('keeps 5-minute samples for a sliding month and squeezes older ones into hourly summaries', () => {
     const t = learning();
     // day d: temperature 20 + d/10, heating on 15 minutes of every hour, sun only at noon
-    t.feed(20, (d, h) => ({ temp: 20 + d / 10, target: 21, outdoor: 2, heating: ((t.now() / 60000) % 60) < 15, sun: h === 12 ? 300 : 0 }));
+    t.feed(40, (d, h) => ({ temp: 20 + d / 10, target: 21, outdoor: 2, heating: ((t.now() / 60000) % 60) < 15, sun: h === 12 ? 300 : 0 }));
     const recent = t.svc.recent('z', 24 * 30);
-    expect(recent.length).toBeLessThanOrEqual(4200);
-    expect(recent[0].t).toBeGreaterThanOrEqual(t.now() - 14 * DAY - HOUR);
+    expect(recent.length).toBeLessThanOrEqual(9000);
+    expect(recent[0].t).toBeGreaterThanOrEqual(t.now() - 30 * DAY - HOUR);
+    expect(recent[0].t).toBeLessThan(t.now() - 29 * DAY); // and really about a month back
     const history = t.svc.history('z');
-    expect(history.length).toBeGreaterThan(20 * 24 - 24); // nearly every hour of the 20 days, summarised or by the hour
-    expect(history[0].t).toBeLessThan(t.now() - 14 * DAY); // reaches back past the 14 days
+    expect(history.length).toBeGreaterThan(40 * 24 - 24); // nearly every hour of the 40 days, summarised or by the hour
+    expect(history[0].t).toBeLessThan(t.now() - 30 * DAY); // reaches back past the month
     const old = history[10]; // day 0, ten hours in
     expect(old.temp).toBeCloseTo(20, 1);
     expect(old.target).toBe(21);
