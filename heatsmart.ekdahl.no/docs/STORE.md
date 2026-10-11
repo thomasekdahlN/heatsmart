@@ -39,7 +39,7 @@ Nothing is sent outside the Homey except the MET weather request (approximate co
 ## Safety behaviour reviewers may ask about
 
 - HeatSmart only controls the rooms the user has added and enabled; a room can be switched off at any time, which restores its thermostat's original setpoint.
-- Writes are rounded to the device step, rate-limited (10 min) and use 0.5 °C hysteresis.
+- Writes are rounded to the device step and kept to a minimum for battery-powered thermostats: a change of state or a manual value is sent at once; a small drift of the wanted temperature waits until it is at least 0.4 °C away from the thermostat's value and 30 minutes have passed since the last write (changes of 1 °C or more never wait); a value the thermostat did not take is not repeated for 2 hours; an unreachable thermostat is left alone for 5 minutes.
 - Manual changes on a thermostat or on the room tile always win for a bounded time.
 - A thermostat's original setpoint is restored when a room is disabled or removed.
 - HeatSmart only sets target temperatures: electric and water-floor thermostats stay in charge of heating.
