@@ -7,6 +7,8 @@ import { SavingsLedger, savingsStep } from './savings';
 import { ClimateService } from './climate/ClimateService';
 import { defaultConfig, sanitizeConfig, SETTINGS_KEYS } from './config';
 import { homeSetpointAt } from './engine/setpoints';
+import { zoneThermal } from './engine/thermal';
+import { sunReport } from './learning/sunReport';
 import { EventLog } from './EventLog';
 import { discover } from './director/discovery';
 import { CsvFile, ExportService } from './director/exports';
@@ -67,6 +69,8 @@ const FULL_REFRESH_MS = 5 * MIN;
 const REFRESH_TIMEOUT_MS = 30000;
 /** The weather, sun and price services get this long each round; the heating must not wait for the internet. */
 const SERVICE_TIMEOUT_MS = 25000;
+/** The sun graph looks at this many hours: a week, so there are several sunny and several grey days. */
+const SUN_REPORT_HOURS = 7 * 24;
 /** A tick that has not finished after this long is given up on and a new one starts. */
 const TICK_WATCHDOG_MS = 5 * MIN;
 /** The power guard waits for the first evaluation of the rooms after a start, but never longer than this. */
@@ -457,6 +461,24 @@ export class Director {
 
   getHistory(zoneId: string) {
     return this.deps.learning.recent(zoneId, 48);
+  }
+
+  /**
+   * What the sun does to a room: the room model replayed on the last week's real outdoor temperature and sunlight, with and without
+   * the sun term it has learned, against the measured temperature.
+   */
+  getSunReport(zoneId: string) {
+    const zone = this.config.zones.find((z) => z.id === zoneId);
+    if (!zone) return null;
+    const info = this.deps.learning.getLearned(zoneId);
+    const thermal = zoneThermal(zone, info && info.usable ? info : null);
+    return {
+      facing: zone.facing,
+      learned: !!(info && info.usable),
+      S: thermal.S,
+      sunSegments: info?.sunSamples ?? 0,
+      ...sunReport(this.deps.learning.recent(zoneId, SUN_REPORT_HOURS), { k: thermal.k, H: thermal.H, S: thermal.S }),
+    };
   }
 
   getCurves() {

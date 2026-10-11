@@ -66,6 +66,22 @@
     .trend.heat { color: #e03131; background: rgba(224,49,49,.12); }
     .trend.cool { color: #1971c2; background: rgba(25,113,194,.12); }
     .trend.ok { color: #2b8a3e; background: rgba(43,138,62,.12); }
+    .zoomable { position: relative; cursor: zoom-in; }
+    .zoomable:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; border-radius: 4px; }
+    .zoombtn { position: absolute; top: 0; right: 0; font-size: 13px; line-height: 1; padding: 3px 5px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); opacity: .75; pointer-events: none; }
+    .zoomable:hover .zoombtn { opacity: 1; }
+    .zoom { position: fixed; inset: 0; z-index: 50; background: Canvas; color: CanvasText; display: flex; flex-direction: column; padding: 10px 12px 12px; gap: 6px; }
+    .zoom[hidden] { display: none; }
+    .zoombar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .zoombar .grow { flex: 1 1 120px; min-width: 0; font-weight: 600; }
+    .zoombar button { min-width: 36px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font-size: 16px; cursor: pointer; }
+    .zoombar button:disabled { opacity: .4; cursor: default; }
+    .zoombar button[aria-pressed="true"] { background: var(--sel); color: #fff; border-color: var(--sel); }
+    #zoomwrap { position: relative; flex: 1 1 auto; min-height: 0; }
+    #zoombody { width: 100%; height: 100%; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+    #zoomcross { position: absolute; width: 0; border-left: 1px dashed currentColor; opacity: .5; pointer-events: none; }
+    #zoomtip { position: absolute; padding: 6px 9px; border-radius: 8px; background: rgba(30,30,30,.92); color: #fff; font-size: 12px; line-height: 1.35; pointer-events: none; max-width: 300px; white-space: normal; }
+    #zoomtip[hidden], #zoomcross[hidden] { display: none; }
     .toast { position: fixed; left: 14px; right: 14px; bottom: 14px; background: #333; color: #fff; padding: 10px 14px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
     .toast.show { opacity: 1; }
     .savebar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: Canvas; border-top: 1px solid var(--line); display: none; gap: 8px; align-items: center; }
@@ -85,6 +101,23 @@
   <div id="view"></div>
   <div class="savebar" id="savebar"><span class="grow muted" id="savemsg"></span><button id="discard"></button><button class="primary" id="save"></button></div>
   <div class="toast" id="toast"></div>
+
+  <div class="zoom" id="zoom" hidden role="dialog" aria-modal="true">
+    <div class="zoombar">
+      <span class="grow" id="zoomtitle"></span>
+      <button type="button" data-zoom-act="left" aria-label="Earlier" title="←">←</button>
+      <button type="button" data-zoom-act="right" aria-label="Later" title="→">→</button>
+      <button type="button" data-zoom-act="out" aria-label="Zoom out" title="−">−</button>
+      <button type="button" data-zoom-act="in" aria-label="Zoom in" title="+">+</button>
+      <button type="button" data-zoom-act="auto" aria-label="Fit height" title="⇕" aria-pressed="true">⇕</button>
+      <button type="button" data-zoom-act="reset" aria-label="Show everything" title="⟲">⟲</button>
+      <button type="button" data-zoom-act="close" aria-label="Close" title="✕">✕</button>
+    </div>
+    <div class="muted" id="zoomrange"></div>
+    <div id="zoomwrap"><div id="zoombody"></div><div id="zoomcross" hidden></div><div id="zoomtip" hidden></div></div>
+    <div class="muted" id="zoomlegend"></div>
+    <div class="muted" id="zoomhint"></div>
+  </div>
 
 <script src="app.js"></script>
 </body>

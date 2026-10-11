@@ -1,6 +1,6 @@
 {
   "id": "no.ekdahl.heatsmart",
-  "version": "0.7.13",
+  "version": "0.7.14",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -88,6 +88,10 @@
     "getHistory": {
       "method": "GET",
       "path": "/history"
+    },
+    "getSunReport": {
+      "method": "GET",
+      "path": "/sun-report"
     },
     "getCurves": {
       "method": "GET",

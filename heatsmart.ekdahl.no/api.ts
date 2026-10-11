@@ -58,6 +58,9 @@ module.exports = {
   async getHistory({ homey, query }: { homey: any; query: { zone?: string } }) {
     return (await director(homey)).getHistory(String(query?.zone ?? ''));
   },
+  async getSunReport({ homey, query }: { homey: any; query: { zone?: string } }) {
+    return (await director(homey)).getSunReport(String(query?.zone ?? ''));
+  },
   async getCurves({ homey }: { homey: any }) {
     return (await director(homey)).getCurves();
   },

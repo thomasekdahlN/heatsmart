@@ -202,11 +202,11 @@ export class LearningService {
   }
 
   /** Samples of the last `hours` hours for charts. */
-  recent(zoneId: string, hours = 24): Array<{ t: number; temp: number; target: number; outdoor: number | null; heating: boolean | null }> {
+  recent(zoneId: string, hours = 24): Array<{ t: number; temp: number; target: number; outdoor: number | null; heating: boolean | null; sun: number | null }> {
     const cutoff = Math.floor((this.now() - hours * 3600000) / 60000);
     return (this.zones[zoneId]?.rows ?? [])
       .filter((r) => r[0] >= cutoff)
-      .map((r) => ({ t: r[0] * 60000, temp: r[1] / 10, target: r[2] / 2, outdoor: r[3] === null ? null : r[3] / 10, heating: r[4] === 1 ? true : r[4] === 0 ? false : null }));
+      .map((r) => ({ t: r[0] * 60000, temp: r[1] / 10, target: r[2] / 2, outdoor: r[3] === null ? null : r[3] / 10, heating: r[4] === 1 ? true : r[4] === 0 ? false : null, sun: typeof r[5] === 'number' ? r[5] : null }));
   }
 
   getLearned(zoneId: string): LearnedInfo | null {

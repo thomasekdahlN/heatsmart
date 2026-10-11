@@ -1,4 +1,4 @@
-let H, S = { tz: '', tab: 'overview', status: null, config: null, saved: null, disc: null, log: [], strings: {}, lang: 'en', openRoom: null, openPerson: null, openWhy: {}, armed: null, curves: null, history: {}, wiz: { step: 0, rooms: {}, users: {}, devices: {}, price: null, meter: '', limit: 10 } };
+let H, S = { sun: {}, tz: '', tab: 'overview', status: null, config: null, saved: null, disc: null, log: [], strings: {}, lang: 'en', openRoom: null, openPerson: null, openWhy: {}, armed: null, curves: null, history: {}, wiz: { step: 0, rooms: {}, users: {}, devices: {}, price: null, meter: '', limit: 10 } };
 const T = (k, v) => { let s = S.strings[k] || k; if (v) s = s.replace(/\{(\w+)\}/g, (m, n) => (n in v ? v[n] : m)); return s; };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const api = (m, p, b) => new Promise((res, rej) => H.api(m, p, b, (e, r) => (e ? rej(e) : res(r))));
@@ -37,6 +37,8 @@ function onHomeyReady(homey) {
     .then(([strings, config, status, disc]) => {
       S.strings = strings.strings; S.help = strings.help || []; S.lang = strings.lang; S.tz = strings.timezone || ''; S.config = config; S.saved = clone(config); S.status = status; S.disc = disc;
       $('#discard').textContent = T('ui.discard'); $('#save').textContent = T('ui.save');
+      for (const [a, k] of [['left', 'ui.zoom.left'], ['right', 'ui.zoom.right'], ['out', 'ui.zoom.out'], ['in', 'ui.zoom.in'], ['auto', 'ui.zoom.auto'], ['reset', 'ui.zoom.reset'], ['close', 'ui.zoom.close']]) { const b = $(`#zoom [data-zoom-act="${a}"]`); b.setAttribute('aria-label', T(k)); b.title = T(k); }
+      $('#zoomhint').textContent = T('ui.zoom.hint');
       if (!config.onboarded) S.tab = 'setup';
       api('GET', '/curves').then((c) => { S.curves = c; if (S.tab === 'overview') renderView(); }).catch(() => {});
       render(); H.ready();
@@ -77,6 +79,7 @@ function renderSaveBar() {
   const d = dirty(); $('#savebar').classList.toggle('show', d); $('#savemsg').textContent = d ? T('ui.unsaved') : '';
 }
 function renderView() {
+  CHARTS.clear(); chartSeq = 0; // the graphs register themselves again as the page is drawn
   const v = $('#view');
   if (S.tab === 'setup') v.innerHTML = viewSetup();
   else if (S.tab === 'overview') v.innerHTML = viewOverview();
@@ -139,31 +142,203 @@ function viewOverview() {
 }
 
 const COL = { accent: '#e8590c', blue: '#1971c2', red: '#c92a2a', green: '#2b8a3e', grey: '#868e96', amber: '#f08c00' };
-function chart(w, h, x0, x1, y0, y1, layers, tickHours = 6) {
-  const px = (x) => ((x - x0) / (x1 - x0 || 1)) * (w - 34) + 30; const py = (y) => h - 16 - ((y - y0) / (y1 - y0 || 1)) * (h - 24);
+// ───────── graphs: drawn small in the page, and larger with zoom when clicked ─────────
+const CHARTS = new Map(); let chartSeq = 0;
+/** Wraps a drawn graph so a click opens it large; `spec` is what it takes to draw it again. */
+function zoomable(svg, spec) {
+  const id = 'c' + (++chartSeq); CHARTS.set(id, spec);
+  return `<div class="zoomable" data-zoom="${id}" role="button" tabindex="0" title="${esc(T('ui.zoom.open'))}" aria-label="${esc(T('ui.zoom.open'))}">${svg}<span class="zoombtn" aria-hidden="true">⤢</span></div>`;
+}
+const niceStep = (v) => { const p = Math.pow(10, Math.floor(Math.log10(v || 1))); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
+const dmFmt = () => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', ...tzOpt() });
+const hmFmt = () => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...tzOpt() });
+/** Ticks on the time axis that fit the range: every 10 minutes when it is close, up to every day when it is a week. */
+function timeTicks(x0, x1, maxTicks) {
+  const span = x1 - x0; const stepsMin = [10, 15, 30, 60, 120, 180, 360, 720, 1440];
+  const step = stepsMin.find((m) => span / (m * 60000) <= maxTicks) || 1440; const out = [];
+  const dm = dmFmt(), hm = hmFmt();
+  const first = Math.ceil(x0 / 600000) * 600000;
+  for (let t = first; t <= x1; t += 600000) {
+    const hr = localHour(t); const minute = Number(hm.format(new Date(t)).slice(3, 5));
+    if (step < 60 ? (Math.round(t / 60000) % step !== 0) : (minute !== 0 || hr % (step / 60) !== 0)) continue;
+    const midnight = hr === 0 && minute === 0;
+    out.push({ t, label: step >= 1440 || midnight ? dm.format(new Date(t)).replace('/', '.') : step < 60 ? hm.format(new Date(t)) : String(hr).padStart(2, '0') });
+  }
+  return out;
+}
+/** The points of a line that matter for the range a to b, plus one on each side so the line runs on out of it. */
+function clipPts(pts, a, b) {
+  let i = 0, j = pts.length - 1; while (i < pts.length - 1 && pts[i + 1][0] < a) i++; while (j > 0 && pts[j - 1][0] > b) j--; return pts.slice(i, j + 1);
+}
+function clipLayers(layers, a, b) {
+  return layers.map((l) => (l.type === 'line' ? { ...l, pts: clipPts(l.pts, a, b) } : l.items ? { ...l, items: l.items.filter((it) => it.x1 >= a && it.x0 <= b) } : l));
+}
+/** opts: { title, unit } are used when the graph is shown large; layers may carry a `name` (and `unit`, and per bar a `real` value). */
+function chart(w, h, x0, x1, y0, y1, layers, tickHours = 6, opts = {}) {
+  return zoomable(drawChart(w, h, x0, x1, y0, y1, layers, tickHours, null), { kind: 'time', x0, x1, y0, y1, layers, opts });
+}
+function drawChart(w, h, x0, x1, y0, y1, layers, tickHours, view) {
+  const fs = view ? view.fs : 9; const L = 30;
+  const px = (x) => ((x - x0) / (x1 - x0 || 1)) * (w - 34) + L; const py = (y) => h - 16 - ((y - y0) / (y1 - y0 || 1)) * (h - 24);
+  const num = (n) => Math.round(n * 100) / 100;
   let out = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px;display:block">`;
-  out += `<text x="2" y="${py(y1) + 4}" font-size="9" fill="currentColor" opacity=".6">${Math.round(y1 * 10) / 10}</text><text x="2" y="${py(y0)}" font-size="9" fill="currentColor" opacity=".6">${Math.round(y0 * 10) / 10}</text>`;
-  for (let t = Math.ceil(x0 / 3600000) * 3600000; t <= x1; t += 3600000) { const hr = localHour(t); if (hr % tickHours !== 0) continue; out += `<line x1="${px(t)}" y1="${py(y0)}" x2="${px(t)}" y2="${py(y1)}" stroke="currentColor" opacity=".08"/><text x="${px(t)}" y="${h - 3}" font-size="9" text-anchor="middle" fill="currentColor" opacity=".6">${String(hr).padStart(2, '0')}</text>`; }
+  if (view) out += `<defs><clipPath id="zclip"><rect x="${L}" y="0" width="${w - 34}" height="${h - 16}"/></clipPath></defs>`;
+  if (!view) out += `<text x="2" y="${py(y1) + 4}" font-size="${fs}" fill="currentColor" opacity=".6">${num(y1)}</text><text x="2" y="${py(y0)}" font-size="${fs}" fill="currentColor" opacity=".6">${num(y0)}</text>`;
+  else { const ys = niceStep((y1 - y0) / Math.max(3, Math.floor(h / 70))); for (let y = Math.ceil(y0 / ys - 1e-9) * ys; y <= y1 + 1e-9; y += ys) out += `<line x1="${L}" y1="${py(y)}" x2="${w - 4}" y2="${py(y)}" stroke="currentColor" opacity=".1"/><text x="2" y="${py(y) + 4}" font-size="${fs}" fill="currentColor" opacity=".7">${num(y)}</text>`; }
+  const ticks = view ? timeTicks(x0, x1, view.maxTicks) : [];
+  if (!view) for (let t = Math.ceil(x0 / 3600000) * 3600000; t <= x1; t += 3600000) { const hr = localHour(t); if (hr % tickHours !== 0) continue; ticks.push({ t, label: String(hr).padStart(2, '0') }); }
+  for (const k of ticks) out += `<line x1="${px(k.t)}" y1="${py(y0)}" x2="${px(k.t)}" y2="${py(y1)}" stroke="currentColor" opacity=".08"/><text x="${px(k.t)}" y="${h - 3}" font-size="${fs}" text-anchor="middle" fill="currentColor" opacity=".6">${k.label}</text>`;
+  if (view) out += '<g clip-path="url(#zclip)">';
   for (const l of layers) {
     if (l.type === 'bars') for (const b of l.items) out += `<rect x="${px(b.x0)}" y="${py(Math.max(b.v, y0))}" width="${Math.max(1, px(b.x1) - px(b.x0) - 1)}" height="${Math.max(0, py(y0) - py(Math.max(b.v, y0)))}" fill="${b.color}" opacity="${b.opacity || 1}"/>`;
-    else if (l.type === 'line') out += `<polyline fill="none" stroke="${l.color}" stroke-width="${l.width || 1.5}" ${l.dash ? 'stroke-dasharray="4 3"' : ''} points="${l.pts.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
+    else if (l.type === 'line') out += `<polyline fill="none" stroke="${l.color}" stroke-width="${(l.width || 1.5) * (view ? 1.3 : 1)}" ${l.dash ? 'stroke-dasharray="4 3"' : ''} points="${l.pts.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
     else if (l.type === 'vline') out += `<line x1="${px(l.x)}" y1="${py(y0)}" x2="${px(l.x)}" y2="${py(y1)}" stroke="${l.color}" stroke-width="1.5"/>`;
     else if (l.type === 'hline') out += `<line x1="${px(x0)}" y1="${py(l.y)}" x2="${px(x1)}" y2="${py(l.y)}" stroke="${l.color}" stroke-width="1.5" stroke-dasharray="5 3"/>`;
     else if (l.type === 'band') for (const b of l.items) out += `<rect x="${px(b.x0)}" y="${py(y0) - 9}" width="${Math.max(1, px(b.x1) - px(b.x0))}" height="9" rx="2" fill="${l.color}" opacity=".85"/>`;
   }
+  if (view) out += '</g>';
   return out + '</svg>';
 }
+function xyChart(w, hgt, xmin, xmax, ymin, ymax, series, xStep, unit, opts = {}) {
+  return zoomable(drawXy(w, hgt, xmin, xmax, ymin, ymax, series, xStep, unit, null), { kind: 'xy', xmin, xmax, ymin, ymax, series, xStep, unit, opts });
+}
+function drawXy(w, hgt, xmin, xmax, ymin, ymax, series, xStep, unit, view) {
+  const fs = view ? view.fs : 10;
+  const px = (x) => 34 + ((x - xmin) / (xmax - xmin || 1)) * (w - 44), py = (y) => hgt - 22 - ((y - ymin) / (ymax - ymin || 1)) * (hgt - 32);
+  const xs = view ? niceStep((xmax - xmin) / Math.max(4, Math.floor(w / 90))) : xStep;
+  let out = `<svg viewBox="0 0 ${w} ${hgt}" width="100%" style="max-width:${w}px;display:block">`;
+  if (view) out += `<defs><clipPath id="zclip"><rect x="34" y="0" width="${w - 44}" height="${hgt - 22}"/></clipPath></defs>`;
+  for (let x = Math.ceil(xmin / xs - 1e-9) * xs; x <= xmax + 1e-9; x += xs) out += `<line x1="${px(x)}" y1="${py(ymin)}" x2="${px(x)}" y2="${py(ymax)}" stroke="currentColor" opacity=".08"/><text x="${px(x)}" y="${hgt - 8}" font-size="${fs}" text-anchor="middle" fill="currentColor" opacity=".7">${Math.round(x * 100) / 100}${unit || ''}</text>`;
+  const ystep = view ? niceStep((ymax - ymin) / Math.max(3, Math.floor(hgt / 60))) : ymax - ymin > 8 ? 4 : ymax - ymin > 3 ? 1 : 0.5;
+  for (let y = Math.ceil(ymin / ystep - 1e-9) * ystep; y <= ymax + 1e-9; y += ystep) out += `<line x1="${px(xmin)}" y1="${py(y)}" x2="${px(xmax)}" y2="${py(y)}" stroke="currentColor" opacity=".08"/><text x="30" y="${py(y) + 3}" font-size="${fs}" text-anchor="end" fill="currentColor" opacity=".7">${Math.round(y * 100) / 100}</text>`;
+  if (view) out += '<g clip-path="url(#zclip)">';
+  for (const s of series) out += `<polyline fill="none" stroke="${s.color}" stroke-width="${(s.width || 2) * (view ? 1.2 : 1)}" ${s.dash ? 'stroke-dasharray="5 4"' : ''} points="${s.pts.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
+  if (view) out += '</g>';
+  return out + '</svg>';
+}
+
+// ───────── the large view: zoom with the wheel or two fingers, move by dragging, values at the pointer ─────────
+const Z = { spec: null, a: 0, b: 0, full: [0, 0], w: 0, h: 0, y: [0, 1], auto: true, ptrs: new Map(), start: null };
+const zoomLeft = () => (Z.spec.kind === 'xy' ? 34 : 30);
+const zoomWidth = () => (Z.spec.kind === 'xy' ? Z.w - 44 : Z.w - 34);
+function openZoom(id) {
+  const spec = CHARTS.get(id); if (!spec) return;
+  Z.spec = spec; Z.full = spec.kind === 'xy' ? [spec.xmin, spec.xmax] : [spec.x0, spec.x1]; Z.a = Z.full[0]; Z.b = Z.full[1];
+  Z.auto = !(spec.opts && spec.opts.fixedY); Z.ptrs.clear(); Z.start = null;
+  $('#zoomtitle').textContent = (spec.opts && spec.opts.title) || '';
+  const named = (spec.kind === 'xy' ? spec.series : spec.layers.filter((l) => l.name)).filter((l) => l.name);
+  $('#zoomlegend').innerHTML = named.map((l) => `<span><span style="color:${l.color || COL.grey}">${l.dash ? '┅' : l.type === 'bars' || l.type === 'band' ? '▮' : '━'}</span> ${esc(l.name)}</span>`).join(' · ');
+  $('#zoom').hidden = false; document.body.style.overflow = 'hidden';
+  zoomRender(); $('#zoom [data-zoom-act="close"]').focus();
+}
+function closeZoom() { $('#zoom').hidden = true; document.body.style.overflow = ''; Z.spec = null; $('#zoomtip').hidden = true; $('#zoomcross').hidden = true; }
+/** The vertical range for what is on screen: the whole range, or fitted to the visible lines when "fit height" is on. */
+function zoomYRange(s) {
+  if (s.kind === 'xy') {
+    if (!Z.auto || (Z.a <= Z.full[0] && Z.b >= Z.full[1])) return [s.ymin, s.ymax];
+    let lo = Infinity, hi = -Infinity;
+    const at = (pts, x) => { for (let i = 1; i < pts.length; i++) if (pts[i - 1][0] <= x && pts[i][0] >= x) return pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * (x - pts[i - 1][0])) / (pts[i][0] - pts[i - 1][0] || 1); return null; };
+    for (const l of s.series) { for (const [x, y] of l.pts) if (x >= Z.a && x <= Z.b) { lo = Math.min(lo, y); hi = Math.max(hi, y); } for (const x of [Z.a, Z.b]) { const y = at(l.pts, x); if (y !== null) { lo = Math.min(lo, y); hi = Math.max(hi, y); } } }
+    if (!isFinite(lo) || !isFinite(hi)) return [s.ymin, s.ymax];
+    const pad = (hi - lo) * 0.12 || 0.5; return [lo - pad, hi + pad];
+  }
+  if (!Z.auto) return [s.y0, s.y1];
+  let lo = Infinity, hi = -Infinity; let bars = false;
+  for (const l of s.layers) {
+    if (l.type === 'line') for (const [x, y] of clipPts(l.pts, Z.a, Z.b)) { if (x >= Z.a && x <= Z.b) { lo = Math.min(lo, y); hi = Math.max(hi, y); } }
+    else if (l.type === 'hline') { lo = Math.min(lo, l.y); hi = Math.max(hi, l.y); }
+    else if (l.type === 'bars') { bars = true; for (const b of l.items) if (b.x1 >= Z.a && b.x0 <= Z.b) hi = Math.max(hi, b.v); }
+  }
+  if (bars) lo = Math.min(0, lo === Infinity ? 0 : lo); if (!isFinite(lo) || !isFinite(hi)) return [s.y0, s.y1];
+  const pad = (hi - lo) * 0.1 || 1; return [bars ? lo : lo - pad, hi + pad];
+}
+function zoomRender() {
+  const s = Z.spec; if (!s) return; const body = $('#zoombody');
+  Z.w = Math.max(300, Math.min(1500, body.clientWidth || window.innerWidth - 24)); Z.h = Math.max(220, Math.min(680, body.clientHeight || window.innerHeight - 190));
+  Z.y = zoomYRange(s); const view = { fs: 12, maxTicks: Math.max(4, Math.floor(Z.w / 80)) };
+  body.innerHTML = s.kind === 'xy'
+    ? drawXy(Z.w, Z.h, Z.a, Z.b, Z.y[0], Z.y[1], s.series.map((l) => ({ ...l, pts: clipPts(l.pts, Z.a, Z.b) })), s.xStep, s.unit, view)
+    : drawChart(Z.w, Z.h, Z.a, Z.b, Z.y[0], Z.y[1], clipLayers(s.layers, Z.a, Z.b), null, view);
+  const full = Z.full[1] - Z.full[0]; $('#zoomrange').textContent = s.kind === 'xy' ? '' : `${fmtWhen(Z.a)} – ${fmtWhen(Z.b)}`;
+  $('#zoom [data-zoom-act="reset"]').disabled = Z.b - Z.a >= full - 1e-6;
+  const autoBtn = $('#zoom [data-zoom-act="auto"]'); autoBtn.hidden = !!(s.opts && s.opts.fixedY); autoBtn.setAttribute('aria-pressed', String(Z.auto));
+}
+let zoomFrame = 0;
+const zoomSoon = () => { if (!zoomFrame) zoomFrame = requestAnimationFrame(() => { zoomFrame = 0; zoomRender(); }); };
+/** Sets the visible range (kept inside the whole range and never smaller than the minimum). */
+function zoomTo(a, b) {
+  const s = Z.spec; const whole = Z.full[1] - Z.full[0]; const min = s.kind === 'xy' ? whole / 50 : Math.min(whole, 20 * 60000);
+  let span = Math.min(whole, Math.max(min, b - a)); a = Math.min(Math.max(Z.full[0], a), Z.full[1] - span); Z.a = a; Z.b = a + span; zoomSoon();
+}
+/** Zoom by a factor (below 1 = in) around a place in the graph (0 = left edge, 1 = right edge). */
+function zoomBy(f, at = 0.5) { const span = Z.b - Z.a; const anchor = Z.a + span * at; const ns = span * f; zoomTo(anchor - ns * at, anchor + ns * (1 - at)); }
+function zoomAt(ev) { const svg = $('#zoombody svg'); if (!svg) return 0.5; const r = svg.getBoundingClientRect(); const sc = r.width / Z.w; return Math.min(1, Math.max(0, ((ev.clientX - r.left) / sc - zoomLeft()) / zoomWidth())); }
+/** What the lines say at a place in the graph, for the box that follows the pointer. */
+function zoomValues(x) {
+  const s = Z.spec; const unit = (s.opts && s.opts.unit) || ''; const out = [];
+  const near = (pts) => { let best = null; for (const p of pts) if (best === null || Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p; return best; };
+  const round = (v) => Math.round(v * 100) / 100;
+  if (s.kind === 'xy') { for (const l of s.series) { if (!l.name || l.pts.length < 2) continue; const p = l.pts.find((q, i) => i > 0 && l.pts[i - 1][0] <= x && q[0] >= x); if (!p) continue; const q = l.pts[l.pts.indexOf(p) - 1]; const v = q[1] + ((p[1] - q[1]) * (x - q[0])) / (p[0] - q[0] || 1); out.push(`${l.name}: ${round(v)}${(s.opts && s.opts.yUnit) || ''}`); } return out; }
+  for (const l of s.layers) {
+    if (!l.name) continue; const u = l.unit !== undefined ? l.unit : unit;
+    if (l.type === 'line') { const p = near(l.pts); if (p && Math.abs(p[0] - x) < (Z.b - Z.a) / 8) out.push(`${l.name}: ${round(p[1])}${u}`); }
+    else if (l.type === 'bars') { const b = l.items.find((it) => it.x0 <= x && x < it.x1); if (b) out.push(`${l.name}: ${round(b.real !== undefined ? b.real : b.v)}${u}`); }
+    else if (l.type === 'band') { if (l.items.some((it) => it.x0 <= x && x <= it.x1)) out.push(l.name); }
+  }
+  return out;
+}
+function zoomHover(ev) {
+  const s = Z.spec; const svg = $('#zoombody svg'); if (!s || !svg) return;
+  const r = svg.getBoundingClientRect(); const wrap = $('#zoomwrap').getBoundingClientRect(); const at = zoomAt(ev); const x = Z.a + (Z.b - Z.a) * at;
+  const lines = zoomValues(x); const cross = $('#zoomcross'), tip = $('#zoomtip');
+  const cx = r.left - wrap.left + (zoomLeft() + at * zoomWidth()) * (r.width / Z.w);
+  cross.style.left = cx + 'px'; cross.style.top = (r.top - wrap.top) + 'px'; cross.style.height = ((Z.h - 16) * (r.width / Z.w)) + 'px'; cross.hidden = false;
+  tip.innerHTML = `<b>${esc(s.kind === 'xy' ? String(Math.round(x * 100) / 100) + ((s.opts && s.opts.xUnit) || s.unit || '') : fmtWhen(x))}</b>` + lines.map((t) => `<div>${esc(t)}</div>`).join(''); tip.hidden = false;
+  const tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(wrap.width - tw, cx + 10 > wrap.width - tw ? cx - tw - 10 : cx + 10)) + 'px'; tip.style.top = (ev.clientY - wrap.top + 12) + 'px';
+}
+function zoomPointer(ev) {
+  if (!Z.spec) return;
+  if (ev.type === 'pointerdown') { $('#zoombody').setPointerCapture(ev.pointerId); Z.ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); Z.start = { a: Z.a, b: Z.b, x: ev.clientX, d: Z.ptrs.size === 2 ? zoomDist() : 0, moved: false }; return; }
+  if (ev.type === 'pointermove') {
+    if (!Z.ptrs.has(ev.pointerId)) { if (ev.pointerType === 'mouse') zoomHover(ev); return; }
+    Z.ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); const svg = $('#zoombody svg'); if (!svg || !Z.start) return; const sc = svg.getBoundingClientRect().width / Z.w;
+    if (Z.ptrs.size === 2 && Z.start.d) { const f = Z.start.d / (zoomDist() || 1); const span = (Z.start.b - Z.start.a) * f; const mid = zoomMid(); const at = zoomAt({ clientX: mid }); const anchor = Z.start.a + (Z.start.b - Z.start.a) * at; zoomTo(anchor - span * at, anchor + span * (1 - at)); return; }
+    const dx = ev.clientX - Z.start.x; if (Math.abs(dx) > 3) Z.start.moved = true; if (!Z.start.moved) return;
+    const shift = (dx / sc / zoomWidth()) * (Z.start.b - Z.start.a); zoomTo(Z.start.a - shift, Z.start.b - shift); $('#zoomtip').hidden = true; $('#zoomcross').hidden = true; return;
+  }
+  Z.ptrs.delete(ev.pointerId); Z.start = Z.ptrs.size ? { a: Z.a, b: Z.b, x: [...Z.ptrs.values()][0].x, d: 0, moved: true } : null;
+  if (ev.pointerType !== 'mouse') { $('#zoomtip').hidden = true; $('#zoomcross').hidden = true; }
+}
+const zoomDist = () => { const p = [...Z.ptrs.values()]; return p.length === 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; };
+const zoomMid = () => { const p = [...Z.ptrs.values()]; return p.length === 2 ? (p[0].x + p[1].x) / 2 : 0; };
+(() => {
+  const body = $('#zoombody'); if (!body) return;
+  for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) body.addEventListener(t, zoomPointer);
+  body.addEventListener('pointerleave', () => { $('#zoomtip').hidden = true; $('#zoomcross').hidden = true; });
+  body.addEventListener('wheel', (ev) => { ev.preventDefault(); zoomBy(Math.exp(ev.deltaY * 0.0018), zoomAt(ev)); }, { passive: false });
+  body.addEventListener('dblclick', (ev) => zoomBy(0.5, zoomAt(ev)));
+  $('#zoom').addEventListener('click', (ev) => {
+    const act = ev.target.closest && ev.target.closest('[data-zoom-act]'); if (!act) return; const a = act.dataset.zoomAct;
+    if (a === 'close') closeZoom(); else if (a === 'in') zoomBy(0.5); else if (a === 'out') zoomBy(2); else if (a === 'left') zoomTo(Z.a - (Z.b - Z.a) / 2, Z.b - (Z.b - Z.a) / 2); else if (a === 'right') zoomTo(Z.a + (Z.b - Z.a) / 2, Z.b + (Z.b - Z.a) / 2);
+    else if (a === 'reset') { Z.a = Z.full[0]; Z.b = Z.full[1]; zoomSoon(); } else if (a === 'auto') { Z.auto = !Z.auto; zoomSoon(); }
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (Z.spec) { const k = ev.key; if (k === 'Escape') closeZoom(); else if (k === '+' || k === '=') zoomBy(0.5); else if (k === '-') zoomBy(2); else if (k === 'ArrowLeft') zoomTo(Z.a - (Z.b - Z.a) / 4, Z.b - (Z.b - Z.a) / 4); else if (k === 'ArrowRight') zoomTo(Z.a + (Z.b - Z.a) / 4, Z.b + (Z.b - Z.a) / 4); else return; ev.preventDefault(); return; }
+    const z = ev.target && ev.target.closest && ev.target.closest('.zoomable'); if (z && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openZoom(z.dataset.zoom); }
+  });
+  window.addEventListener('resize', () => { if (Z.spec) zoomSoon(); });
+})();
 function curvesCard() {
   const c = S.curves; if (!c) return '';
   let h = '';
   if (c.price.length) {
     const col = { cheap: COL.green, normal: COL.grey, expensive: COL.red };
     const x0 = c.now - 3 * 3600000, x1 = Math.max(...c.price.map((p) => p.end)); const ymax = Math.max(...c.price.map((p) => p.nokPerKwh)) * 1.1;
-    h += `<h2>${esc(T('ui.chart.price'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.price.map((p) => ({ x0: Math.max(p.start, x0), x1: p.end, v: p.nokPerKwh, color: col[p.level || 'normal'] })) }, { type: 'vline', x: c.now, color: COL.accent }], 6)}</div>`;
+    h += `<h2>${esc(T('ui.chart.price'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', name: T('ui.chart.price'), unit: ' kr/kWh', color: COL.accent, items: c.price.map((p) => ({ x0: Math.max(p.start, x0), x1: p.end, v: p.nokPerKwh, color: col[p.level || 'normal'] })) }, { type: 'vline', x: c.now, color: COL.accent }], 6, { title: T('ui.chart.price') })}</div>`;
   }
   if (c.power.length) {
     const x0 = c.now - 48 * 3600000, x1 = c.now + 3600000; const ymax = Math.max(c.limitKw, ...c.power.map((p) => p.kw), 1) * 1.15;
-    h += `<h2>${esc(T('ui.chart.power'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', items: c.power.map((p) => ({ x0: p.hourStart, x1: p.hourStart + 3600000, v: p.kw, color: p.kw > c.limitKw && c.limitKw > 0 ? COL.red : COL.accent, opacity: p.partial ? 0.5 : 1 })) }, ...(c.limitKw > 0 ? [{ type: 'hline', y: c.limitKw, color: COL.red }] : [])], 6)}</div>`;
+    h += `<h2>${esc(T('ui.chart.power'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', name: T('ui.chart.power'), unit: ' kW', color: COL.accent, items: c.power.map((p) => ({ x0: p.hourStart, x1: p.hourStart + 3600000, v: p.kw, color: p.kw > c.limitKw && c.limitKw > 0 ? COL.red : COL.accent, opacity: p.partial ? 0.5 : 1 })) }, ...(c.limitKw > 0 ? [{ type: 'hline', y: c.limitKw, color: COL.red, name: T('ui.cap.limit'), unit: ' kW' }] : [])], 6, { title: T('ui.chart.power') })}</div>`;
   }
   return h;
 }
@@ -244,16 +419,35 @@ function modelReplay(rows, m) {
   return { pts, mae: n ? err / n : null, n };
 }
 /** Simple x/y line chart: series = [{pts: [[x, y]], color, dash, label}]. */
-function xyChart(w, hgt, xmin, xmax, ymin, ymax, series, xStep, unit) {
-  const px = (x) => 34 + ((x - xmin) / (xmax - xmin || 1)) * (w - 44), py = (y) => hgt - 22 - ((y - ymin) / (ymax - ymin || 1)) * (hgt - 32);
-  let out = `<svg viewBox="0 0 ${w} ${hgt}" width="100%" style="max-width:${w}px;display:block">`;
-  for (let x = Math.ceil(xmin / xStep) * xStep; x <= xmax; x += xStep) out += `<line x1="${px(x)}" y1="${py(ymin)}" x2="${px(x)}" y2="${py(ymax)}" stroke="currentColor" opacity=".08"/><text x="${px(x)}" y="${hgt - 8}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".7">${x}${unit || ''}</text>`;
-  const ystep = ymax - ymin > 8 ? 4 : 2;
-  for (let y = Math.ceil(ymin / ystep) * ystep; y <= ymax; y += ystep) out += `<line x1="${px(xmin)}" y1="${py(y)}" x2="${px(xmax)}" y2="${py(y)}" stroke="currentColor" opacity=".08"/><text x="30" y="${py(y) + 3}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${y}</text>`;
-  for (const s of series) out += `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="5 4"' : ''} points="${s.pts.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
-  return out + '</svg>';
-}
 /** What the room learned: how well the model follows the real room, and how long warming up takes at different outdoor temperatures. */
+/** What the room has learned about the sun: the model with and without the sun against the measured temperature, and the extra warming by strength of sunlight. */
+function sunSection(z) {
+  // a room without a direction leaves the sun out altogether, so it has nothing to show about it
+  if (!z.facing || z.facing === 'none') return '';
+  const r = S.sun[z.id];
+  let out = `<h3>${esc(T('ui.sun.title'))}</h3>`;
+  if (!r) return out + `<div class="muted">${esc(T('ui.chart.noData'))}</div>`;
+  if (r.learned && r.S > 0) out += `<div class="muted">${esc(T('ui.sun.learned', { s: r.S.toFixed(1) }))}</div>`;
+  else out += `<div class="muted">${esc(T('ui.sun.notLearned', { hours: Math.round((r.sunSegments || 0) / 2) }))}</div>`;
+  if (!r.hasSun || r.measured.length < 12) return out + `<div class="muted">${esc(T('ui.sun.noData'))}</div>`;
+  const x0 = r.measured[0][0], x1 = r.measured[r.measured.length - 1][0];
+  const all = [...r.measured, ...r.withSun, ...r.withoutSun].map((p) => p[1]);
+  const y0 = Math.floor(Math.min(...all)) - 1, y1 = Math.ceil(Math.max(...all)) + 1;
+  // the sunlight by the hour, drawn as bars along the bottom (scaled to a third of the height)
+  const byHour = new Map(); for (const [t, kw] of r.sun) { const h = Math.floor(t / 3600000); const b = byHour.get(h) || { s: 0, n: 0 }; b.s += kw; b.n++; byHour.set(h, b); }
+  const maxKw = Math.max(0.1, ...[...byHour.values()].map((b) => b.s / b.n));
+  const bars = [...byHour.entries()].map(([h, b]) => ({ x0: h * 3600000, x1: (h + 1) * 3600000, v: y0 + ((b.s / b.n) / maxKw) * (y1 - y0) * 0.33, real: b.s / b.n, color: COL.amber, opacity: 0.55 }));
+  out += `<div class="muted"><b>${esc(T('ui.sun.fitTitle'))}</b></div>` + chart(560, 170, x0, x1, y0, y1, [{ type: 'bars', items: bars, name: T('ui.sun.lightShort'), unit: ' kW/m²', color: COL.amber }, { type: 'line', pts: r.withoutSun, color: COL.grey, width: 1.5, dash: true, name: T('ui.sun.withoutSun') }, { type: 'line', pts: r.withSun, color: '#7048e8', width: 1.8, dash: true, name: T('ui.sun.withSun') }, { type: 'line', pts: r.measured, color: COL.accent, width: 2, name: T('ui.model.measured') }], 12, { title: T('ui.sun.fitTitle'), unit: ' °C', fixedY: true })
+    + `<div class="muted"><span style="color:${COL.accent}">━</span> ${esc(T('ui.model.measured'))} · <span style="color:#7048e8">┅</span> ${esc(T('ui.sun.withSun'))} · <span style="color:${COL.grey}">┅</span> ${esc(T('ui.sun.withoutSun'))} · <span style="color:${COL.amber}">▮</span> ${esc(T('ui.sun.light', { max: maxKw.toFixed(2) }))}</div>`;
+  if (r.maeWithSun !== null && r.maeWithoutSun !== null) out += `<div class="muted">${esc(T('ui.sun.mae', { withSun: r.maeWithSun.toFixed(2), withoutSun: r.maeWithoutSun.toFixed(2) }))}</div>`;
+  if (r.bins.length >= 2) {
+    const top = Math.max(0.5, ...r.bins.map((b) => Math.max(b.observed, b.predicted))); const bottom = Math.min(0, ...r.bins.map((b) => b.observed));
+    const xmax = Math.max(0.4, Math.ceil(Math.max(...r.bins.map((b) => b.sunKw)) * 5) / 5);
+    out += `<div class="muted" style="margin-top:8px"><b>${esc(T('ui.sun.binsTitle'))}</b></div>` + xyChart(560, 150, 0, xmax, Math.floor(bottom * 2) / 2, Math.ceil(top * 2) / 2, [{ color: COL.accent, name: T('ui.sun.binsMeasured'), pts: r.bins.map((b) => [b.sunKw, b.observed]) }, { color: '#7048e8', dash: true, name: T('ui.sun.binsLearned'), pts: [[0, 0], [xmax, r.S * xmax]] }], 0.2, '', { title: T('ui.sun.binsTitle'), xUnit: ' kW/m²', yUnit: ' °C/h' })
+      + `<div class="muted"><span style="color:${COL.accent}">━</span> ${esc(T('ui.sun.binsMeasured'))} · <span style="color:#7048e8">┅</span> ${esc(T('ui.sun.binsLearned'))} · ${esc(T('ui.sun.binsAxis'))}</div>`;
+  } else out += `<div class="muted">${esc(T('ui.sun.binsNone'))}</div>`;
+  return out;
+}
 function modelSection(z, snap) {
   const l = snap && snap.learned; if (!l) return '';
   const src = l.usable ? T('ui.src.learned') : T('ui.src.preset');
@@ -269,16 +463,17 @@ function modelSection(z, snap) {
     const y0 = Math.floor(Math.min(...all)) - 1, y1 = Math.ceil(Math.max(...all)) + 1;
     const heat = []; let st = null;
     rows.forEach((r, i) => { const on = isHeating(r); if (on && st === null) st = r.t; if ((!on || i === rows.length - 1) && st !== null) { heat.push({ x0: st, x1: r.t }); st = null; } });
-    out += `<div class="muted"><b>${esc(T('ui.model.fitTitle'))}</b></div>` + chart(560, 160, x0, x1, y0, y1, [{ type: 'band', items: heat, color: COL.amber }, { type: 'line', pts: rows.filter((r) => r.outdoor !== null).map((r) => [r.t, r.outdoor]), color: COL.grey, width: 1 }, { type: 'line', pts: rows.map((r) => [r.t, r.target]), color: COL.blue, dash: true, width: 1.2 }, { type: 'line', pts: rep.pts, color: '#7048e8', width: 2, dash: true }, { type: 'line', pts: rows.map((r) => [r.t, r.temp]), color: COL.accent, width: 2 }], 6)
+    out += `<div class="muted"><b>${esc(T('ui.model.fitTitle'))}</b></div>` + chart(560, 160, x0, x1, y0, y1, [{ type: 'band', items: heat, color: COL.amber, name: T('ui.chart.heating') }, { type: 'line', pts: rows.filter((r) => r.outdoor !== null).map((r) => [r.t, r.outdoor]), color: COL.grey, width: 1, name: T('ui.chart.outdoor') }, { type: 'line', pts: rows.map((r) => [r.t, r.target]), color: COL.blue, dash: true, width: 1.2, name: T('ui.chart.target') }, { type: 'line', pts: rep.pts, color: '#7048e8', width: 2, dash: true, name: T('ui.model.predicted') }, { type: 'line', pts: rows.map((r) => [r.t, r.temp]), color: COL.accent, width: 2, name: T('ui.model.measured') }], 6, { title: T('ui.model.fitTitle'), unit: ' °C' })
       + `<div class="muted"><span style="color:${COL.accent}">━</span> ${esc(T('ui.model.measured'))} · <span style="color:#7048e8">┅</span> ${esc(T('ui.model.predicted'))} · <span style="color:${COL.blue}">┅</span> ${esc(T('ui.chart.target'))} · <span style="color:${COL.grey}">━</span> ${esc(T('ui.chart.outdoor'))} · <span style="color:${COL.amber}">▬</span> ${esc(T('ui.chart.heating'))}</div>`
       + `<div class="muted">${esc(rep.mae === null ? T('ui.model.noFit') : T('ui.model.fit', { mae: rep.mae.toFixed(2) }))}</div>`;
   } else out += `<div class="muted">${esc(T('ui.chart.noData'))}</div>`;
+  out += sunSection(z);
   // time needed to warm the room by 1, 2, 3 and 5 degrees to 21 °C, by outdoor temperature
   const cur = { k: l.k, H: l.H }; const pre = { k: l.presetK, H: l.presetH }; const gaps = [[1, '#2b8a3e'], [2, '#f08c00'], [3, '#e8590c'], [5, '#c92a2a']];
   const hrs = (m, gap, tout) => { const v = hoursToReachJs(m, 21 - gap, 21, tout); return v === null ? 12 : Math.min(12, v); };
-  const series = gaps.map(([g, c]) => ({ color: c, pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(cur, g, -20 + i)]) }));
-  series.push({ color: COL.grey, dash: true, width: 1.5, pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(pre, 3, -20 + i)]) });
-  out += `<div class="muted" style="margin-top:8px"><b>${esc(T('ui.model.heatTitle'))}</b></div>` + xyChart(560, 170, -20, 15, 0, 12, series, 5, '°')
+  const series = gaps.map(([g, c]) => ({ color: c, name: `+${g}°`, pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(cur, g, -20 + i)]) }));
+  series.push({ color: COL.grey, dash: true, width: 1.5, name: T('ui.model.presetLine'), pts: Array.from({ length: 36 }, (_, i) => [-20 + i, hrs(pre, 3, -20 + i)]) });
+  out += `<div class="muted" style="margin-top:8px"><b>${esc(T('ui.model.heatTitle'))}</b></div>` + xyChart(560, 170, -20, 15, 0, 12, series, 5, '°', { title: T('ui.model.heatTitle'), xUnit: '°', yUnit: ' h' })
     + `<div class="muted">${gaps.map(([g, c]) => `<span style="color:${c}">━</span> +${g}°`).join(' · ')} · <span style="color:${COL.grey}">┅</span> ${esc(T('ui.model.presetLine'))}</div>`;
   return out;
 }
@@ -289,7 +484,7 @@ function roomChart(zoneId) {
   const y0 = Math.floor(Math.min(...all)) - 1, y1 = Math.ceil(Math.max(...all)) + 1;
   const heat = []; let st = null;
   rows.forEach((r, i) => { const on = isHeating(r); if (on && st === null) st = r.t; if ((!on || i === rows.length - 1) && st !== null) { heat.push({ x0: st, x1: r.t }); st = null; } });
-  return chart(560, 150, x0, x1, y0, y1, [{ type: 'band', items: heat, color: COL.amber }, { type: 'line', pts: rows.filter((r) => r.outdoor !== null).map((r) => [r.t, r.outdoor]), color: COL.grey, width: 1 }, { type: 'line', pts: rows.map((r) => [r.t, r.target]), color: COL.blue, dash: true }, { type: 'line', pts: rows.map((r) => [r.t, r.temp]), color: COL.accent, width: 2 }], 4)
+  return chart(560, 150, x0, x1, y0, y1, [{ type: 'band', items: heat, color: COL.amber, name: T('ui.chart.heating') }, { type: 'line', pts: rows.filter((r) => r.outdoor !== null).map((r) => [r.t, r.outdoor]), color: COL.grey, width: 1, name: T('ui.chart.outdoor') }, { type: 'line', pts: rows.map((r) => [r.t, r.target]), color: COL.blue, dash: true, name: T('ui.chart.target') }, { type: 'line', pts: rows.map((r) => [r.t, r.temp]), color: COL.accent, width: 2, name: T('ui.chart.temp') }], 4, { title: T('ui.chart.room'), unit: ' °C' })
     + `<div class="muted"><span style="color:${COL.accent}">━</span> ${esc(T('ui.chart.temp'))} · <span style="color:${COL.blue}">┅</span> ${esc(T('ui.chart.target'))} · <span style="color:${COL.grey}">━</span> ${esc(T('ui.chart.outdoor'))} · <span style="color:${COL.amber}">▬</span> ${esc(T('ui.chart.heating'))}</div>`;
 }
 
@@ -601,6 +796,7 @@ nostyle(document.body);
 document.addEventListener('DOMContentLoaded', () => nostyle(document.body));
 
 document.addEventListener('click', async (ev) => {
+  const zb = ev.target.closest('[data-zoom]'); if (zb) { openZoom(zb.dataset.zoom); return; }
   const el = ev.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox' || el.tagName === 'INPUT') return;
   const act = el.dataset.act, v = el.dataset.v;
   try {
@@ -608,7 +804,7 @@ document.addEventListener('click', async (ev) => {
     if (act === 'house' || act === 'zonemode') { const row = el.closest('.row'); if (row) { row.querySelectorAll('.chip').forEach((c) => c.classList.remove('on', 'eff')); el.classList.add('on'); } }
     if (act === 'house') { await api('POST', '/house-mode', { mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'zonemode') { await api('POST', '/zone-mode', { zoneId: el.dataset.id, mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
-    if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); } renderView(); return; }
+    if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); S.sun[S.openRoom] = await api('GET', '/sun-report?zone=' + encodeURIComponent(S.openRoom)).catch(() => null); } renderView(); return; }
     if (act === 'togglePerson') { S.openPerson = S.openPerson === el.dataset.id ? null : el.dataset.id; renderView(); return; }
     if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; renderView(); renderSaveBar(); return; }
     if (act === 'enableroom') { const z = S.config.zones.find((x) => x.id === el.dataset.id); if (z) { z.enabled = true; S.openRoom = z.id; } renderView(); renderSaveBar(); return; }
