@@ -236,6 +236,8 @@ function sanitizeRule(r: any): PresenceRule {
       };
     case 'micro':
       return { type: 'micro', holdMinutes: Math.round(num(r.holdMinutes, 20, 1, 240)) };
+    case 'always':
+      return { type: 'always' };
     default:
       return { type: 'house' };
   }

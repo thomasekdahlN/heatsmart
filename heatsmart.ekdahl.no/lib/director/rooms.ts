@@ -128,8 +128,6 @@ export class RoomManager {
     rt.manualTarget = null;
     if (choice === 'auto') rt.modeOverride = null;
     else if (choice === 'boost') rt.modeOverride = { mode: 'boost', until: now + (hours ?? config.boostHours) * HOUR };
-    // Always on stays until another choice is made, unless hours were given
-    else if (choice === 'always') rt.modeOverride = { mode: 'always', until: hours ? now + hours * HOUR : null };
     else rt.modeOverride = { mode: choice, until: now + (hours ?? config.modeOverrideHours) * HOUR };
     this.d.requestTick(0);
     return true;
@@ -141,8 +139,7 @@ export class RoomManager {
     if (!zone || !Number.isFinite(value)) return false;
     const rt = this.zrt(zoneId);
     rt.manualTarget = { target: Math.min(30, Math.max(5, value)), until: this.d.now() + config.manualOverrideHours * HOUR };
-    // a temperature set by hand ends a mode chosen for a while, but not Always on: that was chosen to stay, and the hand wins for its own hours
-    if (rt.modeOverride?.mode !== 'always') rt.modeOverride = null;
+    rt.modeOverride = null;
     this.d.requestTick(0);
     return true;
   }
@@ -322,7 +319,7 @@ export class RoomManager {
       return null;
     }
     const rt = this.zrt(zone.id);
-    if (rt.modeOverride && rt.modeOverride.until !== null && rt.modeOverride.until <= now) rt.modeOverride = null;
+    if (rt.modeOverride && rt.modeOverride.until <= now) rt.modeOverride = null;
     if (rt.manualTarget && rt.manualTarget.until <= now) rt.manualTarget = null;
     if (rt.arrivalOverride !== null && now > rt.arrivalOverride + 2 * HOUR) rt.arrivalOverride = null;
 
@@ -357,7 +354,9 @@ export class RoomManager {
     const w = updateWindow(rt.window, rawOpen, now, this.d.getConfig().windows.openDelaySec * 1000, this.d.getConfig().windows.closeDelaySec * 1000);
     rt.window = w.rt;
     // a contact sensor that says "open" for half a day has most likely stuck: the room would stay at the window temperature
-    if (rt.modeOverride?.mode !== 'always' && w.rt.active && rawOpen && w.rt.activeSince !== null && now - w.rt.activeSince > WINDOW_LONG_MS) {
+    // a room whose rule is Always on does not react to a window (unless a mode chosen on the room is in force), so a stuck contact is of no consequence
+    const alwaysOn = zone.rule.type === 'always' && !rt.modeOverride;
+    if (!alwaysOn && w.rt.active && rawOpen && w.rt.activeSince !== null && now - w.rt.activeSince > WINDOW_LONG_MS) {
       warnings.push({ code: 'warn.windowLong', params: { since: formatWhen(w.rt.activeSince, now, tz), temp: round1(zone.windowSetpoint ?? this.d.getConfig().windows.setpoint) } });
     }
 

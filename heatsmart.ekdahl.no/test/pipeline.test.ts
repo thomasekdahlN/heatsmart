@@ -268,32 +268,30 @@ describe('pipeline: weekdays and weekends', () => {
 });
 
 
-describe('pipeline: Always on', () => {
-  const always = { mode: 'always' as const, until: null };
+describe('pipeline: Always on (a room rule)', () => {
+  const rule = { rule: { type: 'always' as const } };
+  const away = { mode: 'away' as const, since: 1, source: 'persons' as const };
   const saturday = at(2026, 1, 17, 12, 0);
 
-  it('follows the Home table whoever is home: away, holiday, a people rule and a motion room', () => {
-    for (const mode of ['away', 'holiday'] as const) {
-      expect(evaluateZone(ctx({ modeOverride: always, house: { mode, since: 1, source: 'persons' } }))).toMatchObject({ target: 21, state: 'always', zoneMode: 'home' });
+  it('follows the Home table whoever is home: away, holiday and nobody', () => {
+    for (const mode of ['home', 'away', 'holiday'] as const) {
+      expect(evaluateZone(ctx({ house: { mode, since: 1, source: 'persons' } }, rule))).toMatchObject({ target: 21, state: 'always', zoneMode: 'home' });
     }
-    const people = { rule: { type: 'people' as const, personIds: ['kid'], match: 'any' as const, otherwise: 'holiday' as const } };
-    expect(evaluateZone(ctx({ modeOverride: always, persons: [person('kid', 'holiday')] }, people))).toMatchObject({ target: 21, state: 'always' });
-    const micro = { rule: { type: 'micro' as const, holdMinutes: 20 } };
-    expect(evaluateZone(ctx({ modeOverride: always, house: { mode: 'away', since: 1, source: 'persons' }, motion: { active: false, lastAt: null } }, micro))).toMatchObject({ target: 21, state: 'always' });
+    expect(evaluateZone(ctx({ house: away, persons: [person('a', 'away'), person('b', 'holiday')] }, rule))).toMatchObject({ target: 21, state: 'always' });
   });
 
   it('uses the weekday table on weekdays and the weekend table on Saturday and Sunday', () => {
     const setpoints = { home: Array(24).fill(21), homeWeekend: Array(24).fill(23), away: 17, holiday: 12 };
-    const away = { mode: 'away' as const, since: 1, source: 'persons' as const };
-    expect(evaluateZone(ctx({ modeOverride: always, house: away }, { setpoints })).target).toBe(21);
-    expect(evaluateZone(ctx({ modeOverride: always, house: away, now: saturday }, { setpoints })).target).toBe(23);
-    expect(evaluateZone(ctx({ modeOverride: always, house: away, now: saturday + 24 * 3600000 }, { setpoints })).target).toBe(23); // Sunday
-    expect(evaluateZone(ctx({ modeOverride: always, house: away, now: saturday + 48 * 3600000 }, { setpoints })).target).toBe(21); // Monday
+    const zone = { ...rule, setpoints };
+    expect(evaluateZone(ctx({ house: away }, zone)).target).toBe(21);
+    expect(evaluateZone(ctx({ house: away, now: saturday }, zone)).target).toBe(23);
+    expect(evaluateZone(ctx({ house: away, now: saturday + 24 * 3600000 }, zone)).target).toBe(23); // Sunday
+    expect(evaluateZone(ctx({ house: away, now: saturday + 48 * 3600000 }, zone)).target).toBe(21); // Monday
   });
 
   it('explains itself and is named in the sum instead of "Home plan"', () => {
-    const d = evaluateZone(ctx({ modeOverride: always, house: { mode: 'away', since: 1, source: 'persons' } }));
-    expect(d.reasons[0].code).toBe('override.always');
+    const d = evaluateZone(ctx({ house: away }, rule));
+    expect(d.reasons[0].code).toBe('rule.always');
     const r = renderDecision('en', d);
     expect(r.short).toBe('Always on: the weekday and weekend table, whoever is home');
     expect(r.calc[0]).toBe('Always-on plan at 12:00: 21°C');
@@ -305,43 +303,41 @@ describe('pipeline: Always on', () => {
     const expensive = { ...price, level: 'expensive' as const };
     const high = { preset: 'high' as const };
     expect(evaluateZone(ctx({ price }, high)).target).toBe(22); // Home: stores heat
-    expect(evaluateZone(ctx({ price, modeOverride: always }, high)).target).toBe(21); // Always on: does not
-    expect(evaluateZone(ctx({ price: expensive, modeOverride: always }, high)).target).toBe(21);
+    expect(evaluateZone(ctx({ price }, { ...high, ...rule })).target).toBe(21); // Always on: does not
+    expect(evaluateZone(ctx({ price: expensive }, { ...high, ...rule })).target).toBe(21);
     // weather: a cold day raises Home, not Always on
     const cold = { windows: ctx().config.windows, climate: { ...ctx().config.climate, curve: [{ t: -15, offset: 0.5 }, { t: 0, offset: 0 }] } };
     const frost = { config: cold, outdoor: { temp: -15, avg7: null, stale: false } };
     expect(evaluateZone(ctx(frost)).target).toBe(21.5);
-    expect(evaluateZone(ctx({ ...frost, modeOverride: always })).target).toBe(21);
+    expect(evaluateZone(ctx(frost, rule)).target).toBe(21);
     // an open window and the power guard: Home is lowered, Always on is not
     const window = { windowActive: true, windowSince: at(2026, 1, 14, 11, 50) };
     expect(evaluateZone(ctx(window))).toMatchObject({ state: 'window', target: 12 });
-    expect(evaluateZone(ctx({ ...window, modeOverride: always }))).toMatchObject({ state: 'always', target: 21 });
+    expect(evaluateZone(ctx(window, rule))).toMatchObject({ state: 'always', target: 21 });
     const shed = { shed: { dropC: 2, projectedKw: 6, limitKw: 5 } };
     expect(evaluateZone(ctx(shed))).toMatchObject({ state: 'shed', target: 19 });
-    expect(evaluateZone(ctx({ ...shed, modeOverride: always }))).toMatchObject({ state: 'always', target: 21 });
+    expect(evaluateZone(ctx(shed, rule))).toMatchObject({ state: 'always', target: 21 });
     // preheating: at 05:00 the table asks for more at 06:00, a cold room starts early in Home but not in Always on
     const morning = { now: at(2026, 1, 14, 5, 0), roomTemp: 15 };
     expect(evaluateZone(ctx(morning)).state).toBe('preheat');
-    expect(evaluateZone(ctx({ ...morning, modeOverride: always }))).toMatchObject({ state: 'always', target: 19 });
-    const away = { house: { mode: 'away' as const, since: 1, source: 'persons' as const }, nextArrivals: { a: at(2026, 1, 14, 7, 0) } };
-    expect(evaluateZone(ctx({ ...away, now: at(2026, 1, 14, 6, 0), roomTemp: 14 })).state).toBe('preheat'); // an arrival makes an Away room preheat
-    expect(evaluateZone(ctx({ ...away, now: at(2026, 1, 14, 6, 0), roomTemp: 14, modeOverride: always }))).toMatchObject({ state: 'always', target: 21 }); // and just the table
+    expect(evaluateZone(ctx(morning, rule))).toMatchObject({ state: 'always', target: 19 });
+    const arriving = { house: away, nextArrivals: { a: at(2026, 1, 14, 7, 0) }, now: at(2026, 1, 14, 6, 0), roomTemp: 14 };
+    expect(evaluateZone(ctx(arriving)).state).toBe('preheat'); // an arrival makes an Away room preheat
+    expect(evaluateZone(ctx(arriving, rule))).toMatchObject({ state: 'always', target: 21 }); // and just the table
     // nothing is added to the plan: the sum is the table value alone
-    const d = evaluateZone(ctx({ ...frost, ...window, ...shed, price, modeOverride: always }, high));
+    const d = evaluateZone(ctx({ ...frost, ...window, ...shed, price }, { ...high, ...rule }));
     expect(d.steps).toHaveLength(1);
     expect(d.target).toBe(21);
   });
 
   it('is still limited by the room minimum and maximum, and a temperature set by hand wins', () => {
-    expect(evaluateZone(ctx({ modeOverride: always }, { setpoints: { home: Array(24).fill(21), homeWeekend: Array(24).fill(21), away: 17, holiday: 12 }, maxTemp: 20 }))).toMatchObject({ target: 20 });
-    expect(evaluateZone(ctx({ modeOverride: always, manualTarget: { target: 23, until: at(2026, 1, 14, 16, 0) } }))).toMatchObject({ state: 'manual', target: 23 });
+    expect(evaluateZone(ctx({}, { ...rule, setpoints: { home: Array(24).fill(21), homeWeekend: Array(24).fill(21), away: 17, holiday: 12 }, maxTemp: 20 }))).toMatchObject({ target: 20 });
+    expect(evaluateZone(ctx({ manualTarget: { target: 23, until: at(2026, 1, 14, 16, 0) } }, rule))).toMatchObject({ state: 'manual', target: 23 });
   });
 
-  it('has no end, unless hours were given', () => {
-    const away = { mode: 'away' as const, since: 1, source: 'persons' as const };
-    expect(evaluateZone(ctx({ modeOverride: always, house: away, now: at(2026, 1, 14, 12) + 400 * 24 * 3600000 })).state).toBe('always');
-    const timed = { mode: 'always' as const, until: at(2026, 1, 14, 14, 0) };
-    expect(evaluateZone(ctx({ modeOverride: timed, house: away, now: at(2026, 1, 14, 13, 0) })).state).toBe('always');
-    expect(evaluateZone(ctx({ modeOverride: timed, house: away, now: at(2026, 1, 14, 14, 30) })).state).toBe('away');
+  it('gives way to a mode chosen on the room for its hours, then returns', () => {
+    const until = at(2026, 1, 14, 14, 0);
+    expect(evaluateZone(ctx({ house: away, modeOverride: { mode: 'away', until }, now: at(2026, 1, 14, 13, 0) }, rule))).toMatchObject({ state: 'away', target: 17 });
+    expect(evaluateZone(ctx({ house: away, modeOverride: { mode: 'away', until }, now: at(2026, 1, 14, 14, 30) }, rule))).toMatchObject({ state: 'always', target: 21 });
   });
 });

@@ -1,11 +1,11 @@
 # HeatSmart: specification and implementation (as built)
 
-Status: **v0.7.12, 2026-10-11.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.7.13, 2026-10-11.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatsmart`, Homey Pro (local platform), Apps SDK v3, TypeScript, permissions `homey:manager:api` and `homey:manager:geolocation` (reading the Homey's location is refused without the latter: before 0.7.4 the app believed the Homey had no location, so neither the MET fallback nor the sun forecast could run).
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
 - Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not yet published in the Homey App Store (see section 1c).
-- Tests: 261 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 262 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -145,7 +145,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-  A["1. Presence rule\nhouse / people / min people / motion"] --> B["2. Chip override on the room?\nHome, Away, Holiday, Boost,\nAlways on (replaces 1)"]
+  A["1. Presence rule\nhouse / people / min people / motion"] --> B["2. Chip override on the room?\nHome, Away, Holiday, Boost"]
   B --> C["3. Base setpoint\nHome: weekday or weekend table by hour\nAway / Holiday: one value"]
   C --> D{"4. Room not Home and\nan arrival is expected?"}
   D -- "now is later than arrival minus\nthe room model's heat-up time" --> D1["Preheat to the Home temperature\nof the arrival day"]
@@ -272,7 +272,7 @@ flowchart LR
 - Per room: heating type (**hydronic** = water floor, **electric**, other; suggested from the thermostat family and confirmed by the user), thermal storage preset (**High** concrete/tile, **Medium** parquet on concrete/light screed, **Low** wood/laminate/vinyl), presence rule, comfort temperatures, limits, window setpoint, weather scale, power-guard settings.
 - Comfort temperatures: **Home** has a table of 24 hourly values for **weekdays (Mon–Fri)** and a separate table for **weekends (Sat–Sun)**; in the settings every hour cell is coloured from the room's coldest (blue) to warmest (red) hour. **Away** and **Holiday** are one value each for the whole period. Defaults: Home 21 °C 06–23 and 19 °C at night in both tables, **Away 17 °C, Holiday 12 °C**; min 10, max 26. **The table is the time the room must be warm, not the time heating starts**: when a later hour of the Home table asks for a higher temperature, HeatSmart starts early enough (room model) for the room to reach it at that hour, looking up to 12 hours ahead. Preheat for arrivals uses the table of the arrival day.
 - Sensors (suggested from the Homey zone including child zones; every pick-list shows when a device was last seen, or "unavailable"; names show only the room, never the floor): window/door contacts classified as **Window**, **Exterior door** or **Interior door** (suggested from the name, confirmed by the user; interior doors are ignored for heating), motion sensors, optional room-temperature sensor (otherwise the thermostats' readings).
-- Room device (driver `room`, class thermostat): target temperature (setting it by hand = manual override), measured temperature, mode picker (Auto/Home/Away/Holiday/Boost/Always on), state and a short reason line. Optional; added in Homey via Devices > + > **HeatSmart** (listed under "Dine merker") > Room. Control works without it.
+- Room device (driver `room`, class thermostat): target temperature (setting it by hand = manual override), measured temperature, mode picker (Auto/Home/Away/Holiday/Boost), state and a short reason line. Optional; added in Homey via Devices > + > **HeatSmart** (listed under "Dine merker") > Room. Control works without it.
 - House device (driver `house`): mode picker (Auto/Home/Away/Holiday), state sentence, reason, expected hour average, month peak, number of rooms lowered.
 
 ## 4. People and house state
@@ -293,11 +293,12 @@ One rule per room:
 | When specific people are home | any/all of the chosen people; otherwise follow their state, or Away/Holiday |
 | When at least N people are home | counted among everyone or selected people |
 | When there is motion in the room (Home with motion, otherwise Away) | motion (+ hold time, default 20 min) = Home; no motion = Away; **motion never overrides the house**: when nobody is home the room follows the house (Away, or Holiday) and says "Nobody is home, motion ignored"; the explanation otherwise says why ("Motion in the room 10 min ago (hold time 20 min): Home mode") and never mentions who is home. **Stuck sensors**: a motion sensor that has reported motion for more than 30 minutes without letting go is ignored, a warning appears on the room in the overview, and the sensor is marked "stuck since …" in the room settings |
+| **Always on** (no smartness) | the Home table of the day, the weekday table Monday to Friday and the weekend table Saturday and Sunday, **whoever is home**: no preheating, no weather offset, no sun, no price shifting, no open-window rule, no power guard (`RoomManager.shedZones` marks the room `protectedRoom`, so the guard neither lowers it nor counts on it); left are a temperature set by hand, a mode chosen on the room for its hours (it wins over every rule) and the room minimum and maximum. State `always`; the reason reads "Always on: the weekday and weekend table, whoever is home" and the sum names the plan "Always-on plan"; the presence reasons are not shown. It is a rule (`PresenceRule` `{ type: 'always' }`), chosen in the room settings, not a mode button, and not a choice in the room device, the flow actions or the API |
 
 ## 6. Decision pipeline (per room, every evaluation)
 
-1. **Presence rule** (section 5) gives the room mode: Home / Away / Holiday.
-2. **Chip override** on the room (Home/Away/Holiday for a configurable time, default 4 h; Boost = Home + 1 °C, default 4 h). **Always on** (`ZoneModeChoice` `'always'`, state `always`) is chosen the same way (chips, room device, flow action, `POST /zone-mode`) but replaces step 1 and **has no smartness at all**: the room follows the Home table of the day, the weekday table Monday to Friday and the weekend table Saturday and Sunday, whoever is home and whatever the presence rule says, and nothing else. No preheating (3, 4b), no weather offset and no sun term (5), no price shifting (6), no open-window rule (7; the contact and drop detection still run for learning, but the room is not lowered and gets no stuck-window warning) and no power guard (8; `RoomManager.shedZones` marks the room `protectedRoom`, so the guard neither lowers it nor counts on it). What remains is the user's own and the room's limits: a temperature set by hand (9) and the room minimum and maximum (10). The presence reasons are not shown (the reason reads "Always on: the weekday and weekend table, whoever is home" and the sum names the plan "Always-on plan", one line). It has **no end** (`OverrideMode.until` is `null`) unless the flow action gives hours, it is saved with the room's runtime and survives a restart, and a temperature set by hand does not end it (it does end the other chip modes).
+1. **Presence rule** (section 5) gives the room mode: Home / Away / Holiday. A room whose rule is **Always on** skips steps 4 to 8 (see section 5): it gets the Home table of the day and nothing else, unless a mode is chosen on the room (step 2).
+2. **Chip override** on the room (Home/Away/Holiday for a configurable time, default 4 h; Boost = Home + 1 °C, default 4 h).
 3. **Base setpoint** for the mode (Home: weekday or weekend table by local hour; Away/Holiday single value).
 4. **Preheat** when the room mode is not Home: the room model (section 8) gives the time needed to take the room from its actual temperature to the Home temperature of the arrival day at today's outdoor temperature (+10 % and 15 min, at most 12 h); preheating starts that long before the next expected arrival from schedules, "coming home" or a flow action.
 4b. **Preheat for the table**, for every room in Home mode (no setting, always on): when a later hour of the Home table (weekday or weekend table of that day, up to 12 h ahead) wants a temperature more than 0.2 °C above the plan now, and the room model says the room needs the time until that hour to get there from its actual temperature (+10 % and 15 min), the target is raised to that hour's temperature now. A room that is already warm enough, Away, Holiday, Boost and Always on are not affected; a slow room (High storage) starts earlier than a fast one. The reason reads "Preheating to be warm at 06:00" and the sum shows "Preheating, the plan at 06:00". The power guard can still lower the room.
@@ -367,7 +368,7 @@ Tabs: **Overview** (house mode with chips, who is home and for how long, outdoor
 ## 12. Flow cards
 
 Triggers: house mode changed · room changed state or target · starts/stops lowering rooms to save power · heating alone cannot keep under the limit · new monthly peak.
-Conditions: house is home/away/holiday · room is in a state · house mode is set to auto/home/away/holiday (what was chosen) · room mode is set to auto/home/away/holiday/boost/always on · lowering rooms to save power · power price level is cheap/normal/expensive. (A hidden legacy card `dry_run` remains and always answers "no".)
+Conditions: house is home/away/holiday · room is in a state · house mode is set to auto/home/away/holiday (what was chosen) · room mode is set to auto/home/away/holiday/boost · lowering rooms to save power · power price level is cheap/normal/expensive. (A hidden legacy card `dry_run` remains and always answers "no".)
 Actions: set house mode [for hours] · set a room's mode [for hours], for one room or **All rooms** · preheat a room for an arrival at a time · set a manual person present/absent · set this month's power limit (a value that is not a number from 0 to 100 is refused with an error; 0 = no limit).
 Tokens: expected hour average, month peak, limit, sheddable kW.
 

@@ -132,27 +132,29 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // chip override on the room
   let boost = false;
   let always = false;
-  if (ctx.modeOverride && (ctx.modeOverride.until === null || ctx.modeOverride.until > now)) {
-    if (ctx.modeOverride.mode === 'always') {
-      // Always on: the Home table of the day (weekday or weekend) and nothing else, whoever is home and whatever the presence
-      // rule says. No smartness at all: no preheating, no weather offset, no sun, no price shifting, no open-window rule and no
-      // power guard (the room is not a load the guard may lower). What is left is the user's own: a temperature set by hand
-      // and the room's minimum and maximum. The presence reasons are not shown.
-      always = true;
-      zoneMode = 'home';
-      state = 'always';
-      reasons.length = 0;
-      reasons.push({ code: 'override.always' });
-      headline = 0;
-    } else if (ctx.modeOverride.mode === 'boost') {
+  const chipActive = !!ctx.modeOverride && ctx.modeOverride.until > now;
+  // Always on is a room's rule ("When should this room be heated?"): the Home table of the day and nothing else, whoever is
+  // home. No smartness at all: no preheating, no weather offset, no sun, no price shifting, no open-window rule and no power
+  // guard (the room is not a load the guard may lower). What is left is the user's own: a temperature set by hand and the
+  // room's minimum and maximum. A mode chosen on the room (Home, Away, Holiday, Boost) still wins for its hours, as it does
+  // over every rule. The presence reasons are not shown.
+  if (zone.rule.type === 'always' && !chipActive) {
+    always = true;
+    zoneMode = 'home';
+    state = 'always';
+    reasons.length = 0;
+    reasons.push({ code: 'rule.always' });
+    headline = 0;
+  } else if (ctx.modeOverride && chipActive) {
+    if (ctx.modeOverride.mode === 'boost') {
       boost = true;
       zoneMode = 'home';
       state = 'boost';
-      reasons.push({ code: 'override.boost', params: { until: formatWhen(ctx.modeOverride.until as number, ctx.now, tz) } });
+      reasons.push({ code: 'override.boost', params: { until: formatWhen(ctx.modeOverride.until, ctx.now, tz) } });
     } else {
       zoneMode = ctx.modeOverride.mode;
       state = zoneMode;
-      reasons.push({ code: 'override.mode', params: { mode: zoneMode, until: formatWhen(ctx.modeOverride.until as number, ctx.now, tz) } });
+      reasons.push({ code: 'override.mode', params: { mode: zoneMode, until: formatWhen(ctx.modeOverride.until, ctx.now, tz) } });
     }
     headline = reasons.length - 1;
   }
@@ -173,7 +175,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
   }
 
   // 3. preheat
-  if (!ctx.modeOverride && zoneMode !== 'home') {
+  if (!chipActive && zoneMode !== 'home') {
     const arrival = relevantArrival(ctx);
     if (arrival !== null) {
       const homeTarget = sp('home', arrival); // the table that applies on the arrival day

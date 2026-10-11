@@ -413,7 +413,7 @@ function roomCard(z, i) {
   const snap = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   if (snap && snap.enabled) {
     h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>`;
-    h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost', 'always'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : snap.modeChoice === 'auto' && snap.zoneMode === m ? 'eff' : ''}" aria-pressed="${snap.modeChoice === m}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}<span class="badge">${esc(T('ui.modeNow', { state: snap.stateLabel }))}</span></div><div class="muted">${esc(T('ui.modeLegend'))}</div>`;
+    h += `<div class="row">${['auto', 'home', 'away', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : snap.modeChoice === 'auto' && snap.zoneMode === m ? 'eff' : ''}" aria-pressed="${snap.modeChoice === m}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}<span class="badge">${esc(T('ui.modeNow', { state: snap.stateLabel }))}</span></div><div class="muted">${esc(T('ui.modeLegend'))}</div>`;
   }
   if (!open) return h + '</div>';
   const types = [['hydronic', T('ui.type.hydronic')], ['electric', T('ui.type.electric')], ['other', T('ui.type.other')]];
@@ -451,12 +451,13 @@ function roomCard(z, i) {
 
 function ruleEditor(z, i) {
   const p = `zones.${i}.rule`; const r = z.rule; const persons = S.config.persons;
-  const typeSel = `<select data-act="ruleType" data-room="${i}">${[['house', T('ui.rule.house')], ['people', T('ui.rule.people')], ['minPeople', T('ui.rule.minPeople')], ['micro', T('ui.rule.micro')]].map(([v, l]) => `<option value="${v}" ${r.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const typeSel = `<select data-act="ruleType" data-room="${i}">${[['house', T('ui.rule.house')], ['people', T('ui.rule.people')], ['minPeople', T('ui.rule.minPeople')], ['micro', T('ui.rule.micro')], ['always', T('ui.rule.always')]].map(([v, l]) => `<option value="${v}" ${r.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const people = (path, ids) => persons.map((pp) => `<label class="inline"><input type="checkbox" data-act="toggleIn" data-path="${path}" data-id="${esc(pp.id)}" ${ids.includes(pp.id) ? 'checked' : ''}> ${esc(pp.name)}</label>`).join('') || `<span class="muted">${esc(T('ui.addPeopleFirst'))}</span>`;
   const otherwise = (o) => `<span>${esc(T('ui.otherwise'))}</span>${sel(p + '.otherwise', o, [['follow', T('ui.follow')], ['away', T('ui.mode.away')], ['holiday', T('ui.mode.holiday')]])}`;
   let h = `<div class="row">${typeSel}</div>`;
   if (r.type === 'people') h += `<div class="row">${people(p + '.personIds', r.personIds)}</div><div class="row"><span>${esc(T('ui.match'))}</span>${sel(p + '.match', r.match, [['any', T('ui.matchAny')], ['all', T('ui.matchAll')]])}${otherwise(r.otherwise)}</div>`;
   if (r.type === 'minPeople') h += `<div class="row"><span>${esc(T('ui.atLeast'))}</span>${num(p + '.min', r.min, 'min="1" max="20"')}<span>${esc(T('ui.pool'))}</span>${sel(p + '.pool', r.pool, [['all', T('ui.poolAll')], ['selected', T('ui.poolSelected')]])}${otherwise(r.otherwise)}</div>${r.pool === 'selected' ? `<div class="row">${people(p + '.personIds', r.personIds)}</div>` : ''}`;
+  if (r.type === 'always') h += `<div class="muted">${esc(T('ui.rule.alwaysHelp'))}</div>`;
   if (r.type === 'micro') h += `<div class="row"><span>${esc(T('ui.hold'))}</span>${num(p + '.holdMinutes', r.holdMinutes, 'min="1" max="240"')}</div>`;
   return h;
 }
@@ -585,7 +586,7 @@ document.addEventListener('change', (ev) => {
   if (act === 'contact') { const z = S.config.zones[el.dataset.room]; z.contacts = z.contacts.filter((c) => c.deviceId !== el.dataset.id); if (el.value) z.contacts.push({ deviceId: el.dataset.id, kind: el.value }); renderSaveBar(); }
   else if (act === 'toggleIn') { const arr = getAt(el.dataset.path); const i = arr.indexOf(el.dataset.id); if (el.checked && i < 0) arr.push(el.dataset.id); if (!el.checked && i >= 0) arr.splice(i, 1); renderSaveBar(); }
   else if (act === 'ruleType') { const z = S.config.zones[el.dataset.room]; const v = el.value;
-    z.rule = v === 'people' ? { type: 'people', personIds: [], match: 'any', otherwise: 'follow' } : v === 'minPeople' ? { type: 'minPeople', min: 2, pool: 'all', personIds: [], otherwise: 'follow' } : v === 'micro' ? { type: 'micro', holdMinutes: 20 } : { type: 'house' }; renderView(); renderSaveBar(); }
+    z.rule = v === 'people' ? { type: 'people', personIds: [], match: 'any', otherwise: 'follow' } : v === 'minPeople' ? { type: 'minPeople', min: 2, pool: 'all', personIds: [], otherwise: 'follow' } : v === 'micro' ? { type: 'micro', holdMinutes: 20 } : v === 'always' ? { type: 'always' } : { type: 'house' }; renderView(); renderSaveBar(); }
   else if (act === 'fillrow') { if (el.value === '') return; const z = S.config.zones[el.dataset.room]; z.setpoints[el.dataset.key] = z.setpoints[el.dataset.key].map(() => Number(el.value)); renderView(); renderSaveBar(); }
   else if (act === 'srcType') { const pp = S.config.persons[el.dataset.person]; pp.source = { type: el.value, id: el.value === 'manual' ? pp.id : '' }; renderView(); renderSaveBar(); }
 });

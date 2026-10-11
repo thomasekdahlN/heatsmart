@@ -67,7 +67,7 @@ Opphold brukes til å **forvarme** rommene som følger personen før ankomst. Se
 
 Et rom er en Homey-sone med minst én termostat plassert direkte i seg. Legg til rom under Rom med **Legg til rom**; **Fjern rom** stopper HeatSmart fra å styre det og gir termostaten tilbake sin opprinnelige temperatur, og innstillingene beholdes hvis du legger det til igjen. Fjern rommene (eller slå dem av) før du avinstallerer appen: HeatSmart kan ikke skille en avinstallering fra en omstart, så en termostat som akkurat da er senket (åpent vindu, effektgrensen) ellers blir stående på den lave temperaturen. Det samme gjelder en termostat du slår av i et rom: den får sin egen temperatur tilbake med en gang.
 
-Hvert rom følger én regel: huset (standard), bestemte personer, minst N personer, eller **bevegelse i rommet**. Med bevegelsesregelen er rommet Hjemme så lenge det er bevegelse (pluss en holdetid) og ellers Borte, men bevegelse overstyrer aldri huset: når ingen er hjemme følger rommet huset.
+Hvert rom følger én regel: huset (standard), bestemte personer, minst N personer, **bevegelse i rommet**, eller **Alltid på** (tabellen for ukedag og helg uansett hvem som er hjemme, ingenting smart; se Temperaturer). Med bevegelsesregelen er rommet Hjemme så lenge det er bevegelse (pluss en holdetid) og ellers Borte, men bevegelse overstyrer aldri huset: når ingen er hjemme følger rommet huset.
 
 En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe regnes som fastlåst. Den ignoreres, og for et rom som følger bevegelse merkes den med en advarsel på Oversikt og i romoppsettet, så du vet hvilken sensor du skal se på. Sensorer som ikke brukes meldes ikke.
 
@@ -77,7 +77,7 @@ En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe
 
 Hvert rom har minimum og maksimum, og en temperatur som brukes mens et vindu er åpent.
 
-**Alltid på** er en modus du kan velge for ethvert rom (modusknappene på rommet, rom-enheten eller flow-handlingen). Rommet følger da Hjemme-tabellen for dagen, ukedagstabellen mandag til fredag og helgetabellen lørdag og søndag, **uansett hvem som er hjemme**, og **ingenting annet: det er ingen smarthet i denne modusen i det hele tatt**. Ingen forvarming, ingen værkurve, ingen sol, ingen prisutnyttelse, ingen regel for åpent vindu (et vindu som åpnes i rommet endrer ingenting) og ingen effektvakt (rommet senkes aldri for å holde seg under grensen, og vakten regner ikke med det). Det som gjelder er det du gjør selv og rommets egne grenser: en temperatur satt for hånd på termostaten vinner i sine timer, og rommets minimum og maksimum holder. Alltid på har ingen slutt: det varer til du velger en annen modus, med mindre du oppgir et antall timer i en flow. En temperatur satt for hånd avslutter det ikke.
+**Alltid på** er et valg for ethvert rom under **Når skal rommet varmes opp?** i romoppsettet (ved siden av «Når huset er i bruk», «Når bestemte personer er hjemme» og de andre). Rommet følger da Hjemme-tabellen for dagen, ukedagstabellen mandag til fredag og helgetabellen lørdag og søndag, **uansett hvem som er hjemme**, og **ingenting annet: det er ingen smarthet i denne regelen i det hele tatt**. Ingen forvarming, ingen værkurve, ingen sol, ingen prisutnyttelse, ingen regel for åpent vindu (et vindu som åpnes i rommet endrer ingenting) og ingen effektvakt (rommet senkes aldri for å holde seg under grensen, og vakten regner ikke med det). Det som gjelder er det du gjør selv og rommets egne grenser: en temperatur satt for hånd på termostaten vinner i sine timer, en modusknapp du trykker på rommet (Hjemme, Borte, Ferie, Boost) vinner i sine timer som for alle regler, og rommets minimum og maksimum holder. Det er en innstilling på rommet, ikke en knapp: det varer til du velger en annen regel.
 
 **Værkurven** (Oppsett) hever ønsket temperatur når det er kaldt ute og senker den når det er mildt, ut fra glattet utetemperatur. Sesongskiftet følger 7-dagers snitt. Borte, Ferie, Boost og Alltid på påvirkes ikke av været.
 
@@ -163,7 +163,7 @@ Velg **spotpris** (sone NO1–NO5, priser fra hvakosterstrommen.no, med mva) ell
 
 ### Manuelle endringer og modusknapper
 
-Endrer du temperaturen direkte på en termostat, respekterer HeatSmart det i et antall timer (standard 4) og sier det som årsak. Modusknappene på et rom (Auto, Hjemme, Borte, Ferie, Boost) varer også et antall timer (standard 4), unntatt Alltid på, som varer til du velger noe annet; Boost varmer 1 °C over Hjemme-temperaturen i sine timer (standard 4). Tidene settes under Oppsett.
+Endrer du temperaturen direkte på en termostat, respekterer HeatSmart det i et antall timer (standard 4) og sier det som årsak. Modusknappene på et rom (Auto, Hjemme, Borte, Ferie, Boost) varer også et antall timer (standard 4); Boost varmer 1 °C over Hjemme-temperaturen i sine timer (standard 4). Tidene settes under Oppsett.
 
 På knappene er en fylt knapp med hake ditt valg og en knapp med ramme og prikk det Auto har valgt akkurat nå. Rommet viser også tilstanden nå, for eksempel manuell, vindu åpent eller senket.
 
@@ -189,7 +189,7 @@ Legg eventuelt til **HeatSmart hus**-enheten og en **Rom**-enhet per rom i Homey
 - Huset er hjemme, borte eller på ferie
 - Husmodus er satt til (det som er valgt: auto, hjemme, borte, ferie)
 - Rommet har status
-- Rommets modus er satt til (det som er valgt: auto, hjemme, borte, ferie, boost, alltid på)
+- Rommets modus er satt til (det som er valgt: auto, hjemme, borte, ferie, boost)
 - HeatSmart senker rom for å spare effekt
 - Strømprisen er billig, normal eller dyr
 **Handlinger:**

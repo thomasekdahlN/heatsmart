@@ -65,7 +65,7 @@ Visits are used to **preheat** the rooms that follow the person before the arriv
 
 A room is a Homey zone with at least one thermostat placed directly in it. Add rooms under Rooms with **Add room**; **Remove room** stops HeatSmart controlling it and gives the thermostat its original temperature back, and the settings are kept if you add it again. Before you uninstall the app, remove the rooms (or switch them off): HeatSmart cannot tell an uninstall from a restart, so a thermostat that is lowered at that moment (an open window, the power limit) would otherwise stay at the lowered temperature. The same goes for a thermostat you switch off in a room: it gets its own temperature back at once.
 
-Each room follows one rule: the house (default), specific people, at least N people, or **motion in the room**. With the motion rule the room is Home while there is motion (plus a hold time) and Away otherwise, but motion never overrides the house: when nobody is home the room follows the house.
+Each room follows one rule: the house (default), specific people, at least N people, **motion in the room**, or **Always on** (the weekday and weekend table whoever is home, nothing smart; see Temperatures). With the motion rule the room is Home while there is motion (plus a hold time) and Away otherwise, but motion never overrides the house: when nobody is home the room follows the house.
 
 A motion sensor that has reported motion for more than 30 minutes without letting go is treated as stuck. It is ignored, and for a room that follows motion it is marked with a warning on the Overview and in the room settings, so you know which sensor to look at. Sensors that are not used are not reported.
 
@@ -75,7 +75,7 @@ A motion sensor that has reported motion for more than 30 minutes without lettin
 
 Each room has a minimum and maximum, and a temperature used while a window is open.
 
-**Always on** is a mode you can choose for any room (the mode buttons on the room, the room device, or the flow action). The room then follows its Home table for the day, the weekday table Monday to Friday and the weekend table Saturday and Sunday, **whoever is home**, and **nothing else: there is no smartness in this mode at all**. There is no preheating, no weather curve, no sun, no price shifting, no open-window rule (a window opened in the room changes nothing) and no power guard (the room is never lowered to stay under the limit, and the guard does not count on it). What still applies is what you do yourself and the room's own limits: a temperature set by hand on the thermostat wins for its hours, and the room's minimum and maximum hold. Always on has no end: it stays until you choose another mode, unless you give a number of hours in a flow. A temperature set by hand does not end it.
+**Always on** is a choice for any room under **When should this room be heated?** in the room settings (next to "Whenever the house is occupied", "When specific people are home" and the others). The room then follows its Home table for the day, the weekday table Monday to Friday and the weekend table Saturday and Sunday, **whoever is home**, and **nothing else: there is no smartness in this rule at all**. There is no preheating, no weather curve, no sun, no price shifting, no open-window rule (a window opened in the room changes nothing) and no power guard (the room is never lowered to stay under the limit, and the guard does not count on it). What still applies is what you do yourself and the room's own limits: a temperature set by hand on the thermostat wins for its hours, a mode button you press on the room (Home, Away, Holiday, Boost) wins for its hours like for every rule, and the room's minimum and maximum hold. It is a setting of the room, not a button: it stays until you choose another rule.
 
 The **weather curve** (Setup) raises the wanted temperature when it is cold outside and lowers it when it is mild, using the smoothed outdoor temperature. The seasonal shift follows the 7-day mean. Away, Holiday, Boost and Always on are not changed by the weather.
 
@@ -161,7 +161,7 @@ Choose **spot** price (zone NO1–NO5, prices from hvakosterstrommen.no, with VA
 
 ### Manual changes and mode buttons
 
-If you change the temperature directly on a thermostat, HeatSmart respects it for a number of hours (default 4) and says so as the reason. The mode buttons on a room (Auto, Home, Away, Holiday, Boost) last for a number of hours too (default 4), except Always on, which stays until you choose something else; Boost heats 1 °C above the Home temperature for its hours (default 4). The times are set under Setup.
+If you change the temperature directly on a thermostat, HeatSmart respects it for a number of hours (default 4) and says so as the reason. The mode buttons on a room (Auto, Home, Away, Holiday, Boost) last for a number of hours too (default 4); Boost heats 1 °C above the Home temperature for its hours (default 4). The times are set under Setup.
 
 On the buttons, a filled button with a check mark is your choice and an outlined button with a dot is what Auto has picked right now. The room also shows its state now, for example manual, window open or lowered.
 
@@ -187,7 +187,7 @@ Optionally add the **HeatSmart house** device and a **Room** device for each roo
 - House is home, away or holiday
 - House mode is set to (what was chosen: auto, home, away, holiday)
 - Room is in a state
-- Room mode is set to (what was chosen: auto, home, away, holiday, boost, always on)
+- Room mode is set to (what was chosen: auto, home, away, holiday, boost)
 - HeatSmart is lowering rooms to save power
 - Power price level is cheap, normal or expensive
 **Actions:**

@@ -54,13 +54,6 @@
             "en": "boost",
             "no": "boost"
           }
-        },
-        {
-          "id": "always",
-          "label": {
-            "en": "always on",
-            "no": "alltid på"
-          }
         }
       ]
     },
@@ -77,7 +70,7 @@
     }
   ],
   "hint": {
-    "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given (0 = the default set under Setup). Always on makes the room follow only its weekday and weekend table whoever is home, with no preheating, weather, open-window rule or power limit, and stays until you choose something else (hours = 0), or for the hours given.",
-    "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir (0 = standard fra Oppsett). Alltid på lar rommet følge bare tabellen for ukedag og helg uansett hvem som er hjemme, uten forvarming, vær, vindusregel eller effektgrense, og varer til du velger noe annet (timer = 0), eller i antall timer du oppgir."
+    "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given (0 = the default set under Setup).",
+    "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir (0 = standard fra Oppsett)."
   }
 }

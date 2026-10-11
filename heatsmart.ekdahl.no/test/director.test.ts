@@ -1118,75 +1118,66 @@ describe('Director hand-back and limits', () => {
 });
 
 
-describe('Director: Always on', () => {
-  it('keeps a room on the Home table while the house is away, for as long as it is not changed', async () => {
-    const { gw, director } = setup();
+describe('Director: Always on (a room rule)', () => {
+  const alwaysRoom = (c: Config) => {
+    c.zones[0].rule = { type: 'always' };
+  };
+
+  it('keeps the room on the Home table while the house is away', async () => {
+    const { gw, director } = setup(alwaysRoom);
     await director.start();
     director.setHouseMode('away');
     await vi.advanceTimersByTimeAsync(60000);
-    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
-    expect(director.setZoneMode('living', 'always')).toBe(true);
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(director.getSnapshot('living')).toMatchObject({ state: 'always', modeChoice: 'always', zoneMode: 'home', target: 21 });
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'always', modeChoice: 'auto', zoneMode: 'home', target: 21 });
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
-    await vi.advanceTimersByTimeAsync(3 * 24 * 3600000); // the ordinary mode buttons would have run out after 4 hours
-    expect(director.getSnapshot('living')).toMatchObject({ state: 'always', modeChoice: 'always' });
-    director.setZoneMode('living', 'auto');
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', modeChoice: 'auto', target: 17 });
+    await vi.advanceTimersByTimeAsync(3 * 24 * 3600000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'always', target: 21 });
     await director.stop();
   });
 
-  it('a temperature set by hand wins for its hours and does not end it', async () => {
-    const { gw, director } = setup();
+  it('a temperature set by hand wins for its hours, then the room is back on the table', async () => {
+    const { gw, director } = setup(alwaysRoom);
     await director.start();
-    director.setZoneMode('living', 'always');
-    await vi.advanceTimersByTimeAsync(60000);
     gw.emit('t1', 'target_temperature', 23); // someone turns the dial
     await vi.advanceTimersByTimeAsync(60000);
-    expect(director.getSnapshot('living')).toMatchObject({ state: 'manual', modeChoice: 'always', target: 23 });
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'manual', target: 23 });
     await vi.advanceTimersByTimeAsync(5 * 3600000); // the 4 hours are over
-    expect(director.getSnapshot('living')).toMatchObject({ modeChoice: 'always' });
-    expect(director.getSnapshot('living')!.state).toBe('always');
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'always', target: 21 });
     await director.stop();
   });
 
-  it('can be given a number of hours, and survives a restart', async () => {
-    const store = makeStore();
-    const a = setup(() => {}, store);
-    await a.director.start();
-    a.director.setHouseMode('away');
-    a.director.setZoneMode('living', 'always');
+  it('can be chosen in the settings: the rule survives saving and changing back', async () => {
+    const { director } = setup();
+    await director.start();
+    const next = JSON.parse(JSON.stringify(director.getConfig()));
+    next.zones[0].rule = { type: 'always' };
+    director.setHouseMode('away');
+    await director.saveConfig(next);
     await vi.advanceTimersByTimeAsync(60000);
-    await a.director.stop();
-    const b = setup(() => {}, store);
-    await b.director.start();
-    expect(b.director.getSnapshot('living')).toMatchObject({ state: 'always', modeChoice: 'always', target: 21 });
-    b.director.setZoneMode('living', 'always', 2);
-    await vi.advanceTimersByTimeAsync(3 * 3600000);
-    expect(b.director.getSnapshot('living')).toMatchObject({ state: 'away', modeChoice: 'auto' });
-    await b.director.stop();
+    expect(director.getConfig().zones[0].rule).toEqual({ type: 'always' });
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'always', target: 21 });
+    next.zones[0].rule = { type: 'house' };
+    await director.saveConfig(next);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 17 });
+    await director.stop();
   });
-});
 
-describe('Director: Always on and the power guard', () => {
   it('is never offered to the guard as a room it may lower, and an open window does not lower it', async () => {
     const { gw, director } = setup((c, g) => {
+      alwaysRoom(c);
       g.addDevice({ id: 'win', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
       c.zones[0].contacts = [{ deviceId: 'win', kind: 'window' }];
     });
     await director.start();
     const rooms = (director as any).rooms;
-    expect(rooms.shedZones()[0].protectedRoom).toBe(false);
-    director.setZoneMode('living', 'always');
-    await vi.advanceTimersByTimeAsync(60000);
     expect(rooms.shedZones()[0].protectedRoom).toBe(true);
     gw.emit('win', 'alarm_contact', true);
     await vi.advanceTimersByTimeAsync(5 * 60000);
     expect(director.getSnapshot('living')).toMatchObject({ state: 'always', target: 21 });
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
     await vi.advanceTimersByTimeAsync(13 * 3600000);
-    expect(director.getSnapshot('living')!.warnings.filter((w) => /window|vindu/i.test(w))).toEqual([]); // no "stuck window" warning: the window does nothing here
+    expect(director.getSnapshot('living')!.warnings.filter((w) => /window|vindu/i.test(w))).toEqual([]); // no "stuck window" warning
     await director.stop();
   });
 });

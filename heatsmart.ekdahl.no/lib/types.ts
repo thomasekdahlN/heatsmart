@@ -8,8 +8,7 @@ export type PriceLevel = 'cheap' | 'normal' | 'expensive';
 export type ContactKind = 'window' | 'exteriorDoor' | 'interiorDoor';
 export type OtherwiseMode = 'follow' | 'away' | 'holiday';
 /** What the user can pick on a room device. */
-/** What can be chosen for a room: Auto, one of the modes, Boost, or Always on (the weekday/weekend table whatever the house does). */
-export type ZoneModeChoice = 'auto' | Mode | 'boost' | 'always';
+export type ZoneModeChoice = 'auto' | Mode | 'boost';
 /** What a room can be displaying/doing. */
 export type ZoneState = Mode | 'preheat' | 'window' | 'manual' | 'boost' | 'shed' | 'always';
 
@@ -50,7 +49,9 @@ export type PresenceRule =
   | { type: 'house' }
   | { type: 'people'; personIds: string[]; match: 'any' | 'all'; otherwise: OtherwiseMode }
   | { type: 'minPeople'; min: number; pool: 'all' | 'selected'; personIds: string[]; otherwise: OtherwiseMode }
-  | { type: 'micro'; holdMinutes: number };
+  | { type: 'micro'; holdMinutes: number }
+  /** Always on: the Home table of the day whoever is home, with nothing smart on top; chosen under "When should this room be heated?" */
+  | { type: 'always' };
 
 export interface ThermostatRef {
   deviceId: string;
@@ -232,7 +233,7 @@ export type ReasonCode =
   | 'rule.micro.idle'
   | 'override.mode'
   | 'override.boost'
-  | 'override.always'
+  | 'rule.always'
   | 'preheat'
   | 'preheat.plan'
   | 'weather.offset'
@@ -289,8 +290,10 @@ export interface Decision {
   headline: number;
 }
 
-/** A mode chosen on a room. Always on has no end unless hours were given: it stays until another choice is made. */
-export type OverrideMode = { mode: Mode | 'boost'; until: number } | { mode: 'always'; until: number | null };
+export interface OverrideMode {
+  mode: Mode | 'boost';
+  until: number;
+}
 
 export interface OverrideTarget {
   target: number;
