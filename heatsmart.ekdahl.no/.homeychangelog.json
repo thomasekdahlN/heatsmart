@@ -32,5 +32,21 @@
   "0.7.4": {
     "en": "Fixes the sun forecast and the weather forecast fallback saying the Homey has no location: the app now asks for permission to read the Homey's location.",
     "no": "Retter at solprognosen og værprognosen som reserve sa at Homey ikke har posisjon: appen ber nå om tillatelse til å lese Homeys posisjon."
+  },
+  "0.7.5": {
+    "en": "A room that needs several people home now says \"At least 2 are home\" instead of \"2 of 2 home\".",
+    "no": "Et rom som krever flere hjemme sier nå «Minst 2 er hjemme» i stedet for «2 av 2 er hjemme»."
+  },
+  "0.7.6": {
+    "en": "The log says why a room went back up after the power limit, an open window, boost or a manual value ended, no longer lists drifts of a tenth of a degree, and an impossible temperature fall (a faulty sensor reading) is no longer taken for an open window.",
+    "no": "Loggen sier hvorfor et rom gikk opp igjen etter at effektgrensen, et åpent vindu, boost eller en manuell verdi tok slutt, tar ikke lenger med endringer på en tidel av en grad, og et umulig temperaturfall (en feil sensormåling) regnes ikke lenger som et åpent vindu."
+  },
+  "0.7.7": {
+    "en": "The power limit option now says \"Try to keep the house under the monthly limit\": HeatSmart cannot promise it, and the help explains why.",
+    "no": "Valget for effektgrense heter nå «Prøv å holde huset under månedsgrensen»: HeatSmart kan ikke love det, og hjelpen forklarer hvorfor."
+  },
+  "0.7.8": {
+    "en": "Temperature changes smaller than 0.5 °C are no longer logged, and open-window detection without a sensor demands more before it reports: a fall of at least 2 °C that all of the last three readings agree on, six times faster than the room cools by itself, and not right after HeatSmart raised or lowered the temperature.",
+    "no": "Temperaturendringer på mindre enn 0,5 °C loggføres ikke lenger, og åpent-vindu-deteksjonen uten sensor krever mer før den melder fra: et fall på minst 2 °C som alle de tre siste målingene er enige om, seks ganger raskere enn rommet kjøles ned av seg selv, og ikke rett etter at HeatSmart har hevet eller senket temperaturen."
   }
 }

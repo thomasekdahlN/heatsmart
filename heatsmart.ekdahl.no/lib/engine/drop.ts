@@ -2,6 +2,8 @@ export interface DropOptions {
   outdoor: number | null;
   /** when HeatSmart last lowered this room's target (a falling room after that is expected) */
   targetLoweredAt: number | null;
+  /** when HeatSmart last raised this room's target: heating that just started can make a thermostat's reading jump */
+  targetRaisedAt?: number | null;
   /**
    * How fast the room cools by itself right now (°C per hour): the room model's loss rate times the difference to
    * the outdoor temperature. A drop has to be much faster than this to count as an open window.
@@ -25,14 +27,18 @@ interface Sample {
 const MIN = 60000;
 /** Look back this far for the temperature before the drop. */
 const WINDOW_MS = 10 * MIN;
-/** At least one degree down within the window (a thermostat that steps in 0.5 °C needs two steps). */
-const MIN_DROP_C = 1;
+/** At least two degrees down within the window, and the last three readings must all be that far down. */
+const MIN_DROP_C = 2;
 /** Fall rate (°C per hour) that is never normal cooling, however cold it is outside. */
-const MIN_RATE_PER_HOUR = 3;
+const MIN_RATE_PER_HOUR = 6;
 /** The fall has to be this many times faster than the room cools by itself. */
-const RATE_FACTOR = 4;
-const MIN_OUTDOOR_GAP = 5;
+const RATE_FACTOR = 6;
+/** A room cannot lose this much in the look-back window, not even with a window wide open: it is a faulty reading. */
+const MAX_PLAUSIBLE_DROP_C = 5;
+const MIN_OUTDOOR_GAP = 8;
 const SETTLE_MS = 45 * MIN;
+/** After the target was raised the thermostat's reading can jump when the heat comes on: nothing is concluded for this long. */
+const SETTLE_RAISED_MS = 30 * MIN;
 const MAX_ACTIVE_MS = 30 * MIN;
 const COOLDOWN_MS = 30 * MIN;
 /** The window counts as closed when the temperature is back this far up from the lowest point. */
@@ -99,6 +105,7 @@ export class DropDetector {
 
     if (now < this.cooldownUntil) return this.state();
     if (opt.targetLoweredAt !== null && now - opt.targetLoweredAt < SETTLE_MS) return this.state();
+    if (opt.targetRaisedAt != null && now - opt.targetRaisedAt < SETTLE_RAISED_MS) return this.state();
     if (opt.outdoor === null || cur - opt.outdoor < MIN_OUTDOOR_GAP) return this.state();
     const older = recent.filter((s) => now - s.t >= 2 * MIN);
     if (!older.length) return this.state();
@@ -107,6 +114,10 @@ export class DropDetector {
     const minutes = Math.max(1, Math.round((now - ref.t) / MIN));
     const rate = (drop * 60) / minutes;
     const natural = Math.max(0, opt.coolPerHour ?? 0);
+    if (drop > MAX_PLAUSIBLE_DROP_C) return this.state(); // 10 or 19 degrees in two minutes is the sensor, not a window
+    // not one odd reading: the last three must all be well below the warm one
+    const last3 = recent.slice(-3);
+    if (last3.length < 3 || last3.some((s) => ref.v - s.v < MIN_DROP_C)) return this.state();
     if (drop >= MIN_DROP_C && rate >= Math.max(MIN_RATE_PER_HOUR, RATE_FACTOR * natural)) {
       this.activeSince = now;
       this.minSince = cur;

@@ -266,6 +266,26 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('does not log drifts of less than half a degree, only the change once it adds up', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.climate.curve = [{ t: 0, offset: 0 }, { t: 10, offset: -2 }];
+      c.climate.seasonEnabled = false;
+      c.climate.outdoorDeviceId = 'out';
+      g.addDevice({ id: 'out', zoneId: 'root', capabilities: ['measure_temperature'], values: { measure_temperature: 0 }, updated: { measure_temperature: Date.now() } });
+    });
+    await director.start();
+    // the outdoor temperature rises a tenth of a degree at a time: the weather offset follows it slowly
+    for (let i = 1; i <= 60; i++) {
+      gw.emit('out', 'measure_temperature', i / 10);
+      await vi.advanceTimersByTimeAsync(10 * 60000);
+    }
+    const lines = director.getLog().filter((e) => e.kind === 'temperature').map((e) => /: ([\d.]+)°C → ([\d.]+)°C/.exec(e.text)).filter((m): m is RegExpExecArray => !!m);
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines.length).toBeLessThanOrEqual(4); // a few real steps over six degrees, not a line for every tenth
+    for (const m of lines) expect(Math.abs(Number(m[1]) - Number(m[2]))).toBeGreaterThanOrEqual(0.5);
+    director.stop();
+  });
+
   it('forced home brings the house home and ends when a person arrives', async () => {
     const { gw, director } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
@@ -474,6 +494,9 @@ describe('Director', () => {
     }
     expect(director.getSnapshot('living')?.state).toBe('home');
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    // the log says that the end of the power limit is the reason for the way back up, not just who is home
+    expect(director.getLog().some((e) => /Living room: 19°C → 21°C\. The power limit is no longer at risk, back to the plan\./.test(e.text))).toBe(true);
+    expect(director.getLog().some((e) => /21°C → 19°C\. Lowered to stay under the power limit/.test(e.text))).toBe(true);
     director.stop();
   });
 

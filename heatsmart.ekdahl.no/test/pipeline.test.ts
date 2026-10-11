@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateZone } from '../lib/engine/pipeline';
-import { renderDecision } from '../lib/Reasons';
+import { renderDecision, renderReason } from '../lib/Reasons';
 import { at, ctx, person } from './helpers/ctx';
 
 const hours = (v: number) => v * 3600000;
@@ -42,6 +42,16 @@ describe('pipeline: base and presence', () => {
     const zone = { rule: { type: 'minPeople' as const, min: 2, pool: 'all' as const, personIds: [], otherwise: 'follow' as const } };
     expect(evaluateZone(ctx({ persons: [person('a'), person('b', 'away')] }, zone))).toMatchObject({ state: 'away' });
     expect(evaluateZone(ctx({ persons: [person('a'), person('b')] }, zone))).toMatchObject({ state: 'home' });
+  });
+
+  it('says "at least N are home" for a room that needs several people, and how many are missing when it does not', () => {
+    const zone = { rule: { type: 'minPeople' as const, min: 2, pool: 'all' as const, personIds: [], otherwise: 'follow' as const } };
+    const ok = evaluateZone(ctx({ persons: [person('a'), person('b')] }, zone));
+    expect(renderReason('no', ok.reasons[0])).toBe('Minst 2 er hjemme');
+    expect(renderReason('en', ok.reasons[0])).toBe('At least 2 are home');
+    const low = evaluateZone(ctx({ persons: [person('a'), person('b', 'away')] }, zone));
+    expect(renderReason('no', low.reasons[0])).toBe('Bare 1 er hjemme, minst 2 trengs');
+    expect(renderReason('en', low.reasons[0])).toBe('Only 1 home, at least 2 needed');
   });
 
   it('motion rule: Home only with motion, otherwise Away, Holiday when nobody has been home for long - and it says so', () => {

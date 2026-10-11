@@ -123,6 +123,7 @@ interface ZoneRuntime {
   drop: DropDetector;
   lastTarget: number | null;
   targetLoweredAt: number | null;
+  targetRaisedAt: number | null;
 }
 
 interface PersistedRuntime {
@@ -789,6 +790,7 @@ export class Director {
         drop: new DropDetector(),
         lastTarget: null,
         targetLoweredAt: null,
+        targetRaisedAt: null,
       };
       this.zoneRt.set(zoneId, rt);
     }
@@ -989,7 +991,7 @@ export class Director {
       // a fall has to be much faster than the room cools by itself (room model: loss rate times the gap to outdoors)
       const outdoorTemp = outdoor.stale ? null : outdoor.temp;
       const coolPerHour = outdoorTemp === null ? 0 : thermal.k * Math.max(0, roomTemp - outdoorTemp);
-      const r = rt.drop.update(now, { outdoor: outdoorTemp, targetLoweredAt: rt.targetLoweredAt, coolPerHour });
+      const r = rt.drop.update(now, { outdoor: outdoorTemp, targetLoweredAt: rt.targetLoweredAt, targetRaisedAt: rt.targetRaisedAt, coolPerHour });
       dropActive = r.active;
       dropSince = r.since;
       if (r.active && r.dropC !== null && r.minutes !== null) windowDrop = { dropC: r.dropC, minutes: r.minutes };
@@ -1042,12 +1044,16 @@ export class Director {
     const changed = this.lastKey.get(zone.id) !== key;
     const rendered = renderDecision(lang, decision);
     const previous = this.lastLoggedTarget.get(zone.id);
-    if (previous !== undefined && previous !== decision.target) {
-      // the log only records changes of the set temperature, and why
-      const why = rendered.headline;
+    const before = this.lastDecision.get(zone.id);
+    // a drift of less than half a degree (the weather offset moving) is not worth a line; it is logged once it adds up
+    if (previous !== undefined && Math.abs(previous - decision.target) >= 0.5) {
+      // the log only records changes of the set temperature, and why. When something that held the room back has ended
+      // (the power limit, an open window, boost, a manual value) that is the reason for the change, then the plan follows
+      const endedKey = before && before.state !== decision.state && ['shed', 'window', 'boost', 'manual'].includes(before.state) ? `log.ended.${before.state}` : null;
+      const why = endedKey ? `${t(lang, endedKey)}. ${rendered.headline}` : rendered.headline;
       this.eventLog.add('temperature', `${zone.name}: ${previous}°C → ${decision.target}°C. ${why}`);
-    }
-    this.lastLoggedTarget.set(zone.id, decision.target);
+      this.lastLoggedTarget.set(zone.id, decision.target);
+    } else if (previous === undefined) this.lastLoggedTarget.set(zone.id, decision.target);
     if (changed) {
       const first = this.lastKey.has(zone.id) === false;
       this.lastKey.set(zone.id, key);
@@ -1056,6 +1062,7 @@ export class Director {
     this.lastDecision.set(zone.id, decision);
 
     if (rt.lastTarget !== null && decision.target < rt.lastTarget - 0.3) rt.targetLoweredAt = now;
+    if (rt.lastTarget !== null && decision.target > rt.lastTarget + 0.3) rt.targetRaisedAt = now;
     rt.lastTarget = decision.target;
 
     {

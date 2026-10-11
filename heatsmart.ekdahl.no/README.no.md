@@ -1,6 +1,6 @@
 # HeatSmart
 
-Varme for Homey Pro som gjør at hvert rom er varmt **på klokkeslettet du velger**, ikke bare begynner å varme da. HeatSmart legger seg oppå termostatene du allerede har, lærer hvor fort hvert rom varmes opp og kjøles ned, følger hvem som er hjemme, holder huset under månedlig effektgrense (kapasitetsleddet) og forklarer hver beslutning.
+Varme for Homey Pro som gjør at hvert rom er varmt **på klokkeslettet du velger**, ikke bare begynner å varme da. HeatSmart legger seg oppå termostatene du allerede har, lærer hvor fort hvert rom varmes opp og kjøles ned, følger hvem som er hjemme, prøver å holde huset under månedlig effektgrense (kapasitetsleddet) og forklarer hver beslutning.
 
 Engelsk versjon: [README.md](README.md).
 
@@ -114,10 +114,11 @@ Velg hva hver kontaktsensor i et rom er: vindu, ytterdør eller innerdør. Inner
 
 **Rom uten vindus- eller ytterdørsensor** oppdager åpent vindu automatisk ut fra romtemperaturen. HeatSmart regner med at et vindu er åpent når alt dette stemmer:
 
-- temperaturen har falt **minst 1 °C på 10 minutter** (en termostat som melder i trinn på 0,5 °C trenger derfor to trinn ned)
-- fallet er minst 3 °C i timen, og **minst fire ganger raskere enn rommet kjøles ned av seg selv**. HeatSmart kjenner rommets egen nedkjøling fra det den har lært (tapsraten ganger forskjellen til utetemperaturen), så et rom som lekker varme eller en veldig kald dag lurer den ikke
-- det er minst 5 °C kaldere ute enn i rommet
-- HeatSmart har ikke selv senket temperaturen de siste 45 minuttene (da skal rommet falle)
+- temperaturen har falt **minst 2 °C på 10 minutter**, og de tre siste målingene er alle minst så langt under den varme (én rar måling er ikke nok)
+- fallet er minst 6 °C i timen, og **minst seks ganger raskere enn rommet kjøles ned av seg selv**. HeatSmart kjenner rommets egen nedkjøling fra det den har lært (tapsraten ganger forskjellen til utetemperaturen), så et rom som lekker varme eller en veldig kald dag lurer den ikke
+- det er minst 8 °C kaldere ute enn i rommet
+- HeatSmart har ikke selv senket temperaturen de siste 45 minuttene (da skal rommet falle), og ikke hevet den de siste 30 minuttene (en termostats måling kan hoppe når varmen slås på)
+- fallet er høyst 5 °C: mer enn det på så få minutter er en feil sensormåling, som ignoreres
 Rommet behandles da som et rom med åpent vindu: det senkes til vindustemperaturen. Vinduet regnes som lukket igjen når temperaturen er **minst 0,5 °C opp fra bunnen**, eller senest etter 30 minutter. Etter det hviler deteksjonen i 30 minutter, så rommet ikke svinger fram og tilbake.
 
 Årsaken og loggen sier hvor stort fallet var, for eksempel «Åpent vindu (temperaturen falt 1,2° på 4 min)». Får du falske alarmer eller vindu som ikke oppdages, se på størrelsen på fallet i loggen, eller legg til en vindussensor i rommet: en sensor vinner alltid over gjetningen.
@@ -128,7 +129,7 @@ Fanen **Strøm** har tre rammer for dette. **Effektmålere**: **effektmåleren f
 
 Nettleien din avhenger av høyeste timesnitt av effekt på de tre dyreste dagene i måneden. Sett grensen per måned (standard 10 kW november–mars og 5 kW resten av året) og trinnene i tariffen din (standard er Ledes priser inkl. mva). Et trinn begynner ved Fra-verdien og slutter like under neste.
 
-Når timen er på vei over grensen, senker HeatSmart rom en kort stund, slår av varmtvannsberederen og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke.
+Når timen er på vei over grensen, senker HeatSmart rom en kort stund, slår av varmtvannsberederen og gjenoppretter dem ett om gangen. **Maks senking (°C)** (standard 2) og **Maks senking i (min)** (standard 180) begrenser hvor mye og hvor lenge et rom senkes. Rom i manuell, boost eller med åpent vindu senkes ikke. HeatSmart prøver å holde seg under grensen, men kan ikke love det: den kan bare senke varmen og slå av varmtvannsberederen, så andre laster som bilbader eller matlaging kan fortsatt presse timen over. Klarer ikke varmen alene det, sier Oversikt fra, og flow-utløseren «Varmen alene klarer ikke holde seg under grensen» utløses.
 
 **Rekkefølgen er fast hvis du ikke endrer den**: først rom ingen er i (Borte eller Ferie), så varmtvannsberederen, så rom med **høy** varmelagring, så **middels**, så **lav**, og sist rom som følger bevegelse med noen i. Blant rom av samme slag sorteres de etter ulempe per frigjort kW, som i praksis betyr at det som frigjør mest effekt går først. Alt kommer tilbake i nøyaktig motsatt rekkefølge: lav lagring først, varmtvannsberederen sist. Et **prioritetstall** på et rom eller på berederen erstatter plassen i rekkefølgen (rom går fra 0,5 til 5 og lavere tall går av tidligere; berederen er 0,75 når prioriteten er tom).
 

@@ -1,6 +1,6 @@
 # HeatSmart
 
-Heating for Homey Pro that makes every room warm **at the hour you choose**, not just start warming then. HeatSmart sits on top of the thermostats you already have, learns how fast each room heats and cools, follows who is home, keeps the house under your monthly power limit (the Norwegian capacity tariff, "kapasitetsledd") and explains every decision.
+Heating for Homey Pro that makes every room warm **at the hour you choose**, not just start warming then. HeatSmart sits on top of the thermostats you already have, learns how fast each room heats and cools, follows who is home, works to keep the house under your monthly power limit (the Norwegian capacity tariff, "kapasitetsledd") and explains every decision.
 
 ## What makes it different
 
@@ -112,10 +112,11 @@ Pick what each contact sensor in a room is: window, exterior door or interior do
 
 **Rooms without a window or exterior door sensor** detect an open window automatically from the room temperature. HeatSmart assumes a window is open when all of this is true:
 
-- the temperature has fallen **at least 1 °C within 10 minutes** (a thermostat that reports in steps of 0.5 °C therefore needs two steps down)
-- the fall is at least 3 °C per hour, and **at least four times faster than the room cools by itself**. HeatSmart knows the room's own cooling from what it has learned (the loss rate times the difference to the outdoor temperature), so a leaky room or a very cold day does not fool it
-- it is at least 5 °C colder outside than in the room
-- HeatSmart did not lower the temperature itself in the last 45 minutes (the room is then supposed to fall)
+- the temperature has fallen **at least 2 °C within 10 minutes**, and the last three readings are all at least that far below the warm one (one odd reading is not enough)
+- the fall is at least 6 °C per hour, and **at least six times faster than the room cools by itself**. HeatSmart knows the room's own cooling from what it has learned (the loss rate times the difference to the outdoor temperature), so a leaky room or a very cold day does not fool it
+- it is at least 8 °C colder outside than in the room
+- HeatSmart did not lower the temperature itself in the last 45 minutes (the room is then supposed to fall), and did not raise it in the last 30 minutes (a thermostat's reading can jump when the heat comes on)
+- the fall is at most 5 °C: more than that in so few minutes is a faulty sensor reading, which is ignored
 The room is then treated like a room with an open window: it is lowered to the window temperature. It is considered closed again when the temperature is **back up at least 0.5 °C from the lowest point**, or after 30 minutes at the latest. After that the detection rests for 30 minutes so the room does not swing back and forth.
 
 The reason and the log say how big the fall was, for example "Open window (temperature fell 1.2° in 4 min)". If you get false alarms or missed windows, look at the size of the fall in the log, or add a window sensor to the room: a sensor always wins over the guess.
@@ -126,7 +127,7 @@ The **Energy** tab has three framed parts for this. **Power meters**: the **powe
 
 Your grid fee depends on the highest hourly average power on the three highest days of the month. Set the limit per month (default 10 kW November–March and 5 kW the rest of the year) and your tariff steps (defaults are Lede's prices including VAT). A step starts at its From value and ends just below the next one.
 
-When the hour is heading above the limit, HeatSmart lowers rooms for a short time, switches off the hot water tank, and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered.
+When the hour is heading above the limit, HeatSmart lowers rooms for a short time, switches off the hot water tank, and restores them one at a time. **Max lowering (°C)** (default 2) and **Max lowering time (min)** (default 180) limit how far and how long a room is lowered. Rooms in manual, boost or with an open window are not lowered. HeatSmart tries to stay under the limit but cannot promise it: it can only lower the heating and switch off the hot water tank, so other loads such as a car charger or cooking can still push the hour over. When heating alone cannot do it, the Overview says so and the flow trigger "Heating alone cannot keep under the limit" fires.
 
 **The order is fixed unless you change it**: first rooms nobody is in (Away or Holiday), then the hot water tank, then rooms with **high** thermal storage, then **medium**, then **low**, and last rooms that follow motion with someone in them. Among rooms of the same kind they are sorted by disadvantage per freed kW, which in practice means the one that frees the most power goes first. Everything comes back in exactly the opposite order: low storage first, the hot water tank last. A **priority** number on a room or on the tank replaces its place in the order (rooms go from 0.5 to 5 and a lower number goes off earlier; the tank is 0.75 when the priority is empty).
 
