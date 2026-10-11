@@ -39,6 +39,8 @@ const MAX_ROWS = 4200;
 /** The hourly summaries are kept this long (a rolling window of four months). */
 export const ARCHIVE_DAYS = 120;
 const SAMPLE_EVERY_MS = 5 * 60000;
+/** A room that has left the settings loses its learned data after this long without samples. */
+const GONE_AFTER_MS = 30 * 86400000;
 const ANALYZE_EVERY_MS = 3600000; // refit every hour: the model keeps following the room and the seasons
 const SAVE_EVERY_MS = 30 * 60000;
 
@@ -157,12 +159,32 @@ export class LearningService {
     const now = this.now();
     if (!force && now - this.lastAnalyzed < ANALYZE_EVERY_MS) return;
     this.lastAnalyzed = now;
+    this.pruneGone(zoneConfigs, now);
     for (const cfg of zoneConfigs) {
       const z = this.zones[cfg.id];
       if (!z || z.rows.length < 40) continue;
       const fit = fitModel(z.rows, seedModel(cfg.preset, cfg.heatingType), Math.floor(now / 60000));
       z.learned = { k: fit.usable ? fit.k : null, H: fit.usable ? fit.H : null, S: fit.usable ? fit.S : null, sunSamples: fit.sunSamples, heatUpHours: fit.usable ? fit.heatUpHours : null, coastHours: fit.usable ? fit.coastHours : null, idleSamples: fit.idleSamples, heatSamples: fit.heatSamples, usable: fit.usable, updatedAt: now };
       this.dirty = true;
+    }
+  }
+
+  /**
+   * Data of a room that is no longer in the settings goes after a month without new samples: not at once (a room that
+   * is removed by mistake, or a thermostat that is missing for a moment, keeps its four months of learning), but never forever.
+   */
+  private pruneGone(zoneConfigs: ZoneConfig[], now: number): void {
+    const keep = new Set(zoneConfigs.map((z) => z.id));
+    for (const [id, z] of Object.entries(this.zones)) {
+      if (keep.has(id)) continue;
+      const lastRow = z.rows.length ? z.rows[z.rows.length - 1][0] * 60000 : null;
+      const lastHour = z.hourly?.length ? (z.hourly[z.hourly.length - 1][0] + 1) * 3600000 : null;
+      const last = Math.max(lastRow ?? 0, lastHour ?? 0);
+      if (now - last > GONE_AFTER_MS) {
+        delete this.zones[id];
+        this.lastSample.delete(id);
+        this.dirty = true;
+      }
     }
   }
 

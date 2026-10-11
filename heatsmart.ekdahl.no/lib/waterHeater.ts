@@ -15,7 +15,7 @@ export interface HeaterRuntime {
   lastOffMs: number;
   onSince: number | null;
   /** why it was switched on again */
-  onReason: 'restore' | 'maxTime' | 'inactive' | null;
+  onReason: 'restore' | 'maxTime' | 'inactive' | 'stopped' | null;
   onAvgKw: number | null;
   onLimitKw: number | null;
 }

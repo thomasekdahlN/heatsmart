@@ -1,11 +1,11 @@
 # HeatSmart: specification and implementation (as built)
 
-Status: **v0.7.8, 2026-10-10.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.7.10, 2026-10-11.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatsmart`, Homey Pro (local platform), Apps SDK v3, TypeScript, permissions `homey:manager:api` and `homey:manager:geolocation` (reading the Homey's location is refused without the latter: before 0.7.4 the app believed the Homey had no location, so neither the MET fallback nor the sun forecast could run).
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
 - Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not yet published in the Homey App Store (see section 1c).
-- Tests: 206 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 229 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -38,7 +38,14 @@ HeatSmart lowers the electricity bill in a Norwegian home in two ways: fewer kWh
 
 ```
 app.ts, api.ts                      wiring, settings-page endpoints
-lib/Director.ts                     orchestrates everything: tick every minute + on events
+lib/Director.ts                     ties it together: a round every minute + on events, user actions, status, saving
+lib/director/rooms.ts               RoomManager: evaluates each room, mode/manual/arrival asks, writes (Actuator), what room devices show, loads for the guard
+lib/director/presence.ts            PresenceTracker: persons and house state from user, device or manual source
+lib/director/heaters.ts             HeaterController: hot water tanks as guard loads, switch off/on, restore at stop
+lib/director/reconcile.ts           DeviceReconciler: follows Homey (removed/added devices and sensors), new rooms, empty rooms
+lib/director/discovery.ts           pick-lists for the settings page
+lib/director/exports.ts             CSV tables (history, sun, log)
+lib/director/{snapshots,timeout,sensors}.ts   shared types (room/house snapshots, events), timers + withTimeout, stuck-motion check
 lib/engine/pipeline.ts              pure decision pipeline (room context -> target + reasons)
 lib/engine/{climate,thermal,setpoints,window,drop}.ts   curve math, room model use, weekday/weekend table, debounce, drop detector
 lib/presence/{PresenceModel,schedule}.ts      person/house state, odd/even-week schedules
@@ -58,7 +65,10 @@ settings/index.html                 settings page, vanilla JS, no build step
 - Logic sits in classes that take a `DeviceGateway`, so the whole app runs against a fake gateway in tests.
 - The Director starts quickly (returns when the device list is loaded) and runs the first evaluation in the background, so the settings page is reachable at once. Writes to all rooms run in parallel; a thermostat that fails to answer is not retried for 5 minutes.
 - All times use the **Homey time zone** (`homey.clock.getTimezone()`, falling back to UTC); the settings page receives the time zone from the app and formats every time with it. Times on other days show the date (`dd.mm HH:mm`).
-- Persisted state: `config`, `runtime` (person timers, overrides, original setpoints), `log`, `climate`, `capacity`, `prices`, `savings` in `homey.settings`; learning samples in `/userdata/learning.json`.
+- Persisted state: `config`, `runtime` (person timers, overrides, original setpoints), `log`, `climate`, `capacity`, `prices`, `savings` in `homey.settings`; learning samples in `/userdata/learning.json`, written through a temporary file that replaces the old one in one step, with the previous version kept as `learning.json.bak` (a file that cannot be read falls back to the backup; `lib/learning/fileStorage.ts`). Learned data of a room that has left the settings is dropped after a month without samples.
+- **The evaluation round does not stop for one failing part**: the device list, the user list, the outdoor temperature and the prices are separate steps that may fail (the device list also has a 30 s limit), and the rooms are evaluated with what is known. A round that has not finished after 5 minutes is given up on and a new one starts. After a start the power guard waits (at most 2 minutes) for the first evaluation, so it does not release shed rooms it cannot see yet. The loops start even if the tidy-up at start-up fails.
+- **When the app stops** (an update, a restart, removal) a hot water tank HeatSmart switched off is switched on again (5 s limit); thermostats keep the setpoint they have. A room removed in the settings takes effect first and is handed back its thermostat afterwards, so a running round cannot write to it again.
+- Outside services: one `User-Agent` (`USER_AGENT` in `lib/climate/met.ts`: name and the GitHub address) for MET, Open-Meteo and the price service; positions are sent with two decimals; answers are limited to 2 MB and at most three https redirects are followed. Prices are stored with their price zone, so a change of zone fetches again. The outdoor temperature from the forecast is read for the present hour from the hourly series, not taken from the first entry.
 - HeatSmart's own room and house devices are never listed or used as inputs (they look like thermostats but are HeatSmart's output).
 
 ## 2b. Diagrams
@@ -292,7 +302,7 @@ One rule per room:
 4b. **Preheat for the table**, for every room in Home mode (no setting, always on): when a later hour of the Home table (weekday or weekend table of that day, up to 12 h ahead) wants a temperature more than 0.2 °C above the plan now, and the room model says the room needs the time until that hour to get there from its actual temperature (+10 % and 15 min), the target is raised to that hour's temperature now. A room that is already warm enough, Away, Holiday and Boost are not affected; a slow room (High storage) starts earlier than a fast one. The reason reads "Preheating to be warm at 06:00" and the sum shows "Preheating, the plan at 06:00". The power guard can still lower the room.
 5. **Weather**: outdoor curve (offset by smoothed outdoor temperature, table + graph, defaults −15°:+0.5 … 18°:−1.5), seasonal shift (7-day mean); not for Holiday or Boost. (A warm-morning relaxation from the forecast existed and was removed: the curve already does the work and the learned model decides when to start; a real solar forecast would be the way to do it properly.)
 6. **Price shifting (automatic, spot price only, rooms with High thermal storage)**: store up to +1 °C when power is in the cheapest quarter of the next 24 h; coast −1 °C in the most expensive quarter if the room is warm enough, has ≥ 4 h coast time and has not coasted too long. Skipped when the spread is small. Always named as the reason.
-7. **Open window**: any window/exterior-door contact open for 120 s lowers the room to the window setpoint (default 12 °C); restored 120 s after all are closed. **Rooms without any window/exterior-door sensor detect open windows automatically from a sudden temperature drop**: the room temperature falls **at least 2 °C within 10 minutes** and the last three readings are all that far below the warm one (one odd reading is not enough), at least 6 °C per hour and at least **6 times faster than the room cools by itself** (room model: loss rate k × the gap to outdoors, so a leaky room or a very cold day does not trigger it), while it is at least 8 °C colder outside, and not within 45 minutes after HeatSmart itself lowered the setpoint or 30 minutes after it raised it (a thermostat's reading can jump when the heat comes on). A fall of more than 5 °C in the look-back window is taken for a faulty sensor reading and ignored. It clears when the temperature is back up **0.5 °C** from the lowest point or after 30 min, then rests 30 min. **The reason and the log say how big the fall was**: "Open window (temperature fell 0.8° in 3 min)".
+7. **Open window**: any window/exterior-door contact open for 120 s lowers the room to the window setpoint (default 12 °C); restored 120 s after all are closed. A contact that has been reported open for **12 hours** adds a warning to the room ("Why this temperature?": the sensor may be stuck); the room stays at the window setpoint meanwhile. **Rooms without any window/exterior-door sensor detect open windows automatically from a sudden temperature drop**: the room temperature falls **at least 2 °C within 10 minutes** and the last three readings are all that far below the warm one (one odd reading is not enough), at least 6 °C per hour and at least **6 times faster than the room cools by itself** (room model: loss rate k × the gap to outdoors, so a leaky room or a very cold day does not trigger it), while it is at least 8 °C colder outside, and not within 45 minutes after HeatSmart itself lowered the setpoint or 30 minutes after it raised it (a thermostat's reading can jump when the heat comes on). A fall of more than 5 °C in the look-back window is taken for a faulty sensor reading and ignored. It clears when the temperature is back up **0.5 °C** from the lowest point or after 30 min, then rests 30 min. **The reason and the log say how big the fall was**: "Open window (temperature fell 0.8° in 3 min)".
 8. **Capacity shed** (section 9): bounded drop; never in Manual, Boost, Window or Holiday.
 9. **Manual temperature**: a temperature set by hand on a thermostat (physical or virtual) or the room tile wins until it expires (default 4 hours); the reason says it was set by hand and when HeatSmart takes over. A repeated or rounding-equal event is not mistaken for a manual change. Manual temperatures do not survive an app restart.
 10. **Clamp** to the room's min/max.
@@ -303,7 +313,7 @@ Each stage appends a reason; the **headline** is the stage that determined the r
 
 ## 7. Writing to thermostats
 
-`Actuator` writes `target_temperature`: rounded to the device step/range, 0.5 °C hysteresis, 10-minute rate limit (urgent changes bypass), original setpoint remembered and restored on release, writes to an unreachable thermostat backed off for 5 minutes. A change seen on the thermostat that HeatSmart did not make (and that differs from what HeatSmart would have set) becomes a manual override.
+`Actuator` writes `target_temperature`: rounded to the device step/range, hysteresis of 0.4 °C measured on the unrounded target (no flipping around a rounding edge), 30-minute rate limit for drifts under 1 °C, 2 hours before the same value is written again (a thermostat that did not take it); only a change of state, a manual value or an open window is urgent and bypasses these, a plain drift of the target (weather, sun, price) is not, original setpoint remembered and restored on release, writes to an unreachable thermostat backed off for 5 minutes. A change seen on the thermostat that HeatSmart did not make (and that differs from what HeatSmart would have set) becomes a manual override. Every value written in the last 5 minutes counts as HeatSmart's own (a slow thermostat can report an earlier write after the next one has gone out).
 
 ## 8. Room model and learning
 

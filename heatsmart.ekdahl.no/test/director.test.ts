@@ -869,3 +869,137 @@ describe('Director', () => {
     director.stop();
   });
 });
+
+describe('Director robustness', () => {
+  const heaterSetup = () =>
+    setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.zones[0].heatingType = 'electric';
+      c.zones[0].shed.nominalKw = 2;
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 240 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', name: 'Bereder bryter', capabilities: ['onoff'], values: { onoff: true } });
+    });
+
+  it('keeps controlling the rooms when the device list cannot be read', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    gw.refresh = async () => {
+      throw new Error('Homey API is down');
+    };
+    await vi.advanceTimersByTimeAsync(6 * 60000);
+    director.setHouseMode('away');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    director.stop();
+  });
+
+  it('gives up on a device list that never answers instead of freezing', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    gw.refresh = () => new Promise<void>(() => {});
+    await vi.advanceTimersByTimeAsync(6 * 60000);
+    director.setHouseMode('away');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    director.stop();
+  });
+
+  it('starts a new evaluation when the previous one has hung for five minutes', async () => {
+    // the price service never answers: the first evaluation hangs in it
+    const { gw, director } = setup((c) => {
+      c.price.type = 'spot';
+    }, makeStore(), () => new Promise(() => {}));
+    await director.start(true);
+    await vi.advanceTimersByTimeAsync(4 * 60000);
+    expect(gw.writes).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(3 * 60000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    director.stop();
+  });
+
+  it('switches a hot water tank it has switched off back on when it stops', async () => {
+    const { gw, director } = heaterSetup();
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+    await director.stop();
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
+    expect(director.getStatus().waterHeaters[0].offByUs).toBe(false);
+    expect(director.getLog().some((e) => /Hot water tank: switched on again after \d+ min off\. .*stopped/.test(e.text))).toBe(true);
+  });
+
+  it('leaves a tank alone that someone else switched off when it stops', async () => {
+    const { gw, director } = heaterSetup();
+    await director.start();
+    gw.getDevice('wh')!.values.onoff = false;
+    await director.stop();
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false);
+  });
+
+  it('does not let the power guard release the rooms it remembers before the rooms are evaluated after a start', async () => {
+    const store = makeStore({ capacity: { active: [['living', { since: Date.now(), dropC: 2, estKw: 1 }]] } });
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.price.type = 'spot'; // the first evaluation waits for prices that never come
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+    }, store, () => new Promise(() => {}));
+    await director.start(true);
+    gw.emit('meter', 'measure_power', 1000);
+    await vi.advanceTimersByTimeAsync(40000);
+    expect(director.getCapacity().shedRooms.map((r) => r.id)).toEqual(['living']);
+    director.stop();
+  });
+
+  it('warns about a window that has been reported open for half a day', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.zones[0].contacts = [{ deviceId: 'win', kind: 'window' }];
+      g.addDevice({ id: 'win', name: 'Window', zoneId: 'living', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
+    });
+    await director.start();
+    gw.emit('win', 'alarm_contact', true);
+    await vi.advanceTimersByTimeAsync(2 * 3600000);
+    expect(director.getSnapshot('living')!.warnings.some((w) => /reported open since/.test(w))).toBe(false);
+    await vi.advanceTimersByTimeAsync(11 * 3600000);
+    expect(director.getSnapshot('living')!.state).toBe('window');
+    expect(director.getSnapshot('living')!.warnings.some((w) => /reported open since .* held at 12 °C/.test(w))).toBe(true);
+    director.stop();
+  });
+
+  it('hands a removed room back its thermostat and does not touch it again', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.zones = [];
+    await director.saveConfig(cfg);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(18);
+    await vi.advanceTimersByTimeAsync(3 * 60000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(18);
+    director.stop();
+  });
+
+  it('writes the log export with the same separator as the other tables, and no spreadsheet formulas', async () => {
+    const { director } = setup((c) => {
+      c.zones[0].name = '=HYPERLINK("x")';
+    });
+    await director.start();
+    director.setHouseMode('away');
+    await vi.advanceTimersByTimeAsync(10 * 60000);
+    const log = director.exportLogCsv().content.split('\n');
+    expect(log[0]).toBe('time (Europe/Oslo),text');
+    expect(log.slice(1).every((l) => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,"/.test(l))).toBe(true);
+    const history = director.exportHistoryCsv().content;
+    expect(history).toContain(`"'=HYPERLINK(""x"")"`); // quoted, and a leading ' so the spreadsheet shows it as text
+    expect(history).not.toMatch(/(^|[,;])"=HYPERLINK/m);
+    director.stop();
+  });
+});
+

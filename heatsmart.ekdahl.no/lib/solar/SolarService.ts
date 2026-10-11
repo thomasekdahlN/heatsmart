@@ -1,4 +1,4 @@
-import { JsonFetcher } from '../climate/met';
+import { JsonFetcher, USER_AGENT } from '../climate/met';
 import { sunPosition, verticalIrradiance } from './sun';
 
 interface Store {
@@ -27,7 +27,6 @@ const MAX_AGE_MS = 30 * HOUR;
 export const HISTORY_DAYS = 120;
 /** Two hours further apart than this are not joined by a straight line. */
 const MAX_GAP_S = 3 * 3600;
-const USER_AGENT = 'no.ekdahl.heatsmart/0.1 https://github.com/thomasekdahlN/heatsmart';
 
 interface Saved {
   lastAttemptAt: number;

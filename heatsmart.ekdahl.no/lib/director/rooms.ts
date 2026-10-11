@@ -1,0 +1,578 @@
+import { Actuator, ActuatorRuntime } from '../Actuator';
+import { heatingSignal, plausibleIndoor, roundToStep } from '../adapters/thermostat';
+import { defaultLagMinutes, ShedZoneInfo } from '../capacity/shedPlanner';
+import { ClimateService } from '../climate/ClimateService';
+import { DropDetector } from '../engine/drop';
+import { evaluateZone } from '../engine/pipeline';
+import { seedModel, zoneThermal } from '../engine/thermal';
+import { newWindowRuntime, updateWindow, WindowRuntime } from '../engine/window';
+import { EventLog } from '../EventLog';
+import { DeviceGateway, DeviceInfo } from '../gateway/DeviceGateway';
+import { t } from '../i18n';
+import { LearningService } from '../learning/LearningService';
+import { PriceService } from '../price/PriceService';
+import { renderDecision, stateLabel } from '../Reasons';
+import { SolarService } from '../solar/SolarService';
+import { facingDegrees } from '../solar/sun';
+import { formatWhen } from '../time';
+import { Config, Decision, HouseState, Lang, OverrideMode, OverrideTarget, PersonState, Reason, ZoneConfig, ZoneModeChoice } from '../types';
+import { motionStuckSince } from './sensors';
+import { DirectorEvent, RoomSink, ZoneSnapshot } from './snapshots';
+
+const MIN = 60000;
+const HOUR = 3600000;
+/** A window or door that has been open this long is probably a sensor that stuck, and is pointed out. */
+const WINDOW_LONG_MS = 12 * HOUR;
+
+export interface ZoneRuntime {
+  modeOverride: OverrideMode | null;
+  manualTarget: OverrideTarget | null;
+  arrivalOverride: number | null;
+  lastMotionAt: number | null;
+  window: WindowRuntime;
+  coastSince: number | null;
+  drop: DropDetector;
+  lastTarget: number | null;
+  targetLoweredAt: number | null;
+  targetRaisedAt: number | null;
+}
+
+
+/** What is saved of a room between runs. */
+export type SavedZone = Pick<ZoneRuntime, 'modeOverride' | 'manualTarget' | 'arrivalOverride' | 'lastMotionAt'>;
+
+export interface RoomDeps {
+  gateway: DeviceGateway;
+  climate: ClimateService;
+  price: PriceService;
+  learning: LearningService;
+  /** sunlight forecast; without it (or when it is down) the rooms run as before */
+  solar?: SolarService;
+  eventLog: EventLog;
+  getConfig: () => Config;
+  getHouse: () => HouseState;
+  getPersons: () => PersonState[];
+  /** the shed the power guard has put on a room, or null */
+  getShed: (zoneId: string) => { dropC: number; projectedKw: number; limitKw: number } | null;
+  /** the runtime state that is saved with the rest: rooms and the thermostats' original setpoints */
+  runtime: { zones: Record<string, SavedZone>; actuator: ActuatorRuntime };
+  now: () => number;
+  getLang: () => Lang;
+  getTimezone: () => string;
+  log: (msg: string) => void;
+  emit: (e: DirectorEvent) => void;
+  requestTick: (delayMs: number) => void;
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+/**
+ * The rooms: one evaluation per room each round (what the target is and why), what the user and the flows have asked for
+ * (mode, a temperature by hand, an expected arrival), the writes to the thermostats, and what each room device shows.
+ */
+export class RoomManager {
+  private readonly actuator: Actuator;
+  private zoneRt = new Map<string, ZoneRuntime>();
+  private snapshots = new Map<string, ZoneSnapshot>();
+  private lastKey = new Map<string, string>();
+  private lastLoggedTarget = new Map<string, number>();
+  private lastDecision = new Map<string, Decision>();
+  private roomSinks = new Map<string, RoomSink>();
+  private pendingWrites: Array<Promise<unknown>> = [];
+  /** last thermostat setpoint we have seen per device, to ignore repeated/initial events */
+  private targetSeen = new Map<string, number>();
+
+  constructor(private readonly d: RoomDeps) {
+    this.actuator = new Actuator(d.gateway, d.runtime.actuator, d.log, () => d.now());
+  }
+
+  // ───────────────────────── a round ─────────────────────────
+
+  /** Call before the rooms are evaluated in a round. */
+  beginRound(): void {
+    this.pendingWrites = [];
+  }
+
+  /** Waits for the writes the round started (they run in parallel, so a slow thermostat does not hold up the others). */
+  async settleWrites(): Promise<void> {
+    await Promise.all(this.pendingWrites);
+  }
+
+  /** Remembers what the thermostats say now, so a repeated event is not taken for a change. */
+  seedTargetsSeen(): void {
+    for (const z of this.d.getConfig().zones) {
+      for (const th of z.thermostats) {
+        const v = this.d.gateway.getDevice(th.deviceId)?.values.target_temperature;
+        if (typeof v === 'number') this.targetSeen.set(th.deviceId, v);
+      }
+    }
+  }
+
+  /** The state of the rooms for saving. */
+  saveInto(zones: Record<string, SavedZone>): void {
+    for (const [id, z] of this.zoneRt) {
+      zones[id] = { modeOverride: z.modeOverride, manualTarget: z.manualTarget, arrivalOverride: z.arrivalOverride, lastMotionAt: z.lastMotionAt };
+    }
+  }
+
+  // ───────────────────────── what the user and the flows ask for ─────────────────────────
+
+  setMode(zoneId: string, choice: ZoneModeChoice, hours?: number): boolean {
+    const config = this.d.getConfig();
+    const zone = config.zones.find((z) => z.id === zoneId);
+    if (!zone) return false;
+    const rt = this.zrt(zoneId);
+    const now = this.d.now();
+    rt.manualTarget = null;
+    if (choice === 'auto') rt.modeOverride = null;
+    else if (choice === 'boost') rt.modeOverride = { mode: 'boost', until: now + (hours ?? config.boostHours) * HOUR };
+    else rt.modeOverride = { mode: choice, until: now + (hours ?? config.modeOverrideHours) * HOUR };
+    this.d.requestTick(0);
+    return true;
+  }
+
+  setTarget(zoneId: string, value: number): boolean {
+    const config = this.d.getConfig();
+    const zone = config.zones.find((z) => z.id === zoneId);
+    if (!zone || !Number.isFinite(value)) return false;
+    const rt = this.zrt(zoneId);
+    rt.manualTarget = { target: Math.min(30, Math.max(5, value)), until: this.d.now() + config.manualOverrideHours * HOUR };
+    rt.modeOverride = null;
+    this.d.requestTick(0);
+    return true;
+  }
+
+  /** Flow action: expect an arrival at a given time (ms) so the room preheats for it. */
+  setArrival(zoneId: string, at: number): boolean {
+    if (!this.d.getConfig().zones.some((z) => z.id === zoneId)) return false;
+    this.zrt(zoneId).arrivalOverride = at;
+    this.d.requestTick(0);
+    return true;
+  }
+
+  // ───────────────────────── events from the devices ─────────────────────────
+
+  /**
+   * A thermostat's setpoint or a motion sensor changed. Returns true when it was a temperature set by hand (the room has
+   * been told, and has asked for a new round), false when the caller should just schedule a round.
+   */
+  onDeviceEvent(deviceId: string, capabilityId: string, value: unknown): boolean {
+    const config = this.d.getConfig();
+    if (capabilityId === 'alarm_motion' && value === true) {
+      for (const z of config.zones) if (z.motionDeviceIds.includes(deviceId)) this.zrt(z.id).lastMotionAt = this.d.now();
+    }
+    if (capabilityId === 'target_temperature' && typeof value === 'number') {
+      const previous = this.targetSeen.get(deviceId);
+      this.targetSeen.set(deviceId, value);
+      // an event that repeats the value we already knew (e.g. when a subscription is renewed) is not a change
+      const unchanged = previous !== undefined && Math.abs(previous - value) < 0.01;
+      if (!unchanged) {
+        const zone = config.zones.find((z) => z.enabled && z.thermostats.some((th) => th.deviceId === deviceId && th.enabled));
+        const decided = zone ? this.lastDecision.get(zone.id) : undefined;
+        if (zone && decided && !this.actuator.isEcho(deviceId, value)) {
+          // compare with what the device would have been given (rounded to its own step), not the raw target
+          const range = this.d.gateway.getDevice(deviceId)?.ranges.target_temperature ?? {};
+          const wanted = roundToStep(decided.target, range.min ?? 5, range.max ?? 35, range.step ?? 0.5);
+          if (Math.abs(value - wanted) > 0.1) {
+            this.setTarget(zone.id, value);
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // ───────────────────────── room devices and what they show ─────────────────────────
+
+  registerDevice(zoneId: string, sink: RoomSink): void {
+    this.roomSinks.set(zoneId, sink);
+    const snap = this.snapshots.get(zoneId);
+    if (snap) sink.update(snap);
+  }
+
+  unregisterDevice(zoneId: string): void {
+    this.roomSinks.delete(zoneId);
+  }
+
+  snapshot(zoneId: string): ZoneSnapshot | undefined {
+    return this.snapshots.get(zoneId);
+  }
+
+  /** The decision last made for a room. */
+  decision(zoneId: string): Decision | undefined {
+    return this.lastDecision.get(zoneId);
+  }
+
+  /** What the status shows for a room: what the config says wins over an older snapshot, so a room just switched off does not linger. */
+  statusOf(z: ZoneConfig): ZoneSnapshot {
+    const snap = this.snapshots.get(z.id);
+    // a room without any enabled thermostat cannot be controlled, so it does not count as active either
+    return z.enabled && snap?.enabled && z.thermostats.some((th) => th.enabled) ? snap : this.disabledSnapshot(z);
+  }
+
+  /** Shows a room as switched off. */
+  publishDisabled(zone: ZoneConfig): void {
+    this.publish(zone, this.disabledSnapshot(zone));
+  }
+
+  /** Forgets everything held for rooms that are gone (not what is saved). */
+  forget(zoneIds: string[]): void {
+    for (const id of zoneIds) {
+      this.snapshots.delete(id);
+      this.zoneRt.delete(id);
+    }
+  }
+
+  /** A room that is removed for good: also what was saved for it. */
+  remove(zoneId: string): void {
+    this.forget([zoneId]);
+    delete this.d.runtime.zones[zoneId];
+  }
+
+  /** Puts the thermostats of a room back to what they were before HeatSmart took over. */
+  async release(zone: ZoneConfig): Promise<void> {
+    await this.actuator.release(zone);
+  }
+
+  // ───────────────────────── for the power guard ─────────────────────────
+
+  /** The rooms as loads the power guard can lower. */
+  shedZones(): ShedZoneInfo[] {
+    const out: ShedZoneInfo[] = [];
+    for (const z of this.d.getConfig().zones) {
+      const d = this.lastDecision.get(z.id);
+      if (!z.enabled || !d) continue;
+      out.push({
+        id: z.id,
+        name: z.name,
+        heatingType: z.heatingType,
+        preset: z.preset,
+        mode: d.zoneMode,
+        unshedTarget: d.unshedTarget,
+        minTemp: z.minTemp,
+        roomTemp: this.snapshots.get(z.id)?.roomTemp ?? null,
+        shed: z.shed,
+        estKw: this.estimateKw(z),
+        lagMin: z.shed.lagMinutes ?? defaultLagMinutes(z.heatingType, z.preset),
+        protectedRoom: d.state === 'manual' || d.state === 'boost' || d.state === 'window',
+        occupiedMicro: z.rule.type === 'micro' && d.zoneMode === 'home',
+      });
+    }
+    return out;
+  }
+
+  // ───────────────────────── runtime of one room ─────────────────────────
+
+  zrt(zoneId: string): ZoneRuntime {
+    let rt = this.zoneRt.get(zoneId);
+    if (!rt) {
+      const saved = this.d.runtime.zones[zoneId];
+      rt = {
+        modeOverride: saved?.modeOverride ?? null,
+        // a manual temperature does not survive a restart of the app
+        manualTarget: null,
+        arrivalOverride: saved?.arrivalOverride ?? null,
+        lastMotionAt: saved?.lastMotionAt ?? null,
+        window: newWindowRuntime(),
+        coastSince: null,
+        drop: new DropDetector(),
+        lastTarget: null,
+        targetLoweredAt: null,
+        targetRaisedAt: null,
+      };
+      this.zoneRt.set(zoneId, rt);
+    }
+    return rt;
+  }
+
+
+  // ───────────────────────── evaluation ─────────────────────────
+
+  /** Returns ms until a pending debounce transition, or null. */
+  async evaluate(zone: ZoneConfig, now: number, arrivals: Record<string, number | null>): Promise<number | null> {
+    const lang = this.d.getLang();
+    const tz = this.d.getTimezone();
+    const gw = this.d.gateway;
+    if (!zone.enabled) {
+      await this.actuator.release(zone);
+      this.publish(zone, this.disabledSnapshot(zone));
+      return null;
+    }
+    const rt = this.zrt(zone.id);
+    if (rt.modeOverride && rt.modeOverride.until <= now) rt.modeOverride = null;
+    if (rt.manualTarget && rt.manualTarget.until <= now) rt.manualTarget = null;
+    if (rt.arrivalOverride !== null && now > rt.arrivalOverride + 2 * HOUR) rt.arrivalOverride = null;
+
+    const warnings: Reason[] = [];
+    const thermostats = zone.thermostats.filter((r) => r.enabled).map((r) => ({ ref: r, dev: gw.getDevice(r.deviceId) }));
+    const usable = thermostats.filter((x) => x.dev && x.dev.available);
+    // one clear warning per problem, never the same fact twice
+    if (thermostats.length === 0) warnings.push({ code: 'warn.noThermostat' });
+    else if (usable.length === 0) warnings.push({ code: 'warn.thermostatUnavailable', params: { names: thermostats.map((x) => x.dev?.name ?? x.ref.deviceId).join(', ') } });
+    else for (const x of thermostats) if (x.dev && !x.dev.available) warnings.push({ code: 'warn.deviceUnavailable', params: { name: x.dev.name } });
+    if (this.d.getConfig().persons.length === 0) warnings.push({ code: 'warn.noPersons' });
+
+    // room temperature
+    let roomTemp: number | null = null;
+    let tempAge: number | null = null;
+    const tempDev = zone.tempSensorId ? gw.getDevice(zone.tempSensorId) : undefined;
+    if (tempDev && plausibleIndoor(tempDev.values.measure_temperature)) {
+      roomTemp = tempDev.values.measure_temperature as number;
+      const u = tempDev.updated.measure_temperature;
+      tempAge = u ? (now - u) / HOUR : null;
+    } else {
+      const temps = usable.map((x) => x.dev!.values.measure_temperature).filter(plausibleIndoor);
+      if (temps.length) roomTemp = Math.round((temps.reduce((a, b) => a + b, 0) / temps.length) * 10) / 10;
+    }
+
+    // windows (interior doors never count)
+    const rawOpen = zone.contacts.some((c) => {
+      if (c.kind === 'interiorDoor') return false;
+      const d = gw.getDevice(c.deviceId);
+      return !!d && d.available && d.values.alarm_contact === true;
+    });
+    const w = updateWindow(rt.window, rawOpen, now, this.d.getConfig().windows.openDelaySec * 1000, this.d.getConfig().windows.closeDelaySec * 1000);
+    rt.window = w.rt;
+    // a contact sensor that says "open" for half a day has most likely stuck: the room would stay at the window temperature
+    if (w.rt.active && rawOpen && w.rt.activeSince !== null && now - w.rt.activeSince > WINDOW_LONG_MS) {
+      warnings.push({ code: 'warn.windowLong', params: { since: formatWhen(w.rt.activeSince, now, tz), temp: round1(zone.windowSetpoint ?? this.d.getConfig().windows.setpoint) } });
+    }
+
+    // motion
+    // a sensor that has said "motion" for longer than any real movement lasts is stuck, not a person
+    let motionActive = false;
+    for (const id of zone.motionDeviceIds) {
+      const d = gw.getDevice(id);
+      if (!d || !d.available || d.values.alarm_motion !== true) continue;
+      const stuck = motionStuckSince(d, now);
+      if (stuck !== null) {
+        // only a sensor that is used (a room that follows motion) is worth a warning
+        if (zone.rule.type === 'micro') warnings.push({ code: 'warn.motionStuck', params: { name: d.name, since: formatWhen(stuck, now, tz) } });
+        continue;
+      }
+      motionActive = true;
+    }
+    if (motionActive) rt.lastMotionAt = now;
+
+    const outdoor = this.d.climate.getOutdoor();
+    // fallback window detection from sudden temperature drops
+    let dropActive = false;
+    let dropSince: number | null = null;
+    let windowDrop: { dropC: number; minutes: number } | null = null;
+    const info = this.d.learning.getLearned(zone.id);
+    const learned = info && info.usable ? info : null; // only a model with enough data replaces the preset
+    const thermal = zoneThermal(zone, learned);
+    // sunlight on this room's windows (kW/m²), from the forecast and the direction the room faces
+    const facingDeg = facingDegrees(zone.facing);
+    const solarFn = facingDeg !== null && this.d.solar ? (ms: number) => this.d.solar!.verticalKw(ms, facingDeg) : null;
+    const sunNowKw = solarFn ? solarFn(now) : null;
+    // automatic for rooms without a sensor on a window or exterior door
+    const hasWindowSensor = zone.contacts.some((c) => c.kind !== 'interiorDoor');
+    if (!hasWindowSensor && roomTemp !== null) {
+      rt.drop.push(now, roomTemp);
+      // a fall has to be much faster than the room cools by itself (room model: loss rate times the gap to outdoors)
+      const outdoorTemp = outdoor.stale ? null : outdoor.temp;
+      const coolPerHour = outdoorTemp === null ? 0 : thermal.k * Math.max(0, roomTemp - outdoorTemp);
+      const r = rt.drop.update(now, { outdoor: outdoorTemp, targetLoweredAt: rt.targetLoweredAt, targetRaisedAt: rt.targetRaisedAt, coolPerHour });
+      dropActive = r.active;
+      dropSince = r.since;
+      if (r.active && r.dropC !== null && r.minutes !== null) windowDrop = { dropC: r.dropC, minutes: r.minutes };
+    } else rt.drop.reset();
+    const priceCfg = this.d.getConfig().price;
+    const shiftOn = priceCfg.type === 'spot' && zone.preset === 'high';
+    const priceLevel = shiftOn ? this.d.price.level(now) : null;
+    if (priceLevel !== 'expensive') rt.coastSince = null;
+    if (outdoor.stale && this.d.getConfig().climate.outdoorDeviceId) warnings.push({ code: 'warn.outdoorStale' });
+
+    const decision = evaluateZone({
+      now,
+      tz,
+      zone,
+      config: { windows: this.d.getConfig().windows, climate: this.d.getConfig().climate },
+      house: this.d.getHouse(),
+      persons: this.d.getPersons(),
+      nextArrivals: arrivals,
+      arrivalOverride: rt.arrivalOverride,
+      motion: { active: motionActive, lastAt: rt.lastMotionAt },
+      roomTemp,
+      roomTempAgeHours: tempAge,
+      outdoor: { temp: outdoor.temp, avg7: outdoor.avg7, stale: outdoor.stale },
+      windowActive: rt.window.active || dropActive,
+      windowSince: rt.window.active ? rt.window.activeSince : dropSince,
+      windowKind: rt.window.active ? 'contact' : 'drop',
+      windowDrop: rt.window.active ? null : windowDrop,
+      modeOverride: rt.modeOverride,
+      manualTarget: rt.manualTarget,
+      warnings,
+      thermal,
+      solarKw: solarFn && this.d.solar?.available ? solarFn : null,
+      price: shiftOn
+        ? { level: priceLevel, nokPerKwh: this.d.price.nokPerKwh(now), coastMinutes: rt.coastSince === null ? 0 : (now - rt.coastSince) / MIN, maxOverheatC: priceCfg.maxOverheatC, coastDropC: priceCfg.coastDropC }
+        : null,
+      shed: this.d.getShed(zone.id),
+    });
+    if (priceLevel === 'expensive' && rt.coastSince === null && decision.reasons.some((r) => r.code === 'price.expensive')) rt.coastSince = now;
+
+    this.d.learning.sample(zone.id, {
+      roomTemp,
+      target: decision.target,
+      outdoor: outdoor.stale ? null : outdoor.temp,
+      heating: this.zoneHeating(usable.map((x) => x.dev!)),
+      excluded: rt.window.active || dropActive,
+      sun: sunNowKw === null ? null : sunNowKw * 1000,
+    });
+
+    const key = `${decision.state}|${decision.target}`;
+    const changed = this.lastKey.get(zone.id) !== key;
+    const rendered = renderDecision(lang, decision);
+    const previous = this.lastLoggedTarget.get(zone.id);
+    const before = this.lastDecision.get(zone.id);
+    // a drift of less than half a degree (the weather offset moving) is not worth a line; it is logged once it adds up
+    if (previous !== undefined && Math.abs(previous - decision.target) >= 0.5) {
+      // the log only records changes of the set temperature, and why. When something that held the room back has ended
+      // (the power limit, an open window, boost, a manual value) that is the reason for the change, then the plan follows
+      const endedKey = before && before.state !== decision.state && ['shed', 'window', 'boost', 'manual'].includes(before.state) ? `log.ended.${before.state}` : null;
+      const why = endedKey ? `${t(lang, endedKey)}. ${rendered.headline}` : rendered.headline;
+      this.d.eventLog.add('temperature', `${zone.name}: ${previous}°C → ${decision.target}°C. ${why}`);
+      this.lastLoggedTarget.set(zone.id, decision.target);
+    } else if (previous === undefined) this.lastLoggedTarget.set(zone.id, decision.target);
+    if (changed) {
+      const first = this.lastKey.has(zone.id) === false;
+      this.lastKey.set(zone.id, key);
+      if (!first) this.d.emit?.({ type: 'zoneStateChanged', zoneId: zone.id, zone: zone.name, state: decision.state, target: decision.target, reason: rendered.short });
+    }
+    this.lastDecision.set(zone.id, decision);
+
+    if (rt.lastTarget !== null && decision.target < rt.lastTarget - 0.3) rt.targetLoweredAt = now;
+    if (rt.lastTarget !== null && decision.target > rt.lastTarget + 0.3) rt.targetRaisedAt = now;
+    rt.lastTarget = decision.target;
+
+    {
+      // only a change of state is urgent; the target drifting inside the same state (weather, sun, price) waits for the
+      // actuator's hysteresis and rate limit, so the thermostats are not written to for every small step
+      const urgent = !before || before.state !== decision.state || decision.state === 'manual' || decision.state === 'window';
+      // a slow or unreachable thermostat must not hold up the other rooms: all rooms write in parallel
+      this.pendingWrites.push(this.actuator.apply(zone, decision.target, urgent).catch((err: Error) => this.d.log(`[director] write for ${zone.name} failed: ${err.message}`)));
+    }
+
+    const snapshot: ZoneSnapshot = {
+      id: zone.id,
+      name: zone.name,
+      enabled: true,
+      target: decision.target,
+      state: decision.state,
+      stateLabel: stateLabel(lang, decision.state),
+      modeChoice: rt.modeOverride ? (rt.modeOverride.mode === 'boost' ? 'boost' : rt.modeOverride.mode) : 'auto',
+      zoneMode: decision.zoneMode,
+      reasonShort: rendered.short,
+      calcFormula: rendered.formula,
+      calcLines: rendered.calc,
+      reasonFull: rendered.full,
+      warnings: rendered.warnings,
+      roomTemp,
+      thermostats: thermostats.map((x) => ({
+        deviceId: x.ref.deviceId,
+        name: x.dev?.name ?? x.ref.deviceId,
+        target: typeof x.dev?.values.target_temperature === 'number' ? (x.dev.values.target_temperature as number) : null,
+        available: !!x.dev?.available,
+      })),
+      learned: {
+        heatUpHours: round1(thermal.heatUpHours),
+        coastHours: round1(thermal.coastHours),
+        source: {
+          heatUp: learned ? 'learned' : 'preset',
+          coast: learned ? 'learned' : 'preset',
+        },
+        idleSegments: info?.idleSamples ?? 0,
+        heatSegments: info?.heatSamples ?? 0,
+        k: thermal.k,
+        H: thermal.H,
+        S: round1(thermal.S),
+        sunSegments: info?.sunSamples ?? 0,
+        presetK: seedModel(zone.preset, zone.heatingType).k,
+        presetH: seedModel(zone.preset, zone.heatingType).H,
+        usable: !!learned,
+      },
+    };
+    this.publish(zone, snapshot);
+    return w.pendingMs;
+  }
+
+  private publish(zone: ZoneConfig, snapshot: ZoneSnapshot): void {
+    this.snapshots.set(zone.id, snapshot);
+    try {
+      this.roomSinks.get(zone.id)?.update(snapshot);
+    } catch (err) {
+      this.d.log(`[director] room device update failed: ${(err as Error).message}`);
+    }
+  }
+
+
+  // ───────────────────────── snapshots and estimates ─────────────────────────
+
+  disabledSnapshot(z: ZoneConfig): ZoneSnapshot {
+    const lang = this.d.getLang();
+    return {
+      id: z.id,
+      name: z.name,
+      enabled: false,
+      target: null,
+      state: 'disabled',
+      stateLabel: stateLabel(lang, 'disabled'),
+      modeChoice: 'auto',
+      zoneMode: null,
+      reasonShort: t(lang, 'reason.disabled'),
+      calcFormula: null,
+      calcLines: [],
+      reasonFull: [t(lang, 'reason.disabled')],
+      warnings: [],
+      roomTemp: null,
+      thermostats: [],
+      learned: null,
+    };
+  }
+
+  private zoneHeating(devs: DeviceInfo[]): boolean | null {
+    const signals = devs.map((d) => heatingSignal(d.capabilities, d.values)).filter((x): x is boolean => x !== null);
+    if (!signals.length) return null;
+    return signals.some(Boolean);
+  }
+
+  /**
+   * Electricity (kW) that lowering this room can free.
+   * 1. Thermostats that measure their own power: the measurement is used as it is (already electricity, no COP).
+   * 2. Otherwise an estimate: the room's heat output (nominal) as electricity, i.e. divided by the heat pump COP for
+   *    water floors, 1:1 for electric floors; without a nominal value a share of the heating plant's power or a default.
+   *    A room that is known not to be calling for heat frees little right now.
+   */
+  private estimateKw(zone: ZoneConfig): number {
+    const gw = this.d.gateway;
+    const devs = zone.thermostats.filter((t) => t.enabled).map((t) => gw.getDevice(t.deviceId)).filter((d): d is DeviceInfo => !!d && d.available);
+    const measuredW = devs.reduce((s, d) => s + (typeof d.values.measure_power === 'number' ? (d.values.measure_power as number) : 0), 0);
+    if (measuredW > 50) return measuredW / 1000;
+    const nominal = zone.shed.nominalKw;
+    const idle = this.zoneHeating(devs) === false;
+    let full: number;
+    if (zone.heatingType === 'electric') {
+      full = nominal ?? 1;
+    } else if (zone.heatingType === 'hydronic') {
+      // Water floors draw power at the heat pump, not in the room: closing a loop lowers the pump's power
+      // later, once it no longer has to heat that room.
+      if (nominal !== null) full = nominal / Math.max(1, this.d.getConfig().savings.copHydronic);
+      else {
+        const plantId = this.d.getConfig().capacity.plantDeviceId;
+        const plant = plantId ? gw.getDevice(plantId) : undefined;
+        const plantKw = plant && typeof plant.values.measure_power === 'number' ? (plant.values.measure_power as number) / 1000 : 0;
+        const hydronic = this.d.getConfig().zones.filter((z) => z.enabled && z.heatingType === 'hydronic');
+        const callingForHeat = hydronic.filter((z) => this.zoneHeating(z.thermostats.map((t) => gw.getDevice(t.deviceId)).filter((d): d is DeviceInfo => !!d)) === true).length;
+        full = plantKw > 0.3 ? plantKw / Math.max(1, callingForHeat || hydronic.length) : 0.4;
+      }
+    } else {
+      full = nominal ?? 0.5;
+    }
+    return idle ? full * 0.3 : full;
+  }
+}

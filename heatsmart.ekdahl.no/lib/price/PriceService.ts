@@ -1,4 +1,4 @@
-import { JsonFetcher } from '../climate/met';
+import { JsonFetcher, USER_AGENT } from '../climate/met';
 import { localParts } from '../time';
 import { PriceConfig, PriceLevel } from '../types';
 
@@ -53,6 +53,8 @@ function percentile(sorted: number[], q: number): number {
  */
 export class PriceService {
   private slots: PriceSlot[] = [];
+  /** the price zone the stored slots are for (null = saved before this was kept: taken to be the current one) */
+  private slotsZone: string | null = null;
   private tried = new Map<string, number>();
 
   constructor(
@@ -67,7 +69,10 @@ export class PriceService {
     },
   ) {
     const raw = deps.store.get(deps.storeKey) as any;
-    if (raw && Array.isArray(raw.slots)) this.slots = raw.slots.filter((s: any) => Number.isFinite(s?.start) && Number.isFinite(s?.end) && Number.isFinite(s?.nok));
+    if (raw && Array.isArray(raw.slots)) {
+      this.slots = raw.slots.filter((s: any) => Number.isFinite(s?.start) && Number.isFinite(s?.end) && Number.isFinite(s?.nok));
+      this.slotsZone = typeof raw.zone === 'string' ? raw.zone : null;
+    }
   }
 
   private now(): number {
@@ -79,6 +84,13 @@ export class PriceService {
     const cfg = this.deps.getConfig();
     if (cfg.type !== 'spot') return;
     const now = this.now();
+    // another price zone has other prices: what was fetched for the old one must not stand in for today's
+    if (this.slotsZone !== null && this.slotsZone !== cfg.zone) {
+      this.slots = [];
+      this.slotsZone = null;
+      this.tried.clear();
+      this.deps.store.set(this.deps.storeKey, { slots: [], zone: cfg.zone });
+    }
     const tz = this.deps.getTimezone();
     const p = localParts(now, tz);
     const days = [{ y: p.year, m: p.month, d: p.day, offset: 0 }];
@@ -95,10 +107,11 @@ export class PriceService {
       if (now - (this.tried.get(key) ?? 0) < RETRY_MS) continue;
       this.tried.set(key, now);
       try {
-        const json = await this.deps.fetchJson(priceUrl(day.y, day.m, day.d, cfg.zone), { Accept: 'application/json' });
+        const json = await this.deps.fetchJson(priceUrl(day.y, day.m, day.d, cfg.zone), { 'User-Agent': USER_AGENT, Accept: 'application/json' });
         const parsed = parsePriceSlots(json);
         if (parsed.length) {
           this.slots = this.slots.filter((s) => !parsed.some((n) => n.start === s.start)).concat(parsed).sort((a, b) => a.start - b.start);
+          this.slotsZone = cfg.zone;
           changed = true;
         }
       } catch (err) {
@@ -108,7 +121,7 @@ export class PriceService {
     if (changed) {
       const cutoff = now - 3 * 86400000;
       this.slots = this.slots.filter((s) => s.end > cutoff);
-      this.deps.store.set(this.deps.storeKey, { slots: this.slots });
+      this.deps.store.set(this.deps.storeKey, { slots: this.slots, zone: this.slotsZone });
     }
   }
 

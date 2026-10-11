@@ -254,7 +254,8 @@ export type ReasonCode =
   | 'warn.noThermostat'
   | 'warn.thermostatUnavailable'
   | 'warn.deviceUnavailable'
-  | 'warn.motionStuck';
+  | 'warn.motionStuck'
+  | 'warn.windowLong';
 
 export interface Reason {
   code: ReasonCode;

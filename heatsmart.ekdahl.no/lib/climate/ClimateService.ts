@@ -1,6 +1,6 @@
 import { DeviceGateway } from '../gateway/DeviceGateway';
 import { ClimateConfig } from '../types';
-import { JsonFetcher, MetForecast, parseMetForecast } from './met';
+import { forecastMaxFrom, forecastTempAt, JsonFetcher, MetForecast, parseMetForecast, USER_AGENT } from './met';
 
 export interface OutdoorState {
   temp: number | null;
@@ -19,7 +19,6 @@ const SENSOR_MAX_AGE_MS = 3 * 3600000;
 const FORECAST_REFRESH_MS = 60 * 60000;
 const SMOOTH_TAU_MS = 30 * 60000;
 const HISTORY_HOURS = 24 * 7;
-const USER_AGENT = 'no.ekdahl.heatsmart/0.1 https://homey.app/a/no.ekdahl.heatsmart';
 
 /** Outdoor temperature (sensor with staleness fallback to MET), smoothing, 7-day mean and forecast. */
 export class ClimateService {
@@ -61,9 +60,10 @@ export class ClimateService {
     if (sensorTemp.value !== null) {
       raw = sensorTemp.value;
       source = 'sensor';
-    } else if (cfg.useForecast && this.forecast && now - this.forecast.fetchedAt < 4 * 3600000 && this.forecast.currentTemp !== null) {
-      raw = this.forecast.currentTemp;
-      source = 'forecast';
+    } else if (cfg.useForecast && this.forecast && now - this.forecast.fetchedAt < 4 * 3600000) {
+      // the forecast for this hour, not the temperature at the time it was fetched
+      raw = forecastTempAt(this.forecast, now);
+      if (raw !== null) source = 'forecast';
     }
 
     if (raw !== null) {
@@ -113,7 +113,8 @@ export class ClimateService {
     const loc = this.deps.getLocation();
     if (!loc) return;
     try {
-      const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${loc.lat.toFixed(3)}&lon=${loc.lon.toFixed(3)}`;
+      // two decimals (about a kilometre) is plenty for a forecast and does not tell the service which house it is
+      const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${loc.lat.toFixed(2)}&lon=${loc.lon.toFixed(2)}`;
       const json = await this.deps.fetchJson(url, { 'User-Agent': USER_AGENT, Accept: 'application/json' });
       const parsed = parseMetForecast(json, this.now());
       if (parsed) this.forecast = parsed;
@@ -127,6 +128,7 @@ export class ClimateService {
   }
 
   getForecastMax(): number | null {
-    return this.forecast && this.now() - this.forecast.fetchedAt < 6 * 3600000 ? this.forecast.maxNext10h : null;
+    if (!this.forecast || this.now() - this.forecast.fetchedAt >= 6 * 3600000) return null;
+    return this.forecast.series ? forecastMaxFrom(this.forecast, this.now()) : this.forecast.maxNext10h;
   }
 }

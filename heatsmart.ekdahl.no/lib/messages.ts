@@ -55,6 +55,7 @@ export const RUNTIME_MESSAGES: Messages = {
   'reason.warn.noThermostat': { en: 'No thermostat is set up for this room', no: 'Ingen termostat er satt opp for dette rommet' },
   'reason.warn.thermostatUnavailable': { en: 'The thermostat is not responding: {names}', no: 'Termostaten svarer ikke: {names}' },
   'reason.warn.motionStuck': { en: 'Motion sensor {name} looks stuck (reported motion since {since}) and is ignored', no: 'Bevegelsessensoren {name} ser fastlåst ut (har meldt bevegelse siden {since}) og ignoreres' },
+  'reason.warn.windowLong': { en: 'A window or door has been reported open since {since}, so the room is held at {temp} °C. If it is closed, the sensor may be stuck', no: 'Et vindu eller en dør har vært meldt åpen siden {since}, så rommet holdes på {temp} °C. Er det lukket, kan sensoren ha satt seg fast' },
   'reason.warn.deviceUnavailable': { en: '{name} is unavailable', no: '{name} er utilgjengelig' },
 
   'mode.auto': { en: 'Auto', no: 'Auto' },
@@ -111,6 +112,7 @@ export const RUNTIME_MESSAGES: Messages = {
   'heater.on.restore': { en: 'On since {time}: the expected hour average fell to {avg} kW (limit {limit} kW)', no: 'På siden {time}: timesnittet ventes nå å bli {avg} kW (grense {limit} kW)' },
   'heater.on.maxTime': { en: 'On since {time}: it had been off for the longest allowed time ({max} min)', no: 'På siden {time}: den hadde vært av så lenge som tillatt ({max} min)' },
   'heater.on.inactive': { en: 'On since {time}: the power guard is not active', no: 'På siden {time}: effektvakten er ikke aktiv' },
+  'heater.on.stopped': { en: 'On since {time}: HeatSmart was stopped (an update or a restart), so the switch was turned back on', no: 'På siden {time}: HeatSmart ble stoppet (en oppdatering eller omstart), så bryteren ble slått på igjen' },
   'heater.onWait': { en: 'It was off for {min} min, so it stays on until {time} before it can be switched off again', no: 'Den var av i {min} min, så den står på til kl. {time} før den kan slås av igjen' },
   'heater.onReady': { en: 'It can be switched off again if the power goes over the limit', no: 'Den kan slås av igjen hvis effekten går over grensen' },
   'heater.log.off': { en: '{name}: switched off. The house draws {now} kW, expected hour average {avg} kW, limit {limit} kW', no: '{name}: slått av. Huset bruker {now} kW, timesnitt ventet {avg} kW, grense {limit} kW' },

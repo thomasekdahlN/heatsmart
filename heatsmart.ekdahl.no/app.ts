@@ -6,12 +6,13 @@ import { httpsJson } from './lib/climate/met';
 import { defaultPrice, SETTINGS_KEYS } from './lib/config';
 import { Director, DirectorEvent } from './lib/Director';
 import { HomeyApiGateway } from './lib/gateway/HomeyApiGateway';
+import { fileBlobStorage } from './lib/learning/fileStorage';
 import { LearningService } from './lib/learning/LearningService';
 import { PriceService } from './lib/price/PriceService';
 import { SolarService } from './lib/solar/SolarService';
 import { normalizeLang, t } from './lib/i18n';
 import { Lang, Mode, ZoneModeChoice } from './lib/types';
-import { localParts, parseHHMM, zonedToUtc } from './lib/time';
+import { addDays, localParts, parseHHMM, zonedToUtc } from './lib/time';
 
 /** Room choice in flow actions that means every enabled room. */
 const ALL_ROOMS = '*';
@@ -97,14 +98,7 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       log: (m) => this.log(m),
       onStatusChange: (status, error) => this.director?.solarStatusChanged(status, error),
     });
-    const learning = new LearningService(
-      {
-        read: () => (fs.existsSync(learningFile) ? fs.readFileSync(learningFile, 'utf8') : null),
-        write: (data) => fs.writeFileSync(learningFile, data),
-      },
-      Date.now,
-      (m) => this.log(m),
-    );
+    const learning = new LearningService(fileBlobStorage(learningFile, (m) => this.log(m)), Date.now, (m) => this.log(m));
     this.director = new Director({
       store: this.homey.settings,
       gateway,
@@ -126,7 +120,11 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     this.registerFlowCards(this.director);
     await this.createTokens();
     // return quickly: the settings page and devices must be reachable while the first evaluation runs
-    await this.director.start(true);
+    try {
+      await this.director.start(true);
+    } catch (err) {
+      this.log(`[start] ${(err as Error).message}`); // the devices and the settings page must still get their answer
+    }
     this.resolveDirector(this.director);
     this.log('HeatSmart started');
   }
@@ -210,7 +208,8 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       director
         .getConfig()
         .zones.filter((z) => z.thermostats.length > 0 && z.name.toLowerCase().includes((query ?? '').toLowerCase()))
-        .map((z) => ({ id: z.id, name: z.name }));
+        .map((z) => ({ id: z.id, name: z.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, this.getLang() === 'no' ? 'nb-NO' : 'en-GB', { numeric: true, sensitivity: 'base' }));
     // actions that change a room can also address every enabled room at once
     const allRooms = (): AutocompleteItem => ({ id: ALL_ROOMS, name: this.homey.i18n.getLanguage() === 'no' ? 'Alle rom' : 'All rooms' });
     const zoneOrAllAutocomplete = async (query: string): Promise<AutocompleteItem[]> => {
@@ -277,14 +276,14 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
         const now = Date.now();
         const p = localParts(now, tz);
         let at = zonedToUtc(p.year, p.month, p.day, Math.floor(minutes / 60), minutes % 60, tz);
-        if (at <= now) at += 24 * 3600000;
+        if (at <= now) {
+          // tomorrow at the same clock time (a day is 23 or 25 hours long when the clock changes)
+          const next = addDays(p.year, p.month, p.day, 1);
+          at = zonedToUtc(next.year, next.month, next.day, Math.floor(minutes / 60), minutes % 60, tz);
+        }
         return director.setArrival(args.zone.id, at);
       });
       card.registerArgumentAutocompleteListener('zone', zoneAutocomplete);
-    });
-    guard('dry_run', () => {
-      // dry-run no longer exists; the card is hidden and any old flow that still uses it sees "not in dry-run"
-      this.homey.flow.getConditionCard('dry_run').registerRunListener(async () => false);
     });
     guard('capacity_shedding_active', () => {
       this.homey.flow.getConditionCard('capacity_shedding_active').registerRunListener(async () => director.getCapacity().shedRooms.length > 0);

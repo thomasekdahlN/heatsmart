@@ -217,7 +217,7 @@ npm run docs            # copy the user guide from lib/help.ts into the README f
 node scripts/graphics.mjs   # draw the app and device images from design/*.svg (needs Chrome and ImageMagick)
 ```
 
-Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English and Norwegian.
+Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together) with its parts in `lib/director/` (rooms, presence, heaters, device reconciler, discovery, exports), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English and Norwegian.
 
 See `docs/STORE.md` for store notes and the permission justification.
 

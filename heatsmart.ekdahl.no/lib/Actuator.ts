@@ -14,13 +14,21 @@ export interface ApplyResult {
   skipped: Array<{ deviceId: string; reason: 'in-sync' | 'rate-limited' | 'hysteresis' | 'unavailable' | 'error' }>;
 }
 
-const MIN_INTERVAL_MS = 10 * 60000;
-const HYSTERESIS = 0.5;
-const ECHO_WINDOW_MS = 60000;
+const MIN_INTERVAL_MS = 30 * 60000;
+/** the same value again (a thermostat that rounds it elsewhere or reports late) is not worth repeating sooner than this */
+const REPEAT_INTERVAL_MS = 2 * 3600000;
+/** a slow drift must move the wanted value this far from what the thermostat holds (stops flipping around a rounding edge) */
+const HYSTERESIS = 0.4;
+/** a change of at least this much (a table step, a mode change) is never held back by the rate limit */
+const BIG_CHANGE = 1;
+/** A thermostat that wakes up only now and then (battery, Zigbee, Z-Wave) can report a write minutes later, after the next one went out. */
+const ECHO_WINDOW_MS = 5 * 60000;
 
 /** Writes target temperatures to the real thermostats: rounding, hysteresis, rate limiting, restore. */
 export class Actuator {
   private failedUntil = new Map<string, number>();
+  /** every value written in the last ECHO_WINDOW_MS per device (memory only): any of them may come back as a late report */
+  private recent = new Map<string, Array<{ value: number; at: number }>>();
 
   constructor(
     private readonly gateway: DeviceGateway,
@@ -29,7 +37,10 @@ export class Actuator {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** `urgent` bypasses hysteresis and rate limit (state changes, manual input, windows). */
+  /**
+   * `urgent` bypasses hysteresis and rate limit (state changes, manual input, windows). Slow drifts of the target
+   * (weather, sun, price) are held back until they have moved HYSTERESIS and the last write is MIN_INTERVAL old.
+   */
   async apply(zone: ZoneConfig, desired: number, urgent: boolean): Promise<ApplyResult> {
     const result: ApplyResult = { wrote: 0, skipped: [] };
     for (const ref of zone.thermostats) {
@@ -53,11 +64,13 @@ export class Actuator {
       }
       const last = this.rt.lastWrite[ref.deviceId];
       if (!urgent) {
-        if (diff < HYSTERESIS) {
+        const rawDiff = typeof current === 'number' ? Math.abs(current - desired) : Infinity;
+        if (rawDiff < HYSTERESIS - 1e-6) {
           result.skipped.push({ deviceId: ref.deviceId, reason: 'hysteresis' });
           continue;
         }
-        if (last && this.now() - last.at < MIN_INTERVAL_MS) {
+        const wait = last && Math.abs(last.value - target) < 0.01 ? REPEAT_INTERVAL_MS : diff < BIG_CHANGE ? MIN_INTERVAL_MS : 0;
+        if (last && this.now() - last.at < wait) {
           result.skipped.push({ deviceId: ref.deviceId, reason: 'rate-limited' });
           continue;
         }
@@ -66,6 +79,7 @@ export class Actuator {
       try {
         await this.gateway.setCapability(ref.deviceId, 'target_temperature', target);
         this.rt.lastWrite[ref.deviceId] = { value: target, at: this.now() };
+        this.remember(ref.deviceId, target);
         result.wrote++;
       } catch (err) {
         this.failedUntil.set(ref.deviceId, this.now() + 5 * 60000); // do not hammer an unreachable thermostat
@@ -76,10 +90,19 @@ export class Actuator {
     return result;
   }
 
-  /** True if the value is (close to) what we ourselves just wrote, i.e. the echo of our own change. */
+  private remember(deviceId: string, value: number): void {
+    const now = this.now();
+    const kept = (this.recent.get(deviceId) ?? []).filter((w) => now - w.at < ECHO_WINDOW_MS);
+    kept.push({ value, at: now });
+    this.recent.set(deviceId, kept);
+  }
+
+  /** True if the value is (close to) something we ourselves wrote a moment ago, i.e. the echo of our own change. */
   isEcho(deviceId: string, value: number): boolean {
-    const last = this.rt.lastWrite[deviceId];
-    return !!last && Math.abs(last.value - value) < 0.26 && this.now() - last.at < ECHO_WINDOW_MS;
+    const now = this.now();
+    if ((this.recent.get(deviceId) ?? []).some((w) => Math.abs(w.value - value) < 0.26 && now - w.at < ECHO_WINDOW_MS)) return true;
+    const last = this.rt.lastWrite[deviceId]; // written before the app (re)started: only memory of the very last one
+    return !!last && Math.abs(last.value - value) < 0.26 && now - last.at < ECHO_WINDOW_MS;
   }
 
   /** Puts the thermostats back to what the user had before HeatSmart took over. */
@@ -94,6 +117,7 @@ export class Actuator {
       }
       delete this.rt.originals[ref.deviceId];
       delete this.rt.lastWrite[ref.deviceId];
+      this.recent.delete(ref.deviceId);
     }
   }
 }
