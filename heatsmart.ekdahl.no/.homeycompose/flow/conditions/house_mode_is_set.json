@@ -1,15 +1,18 @@
 {
   "title": {
     "en": "House mode is set to",
-    "no": "Husmodus er satt til"
+    "no": "Husmodus er satt til",
+    "nl": "Huismodus is ingesteld op"
   },
   "titleFormatted": {
     "en": "House mode !{{is|is not}} set to [[choice]]",
-    "no": "Husmodus !{{er|er ikke}} satt til [[choice]]"
+    "no": "Husmodus !{{er|er ikke}} satt til [[choice]]",
+    "nl": "Huismodus !{{is|is niet}} ingesteld op [[choice]]"
   },
   "hint": {
     "en": "What was chosen for the house (button, flow or the house device). Auto means nobody has chosen and the people decide. To ask what the house is right now, use \"House is\".",
-    "no": "Hva som er valgt for huset (knapp, flow eller husenheten). Auto betyr at ingen har valgt og personene bestemmer. For å spørre hva huset er akkurat nå, bruk «Huset er»."
+    "no": "Hva som er valgt for huset (knapp, flow eller husenheten). Auto betyr at ingen har valgt og personene bestemmer. For å spørre hva huset er akkurat nå, bruk «Huset er».",
+    "nl": "Wat voor het huis is gekozen (knop, flow of het huisapparaat). Auto betekent dat niemand heeft gekozen en de personen beslissen. Om te vragen wat het huis nu is, gebruik je \"Het huis is\"."
   },
   "args": [
     {
@@ -20,28 +23,32 @@
           "id": "auto",
           "label": {
             "en": "auto (decided by the people)",
-            "no": "auto (avgjort av personene)"
+            "no": "auto (avgjort av personene)",
+            "nl": "auto (bepaald door de personen)"
           }
         },
         {
           "id": "home",
           "label": {
             "en": "home",
-            "no": "hjemme"
+            "no": "hjemme",
+            "nl": "thuis"
           }
         },
         {
           "id": "away",
           "label": {
             "en": "away",
-            "no": "borte"
+            "no": "borte",
+            "nl": "weg"
           }
         },
         {
           "id": "holiday",
           "label": {
             "en": "holiday",
-            "no": "ferie"
+            "no": "ferie",
+            "nl": "vakantie"
           }
         }
       ]

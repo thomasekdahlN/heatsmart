@@ -13,7 +13,7 @@ interface HelpSection {
 export const HELP: HelpSection[] = [
   {
     id: 'how',
-    title: { en: 'How HeatSmart works', no: 'Slik virker HeatSmart' },
+    title: { en: 'How HeatSmart works', no: 'Slik virker HeatSmart', nl: 'Zo werkt HeatSmart' },
     body: {
       en: [
         'HeatSmart sits on top of the thermostats you already have and only sets their **target temperature**. It never switches heating on or off itself, with one exception: the heating element of a hot water tank, which it can switch off for a while to keep the house under the power limit (see "Hot water tank"). Every minute (and whenever something changes) it works out the right temperature for every room and explains why.',
@@ -31,11 +31,19 @@ export const HELP: HelpSection[] = [
         'Under «Hvorfor denne temperaturen?» regnes temperaturen ut som et **regnestykke**, én linje per steg: planen fra tabellen, så det været, prisen, effektgrensen eller et vindu la til eller trakk fra, og resultatet som settes på termostaten. Mildt vær senker planen og kaldt vær hever den, etter værkurven under Oppsett. Planen får navn etter det som avgjorde den: **Hjemme-plan**, **Borte-plan**, **Ferie-plan**, eller **Bevegelse-plan** for et rom som følger bevegelse (Borte-plan, ingen bevegelse når det ikke er noen). Bare det regnestykket ikke allerede sier står ved siden av, for eksempel hvem som er hjemme for et rom som følger personer, en husmodus du har satt selv, eller en modus du har valgt på rommet.',
         '**Oversikt** viser husmodus, hvem som er hjemme, strømsituasjonen, besparelser og varmtvannsberederen (tilstand og hvorfor), ett kort per rom med temperatur nå, ønsket temperatur og en kort årsak. Åpne «Hvorfor denne temperaturen?» for hele kjeden.',
       ],
+      nl: [
+        'HeatSmart ligt bovenop de thermostaten die je al hebt en stelt alleen hun **doeltemperatuur** in. Het schakelt de verwarming nooit zelf aan of uit, op één uitzondering na: het verwarmingselement van een warmwaterboiler, dat het een tijdje kan uitschakelen om het huis onder de vermogensgrens te houden (zie "Warmwaterboiler"). Elke minuut (en telkens als er iets verandert) bepaalt het de juiste temperatuur voor elke kamer en legt uit waarom.',
+        'De gewenste temperatuur begint bij wie er thuis is, de eigen tabel van de kamer voor het uur van de dag en het weer, en wordt daarna bijgesteld voor voorverwarmen vóór een aankomst, goedkope of dure stroom, open ramen, de vermogensgrens en alles wat je met de hand instelt.',
+        'HeatSmart verwarmt alleen. Is een kamer warmer dan gewenst, dan wordt ze gewoon niet verwarmd en dat wordt gemeld; er is geen koeling.',
+        'HeatSmart stuurt zo min mogelijk commando\'s naar een thermostaat, omdat veel thermostaten op batterijen werken en elk commando een beetje kost. Een **verandering van toestand** (iemand komt aan of vertrekt, voorverwarmen begint, een raam gaat open, de vermogensgrens grijpt in) en een **waarde die je zelf instelt** worden meteen verstuurd. Als de gewenste temperatuur slechts een beetje verschuift binnen dezelfde toestand (door het weer, de zon of de prijs), wordt dat tegengehouden tot het minstens **0,4 °C** afwijkt van wat de thermostaat aanhoudt en er **30 minuten** zijn verstreken sinds het laatste commando. Een verandering van **1 °C of meer**, zoals het volgende uur van de tabel, wacht nooit. De waarde wordt afgerond op de eigen stap van de thermostaat, een waarde die de thermostaat niet heeft overgenomen (bijvoorbeeld omdat hij alleen hele graden accepteert) wordt **2 uur** niet herhaald, en een thermostaat die niet antwoordt wordt 5 minuten met rust gelaten. Een thermostaat kan dus een paar tienden van een graad afwijken van het getal onder "Waarom deze temperatuur?" zonder dat er iets mis is.',
+        'Onder "Waarom deze temperatuur?" wordt de temperatuur uitgerekend als een **som**, één regel per stap: het plan uit de tabel, dan wat het weer, de prijs, de vermogensgrens of een raam erbij deed of eraf haalde, en het resultaat dat op de thermostaat wordt gezet. Zacht weer verlaagt het plan en koud weer verhoogt het, volgens de weercurve onder Instellingen. Het plan is vernoemd naar wat het bepaalde: **Thuisplan**, **Wegplan**, **Vakantieplan**, of **Bewegingsplan** voor een kamer die beweging volgt (Wegplan, geen beweging als die er niet is). Naast de som staat alleen wat de som nog niet zegt, bijvoorbeeld wie er thuis is voor een kamer die personen volgt, een huismodus die je zelf hebt ingesteld, of een modus die je op de kamer hebt gekozen.',
+        'Het **Overzicht** toont de huismodus, wie er thuis is, de vermogenssituatie, de besparing en de warmwaterboiler (toestand en waarom), en voor elke kamer een kaart met de temperatuur nu, de gewenste temperatuur en een korte reden. Open "Waarom deze temperatuur?" voor de hele keten.',
+      ],
     },
   },
   {
     id: 'people',
-    title: { en: 'People and the house mode', no: 'Personer og husmodus' },
+    title: { en: 'People and the house mode', no: 'Personer og husmodus', nl: 'Personen en de huismodus' },
     body: {
       en: [
         'Everyone you add under People counts for the house. A person gets their presence from a **Homey user**, a **presence device** (for example Smart Presence) or is **manual** (set on the People tab or from a flow, and it stays as set). **We recommend the Smart Presence app** (from the Homey App Store) to detect who is home: it makes one presence device per person, which HeatSmart reads directly together with when the person was last seen. A Homey user also works, but a presence device is the more reliable source. Smart Presence is slow to say that somebody has left, which is why the default "away after" time is only a quarter of an hour.',
@@ -49,11 +57,17 @@ export const HELP: HelpSection[] = [
         '**Husmodus** er den som er mest til stede: Hjemme slår Borte slår Ferie. Uten personer regnes huset som hjemme.',
         'Husknappene på Oversikt lar deg bestemme selv. Hjemme varer så mange timer som er satt (standard 6) og slutter når noen kommer; Borte og Ferie varer til du endrer. Auto gir avgjørelsen tilbake til personene. En fylt knapp er ditt valg; en knapp med ramme er det Auto har valgt.',
       ],
+      nl: [
+        'Iedereen die je onder Personen toevoegt telt mee voor het huis. Een persoon krijgt zijn aanwezigheid van een **Homey-gebruiker**, een **aanwezigheidsapparaat** (bijvoorbeeld Smart Presence) of is **handmatig** (ingesteld op het tabblad Personen of vanuit een flow, en blijft zoals ingesteld). **We raden de app Smart Presence aan** (uit de Homey App Store) om te herkennen wie er thuis is: die maakt één aanwezigheidsapparaat per persoon, dat HeatSmart direct uitleest samen met wanneer de persoon voor het laatst is gezien. Een Homey-gebruiker werkt ook, maar een aanwezigheidsapparaat is de betrouwbaardere bron. Smart Presence is traag met melden dat iemand is vertrokken, en daarom is de standaardtijd voor "weg na" slechts een kwartier.',
+        'Een persoon die vertrekt telt voor de tijd "weg na" (standaard 0,25 u) nog als thuis, zodat een kort tripje niet uitmaakt, daarna als **weg**. Na de tijd "vakantie na" (standaard 12 u) telt hij als **vakantie**. Een persoon van wie de bron geen meting heeft gegeven, blijft buiten beschouwing en wordt gemarkeerd.',
+        'De **huismodus** is de meest aanwezige persoon: Thuis wint van Weg wint van Vakantie. Zonder toegevoegde personen telt het huis als thuis.',
+        'Met de huisknoppen op het Overzicht bepaal je het zelf. Thuis duurt het ingestelde aantal uren (standaard 6) en eindigt wanneer iemand aankomt; Weg en Vakantie duren tot je ze wijzigt. Auto geeft de beslissing terug aan de personen. Een gevulde knop is jouw keuze; een omlijnde knop is wat Auto heeft gekozen.',
+      ],
     },
   },
   {
     id: 'visits',
-    title: { en: 'Visits: arrival and departure times', no: 'Opphold: ankomst og avreise' },
+    title: { en: 'Visits: arrival and departure times', no: 'Opphold: ankomst og avreise', nl: 'Verblijven: aankomst- en vertrektijden' },
     body: {
       en: [
         'Add a visit to a person when they come and go on a pattern, for example children who are with you every other week. A visit has an arrival (weekday and time) and a departure (weekday and time), and which weeks it applies to: every week, odd weeks or even weeks. The week number is the ISO week of the arrival.',
@@ -67,11 +81,17 @@ export const HELP: HelpSection[] = [
         'Datounntak legger til eller fjerner tilstedeværelse for en periode (for eksempel en ferieuke).',
         'Opphold brukes til å **forvarme** rommene som følger personen før ankomst. Selve tilstedeværelsen kommer alltid fra kilden.',
       ],
+      nl: [
+        'Voeg een verblijf toe aan een persoon wanneer die volgens een patroon komt en gaat, bijvoorbeeld kinderen die om de week bij je zijn. Een verblijf heeft een aankomst (weekdag en tijd) en een vertrek (weekdag en tijd), en de weken waarvoor het geldt: elke week, oneven weken of even weken. Het weeknummer is de ISO-week van de aankomst.',
+        'Het vertrek is de eerstvolgende passende weekdag en tijd na de aankomst. Aankomen zondag 19:00 in oneven weken en vertrekken zondag 19:00 betekent een verblijf van precies een week. De pagina toont de komende verblijven, zodat je het patroon kunt controleren.',
+        'Datumuitzonderingen voegen aanwezigheid toe of halen die weg voor een periode (bijvoorbeeld een vakantieweek).',
+        'Verblijven worden gebruikt om de kamers die de persoon volgen **voor te verwarmen** vóór de aankomst. De aanwezigheid zelf komt altijd van de bron.',
+      ],
     },
   },
   {
     id: 'rooms',
-    title: { en: 'Rooms and who they follow', no: 'Rom og hvem de følger' },
+    title: { en: 'Rooms and who they follow', no: 'Rom og hvem de følger', nl: 'Kamers en wie ze volgen' },
     body: {
       en: [
         'A room is a Homey zone with at least one thermostat placed directly in it. Add rooms under Rooms with **Add room**; **Remove room** stops HeatSmart controlling it and gives the thermostat its original temperature back, and the settings are kept if you add it again. Before you uninstall the app, remove the rooms (or switch them off): HeatSmart cannot tell an uninstall from a restart, so a thermostat that is lowered at that moment (an open window, the power limit) would otherwise stay at the lowered temperature. The same goes for a thermostat you switch off in a room: it gets its own temperature back at once.',
@@ -83,11 +103,16 @@ export const HELP: HelpSection[] = [
         'Hvert rom følger én regel: huset (standard), bestemte personer, minst N personer, **bevegelse i rommet**, eller **Alltid på** (tabellen for ukedag og helg uansett hvem som er hjemme, ingenting smart; se Temperaturer). Med bevegelsesregelen er rommet Hjemme så lenge det er bevegelse (pluss en holdetid) og ellers Borte, men bevegelse overstyrer aldri huset: når ingen er hjemme følger rommet huset.',
         'En bevegelsessensor som har meldt bevegelse i mer enn 30 minutter uten å slippe regnes som fastlåst. Den ignoreres, og for et rom som følger bevegelse merkes den med en advarsel på Oversikt og i romoppsettet, så du vet hvilken sensor du skal se på. Sensorer som ikke brukes meldes ikke.',
       ],
+      nl: [
+        'Een kamer is een Homey-zone met minstens één thermostaat die er rechtstreeks in staat. Voeg kamers toe onder Kamers met **Kamer toevoegen**; **Kamer verwijderen** laat HeatSmart de kamer niet meer aansturen en geeft de thermostaat zijn oorspronkelijke temperatuur terug, en de instellingen blijven bewaard als je de kamer opnieuw toevoegt. Verwijder de kamers (of zet ze uit) voordat je de app verwijdert: HeatSmart kan een verwijdering niet van een herstart onderscheiden, dus een thermostaat die op dat moment verlaagd is (door een open raam of de vermogensgrens) zou anders op de lage temperatuur blijven staan. Hetzelfde geldt voor een thermostaat die je in een kamer uitzet: die krijgt meteen zijn eigen temperatuur terug.',
+        'Elke kamer volgt één regel: het huis (standaard), bepaalde personen, minstens N personen, **beweging in de kamer**, of **Altijd aan** (de tabel voor weekdagen en weekend ongeacht wie er thuis is, niets slims; zie Temperaturen). Met de bewegingsregel is de kamer Thuis zolang er beweging is (plus een aanhoudtijd) en anders Weg, maar beweging wint nooit van het huis: als niemand thuis is, volgt de kamer het huis.',
+        'Een bewegingssensor die langer dan 30 minuten beweging heeft gemeld zonder los te laten, wordt als vast beschouwd. Hij wordt genegeerd en voor een kamer die beweging volgt wordt hij gemarkeerd met een waarschuwing op het Overzicht en in de kamerinstellingen, zodat je weet welke sensor je moet nakijken. Sensoren die niet worden gebruikt, worden niet gemeld.',
+      ],
     },
   },
   {
     id: 'temps',
-    title: { en: 'Temperatures', no: 'Temperaturer' },
+    title: { en: 'Temperatures', no: 'Temperaturer', nl: 'Temperaturen' },
     body: {
       en: [
         '**Home** has a temperature for each hour of the day, one table for weekdays (Mon–Fri) and one for weekends (Sat–Sun). **The hour in the table is when the room should be at that temperature, not when heating starts**: HeatSmart starts heating early enough to be there on time. The colours run from the coldest hour (blue) to the warmest (red). **Away** and **Holiday** are one temperature each for the whole period. Defaults: Home 21 °C by day and 19 °C at night, Away 17 °C, Holiday 12 °C.',
@@ -103,11 +128,18 @@ export const HELP: HelpSection[] = [
         '**Værkurven** (Oppsett) hever ønsket temperatur når det er kaldt ute og senker den når det er mildt, ut fra glattet utetemperatur. Sesongskiftet følger 7-dagers snitt. Borte, Ferie, Boost og Alltid på påvirkes ikke av været.',
         'Utetemperaturen kommer fra utesensoren du velger, med MET Norge-prognosen (dataene bak Yr) som reserve når sensoren mangler eller er eldre enn tre timer. Prognosen brukes også til høyeste temperatur de neste ti timene.',
       ],
+      nl: [
+        '**Thuis** heeft een temperatuur voor elk uur van de dag, één tabel voor weekdagen (ma–vr) en één voor weekenden (za–zo). **Het uur in de tabel is wanneer de kamer die temperatuur moet hebben, niet wanneer het verwarmen begint**: HeatSmart begint vroeg genoeg te verwarmen om er op tijd te zijn. De kleuren lopen van het koudste uur (blauw) tot het warmste (rood). **Weg** en **Vakantie** zijn elk één temperatuur voor de hele periode. Standaard: Thuis 21 °C overdag en 19 °C \'s nachts, Weg 17 °C, Vakantie 12 °C.',
+        'Elke kamer heeft een minimum en een maximum, en een temperatuur die wordt gebruikt zolang een raam open is.',
+        '**Altijd aan** is een keuze voor elke kamer onder **Wanneer moet deze kamer verwarmd worden?** in de kamerinstellingen (naast "Zolang het huis in gebruik is", "Wanneer bepaalde personen thuis zijn" en de andere). De kamer volgt dan haar Thuistabel van de dag, de weekdagtabel van maandag tot vrijdag en de weekendtabel op zaterdag en zondag, **ongeacht wie er thuis is**, en **verder niets: er is helemaal niets slims aan deze regel**. Er is geen voorverwarmen, geen weercurve, geen zon, geen prijsverschuiving, geen raamregel (een raam dat in de kamer opengaat verandert niets) en geen vermogensbewaking (de kamer wordt nooit verlaagd om onder de grens te blijven, en de bewaking rekent er niet op). Wat nog wel geldt is wat je zelf doet en de eigen grenzen van de kamer: een met de hand op de thermostaat ingestelde temperatuur wint voor zijn uren, een modusknop die je op de kamer indrukt (Thuis, Weg, Vakantie, Boost) wint voor zijn uren zoals bij elke regel, en het minimum en maximum van de kamer blijven gelden. Het is een instelling van de kamer, geen knop: het blijft staan tot je een andere regel kiest.',
+        'De **weercurve** (Instellingen) verhoogt de gewenste temperatuur wanneer het buiten koud is en verlaagt hem wanneer het zacht is, op basis van de afgevlakte buitentemperatuur. De seizoensverschuiving volgt het 7-daagse gemiddelde. Weg, Vakantie, Boost en Altijd aan worden niet door het weer veranderd.',
+        'De buitentemperatuur komt van de buitensensor die je kiest, met de voorspelling van MET Norway (de gegevens achter Yr) als reserve wanneer de sensor ontbreekt of ouder is dan drie uur. De voorspelling wordt ook gebruikt voor de warmste temperatuur van de komende tien uur.',
+      ],
     },
   },
   {
     id: 'storage',
-    title: { en: 'Thermal storage, preheating and learning', no: 'Varmelagring, forvarming og læring' },
+    title: { en: 'Thermal storage, preheating and learning', no: 'Varmelagring, forvarming og læring', nl: 'Warmteopslag, voorverwarmen en leren' },
     body: {
       en: [
         '**Thermal storage** says how slowly a room warms up and cools down. **High**: heavy floors such as concrete or tile. **Medium**: parquet on concrete or a light screed. **Low**: wood, laminate or vinyl. It is only the starting point: HeatSmart learns the real values for each room, and once a room has a month of its own data the learned values take over.',
@@ -135,11 +167,24 @@ export const HELP: HelpSection[] = [
         '**Alle grafer kan forstørres:** klikk på den (den lille «⤢» i hjørnet) for å åpne den stor. I den store visningen zoomer du med musehjulet eller to fingre (knappene + og − og tastene + og − gjør det samme), flytter deg langs tidsaksen ved å dra (eller med pilknappene og piltastene), og dobbeltklikker for å zoome inn på et sted. Tidene på aksen følger zoomen, fra hver dag for en uke ned til hvert tiende minutt. Hold pekeren (eller en finger) over grafen for å lese de nøyaktige verdiene for hver linje i det øyeblikket. **⇕** tilpasser høyden til det som vises, så en liten endring blir synlig; **⟲** viser alt igjen; Esc eller ✕ lukker. Dette gjelder alle grafer: pris, timesforbruk, romgrafene, modellgrafene og soloppvarmingsgrafene.',
         'Flate linjer er normalt: når rommet er på målet og varmen er av, går alt rett fram. Den gule stolpen viser når varme brukes, og læringen bruker den til å skille oppvarming fra nedkjøling. Under modellgrafen viser en ny graf hvor mange timer rommet trenger for å varmes opp til 21 °C etter utetemperatur, så du kan vurdere om modellen stemmer.',
       ],
+      nl: [
+        '**Warmteopslag** zegt hoe langzaam een kamer opwarmt en afkoelt. **Hoog**: zware vloeren zoals beton of tegels. **Gemiddeld**: parket op beton of een lichte dekvloer. **Laag**: hout, laminaat of vinyl. Het is slechts het beginpunt: HeatSmart leert de echte waarden van elke kamer, en zodra een kamer een maand eigen gegevens heeft, nemen de geleerde waarden het over.',
+        '**Voorverwarmen** begint vroeg genoeg zodat de kamer op tijd de gewenste temperatuur heeft, altijd en in elke kamer, zonder iets aan te hoeven zetten. Het geldt wanneer iemand aankomt (door een verblijf, een flow of "kom thuis") en wanneer de Thuistabel naar een hogere temperatuur stapt, bijvoorbeeld van 19 °C \'s nachts naar 21 °C om 06:00: HeatSmart kijkt tot 12 uur vooruit en begint wanneer het kamermodel zegt dat de kamer de resterende tijd nodig heeft, plus 10 % en 15 minuten. Een trage kamer (hoge warmteopslag) begint eerder dan een snelle, en een kamer die al warm genoeg is begint helemaal niet. De reden luidt "Voorverwarmen om warm te zijn om 06:00". Een kamer in **Altijd aan** verwarmt nooit voor: ze heeft de temperatuur van de tabel op het uur dat de tabel aangeeft, en niet eerder.',
+        '**Leren staat altijd aan en maakt deel uit van hoe elke kamer wordt aangestuurd; er is niets om aan te zetten.** HeatSmart leert hoe snel elke kamer opwarmt en afkoelt, uit de eigen temperatuur van de kamer, de gewenste temperatuur en de buitentemperatuur, en gebruikt wat het leert actief: voor het starttijdstip van elk voorverwarmen, voor het gebruiken van opgeslagen warmte bij dure stroom en voor de schattingen van de vermogensbewaking. Eén model per kamer, dT/dt = H·u − k·(T − buiten) + S·zon, waarbij T de kamertemperatuur is, u of de kamer verwarmt, H hoe snel ze opwarmt bij volle verwarming, k hoe snel ze warmte verliest en S hoeveel de zon de kamer verwarmt (alleen voor kamers met een richting, zie "De zon"). Elke vijf minuten legt HeatSmart de kamertemperatuur, de gewenste temperatuur, de buitentemperatuur en of er verwarmd wordt vast, en past het model elk uur opnieuw aan. Het model wordt gefit op een **schuivende maand**: de metingen van de laatste 30 dagen worden elke 5 minuten bewaard, en nieuwere gegevens tellen zwaarder (halfwaardetijd twee weken). Oudere metingen worden samengeperst tot één samenvatting per uur (temperatuur, doel, buitentemperatuur, hoeveel van het uur de verwarming aan was, en het zonlicht) en **vier maanden** bewaard in een rollend venster, samen met de uurlijkse zonnevoorspelling van dezelfde periode. Alles blijft op je Homey en neemt een paar megabyte in beslag. **Een kamer moet eerst een maand aan gegevens verzamelen.** De keuze voor warmteopslag wordt gebruikt tot de metingen 28 dagen beslaan en minstens 48 uur met de verwarming aan en 48 uur met de verwarming uit bevatten, op minstens 10 verschillende dagen elk: een week is het weer en de gewoonten van één week en zegt te weinig over de kamer. De kamerinstellingen tonen hoe ver ze is ("Gegevens verzamelen: 12 van 28 dagen"). Daarna blijft het venster schuiven en volgt het model de kamer en de seizoenen. Als de laatste maand niet meer genoeg van beide soorten bevat (een warme zomer zonder verwarming), blijft het laatste goede model gelden tot een maand die dat wel heeft het vervangt.',
+        'De grafieken van een kamer (**Laatste 24 uur**, en **Wat de kamer heeft geleerd** over 48 uur) tekenen deze lijnen:',
+        '- **Kamer** (doorgetrokken lijn): de gemeten temperatuur.',
+        '- **Doel** (gestippeld blauw): de temperatuur die HeatSmart op de thermostaat heeft ingesteld.',
+        '- **Buiten** (dun grijs): de buitentemperatuur.',
+        '- **Model** (gestippeld paars, 48-uursgrafiek): wat het kamermodel voorspelde uit de verwarming en de buitentemperatuur, elke 3 uur opnieuw gestart vanaf de echte temperatuur. Hoe dichter het de doorgetrokken lijn volgt, hoe beter het model.',
+        '- **Verwarming aan** (de gele balk onderaan): de perioden waarin de kamer om warmte vraagt. Het komt van het eigen signaal van de thermostaat als die er een heeft (zijn aan/uit- of verwarmingstoestand, of een vloerthermostaat die stroom verbruikt). Geeft de thermostaat geen signaal, dan telt een periode als verwarming aan wanneer de kamer meer dan 0,3 °C onder het doel zit. Het meet niet hoeveel warmte wordt geleverd, alleen of er warmte gewenst is.',
+        '**Elke grafiek kan worden vergroot:** klik erop (de kleine "⤢" in de hoek) om hem groot te openen. In de grote weergave zoom je met het muiswiel of twee vingers (de knoppen + en − en de toetsen + en − doen hetzelfde), verplaats je langs de tijdas door te slepen (of met de pijlknoppen en -toetsen), en dubbelklik je om in te zoomen op een plek. De tijden op de as volgen de zoom, van elke dag voor een week tot elke tien minuten. Houd de aanwijzer (of een vinger) boven de grafiek om de exacte waarden van elke lijn op dat moment te lezen. **⇕** past de hoogte aan op wat getoond wordt, zodat een kleine verandering zichtbaar wordt; **⟲** toont weer alles; Esc of ✕ sluit. Dit geldt voor alle grafieken: prijs, vermogen per uur, de kamergrafieken, de modelgrafieken en de grafieken voor zonneverwarming.',
+        'Vlakke lijnen zijn normaal: wanneer de kamer op het doel zit en de verwarming uit is, loopt alles recht. De gele balk toont wanneer warmte wordt gebruikt, en het leren gebruikt die om verwarmen van afkoelen te onderscheiden. Onder de modelgrafiek toont een tweede grafiek hoeveel uur de kamer nodig heeft om op te warmen tot 21 °C per buitentemperatuur, zodat je kunt beoordelen of het model klopt.',
+      ],
     },
   },
   {
     id: 'sun',
-    title: { en: 'The sun', no: 'Sola' },
+    title: { en: 'The sun', no: 'Sola', nl: 'De zon' },
     body: {
       en: [
         'Sunshine through the windows can heat a room for free, and how much depends on which way the windows face. Under **Window direction (sun)** in a room\'s settings you choose north, north-east, east, south-east, south, south-west, west or north-west. A room with no direction chosen leaves the sun out, exactly as before.',
@@ -159,11 +204,20 @@ export const HELP: HelpSection[] = [
         '- **Sola gjør jobben:** når prognosen og modellen sier at sola vil løfte rommet over målet de neste tre timene, senkes målet like mye (maks 1 °C), så varmen ikke brukes når sola er i ferd med å ta jobben. Årsaken står som «Sol på vei: trenger ikke mer varme», og regnestykket viser den som en linje. Den brukes bare i Hjemme-modus, aldri i Boost, Borte eller Ferie.',
         'Solprognosen hentes **høyst hver 6. time**, også på tvers av omstarter, og bare når minst ett rom har en retning. Bare omtrentlig posisjon (to desimaler) sendes. **Kan ikke prognosen hentes, kjører HeatSmart akkurat som uten den**: ingenting endres i oppvarmingen, en advarsel vises på Oversikt, Loggen sier det og du får en beskjed. Den prøver igjen etter 6 timer og sier fra når den er tilbake.',
       ],
+      nl: [
+        'Zonlicht door de ramen kan een kamer gratis verwarmen, en hoeveel hangt af van de richting waarin de ramen staan. Onder **Raamrichting (zon)** in de instellingen van een kamer kies je noord, noordoost, oost, zuidoost, zuid, zuidwest, west of noordwest. Een kamer zonder gekozen richting laat de zon buiten beschouwing, precies zoals voorheen.',
+        'Voor kamers met een richting haalt HeatSmart een uurlijkse **zonnevoorspelling** op (direct en diffuus zonlicht, van Open-Meteo, waarvoor geen account nodig is) en berekent hoeveel daarvan de ramen van die kamer bereikt, uit waar de zon elk uur aan de hemel staat. Het kamermodel krijgt dan één term erbij: hoeveel graden per uur volle zon op de ramen **deze** kamer verwarmt. Die wordt geleerd uit de eigen geschiedenis van de kamer, net als de rest van het model, en begint op nul. Hij wordt pas gebruikt zodra de kamer een eigen model heeft en minstens 60 uur zon op de ramen, verdeeld over minstens 14 verschillende dagen; in een donkere winter kan dat even duren, en tot die tijd draait de kamer zoals zonder de zon.',
+        'Om te zien wat een kamer over de zon heeft geleerd, open je de kamer onder Kamers: **Zonneverwarming** toont twee grafieken van de laatste 7 dagen. De eerste speelt het kamermodel opnieuw af op de echte buitentemperatuur en het echte zonlicht, één keer met de zon die de kamer heeft geleerd en één keer zonder, tegenover de temperatuur die is gemeten; gele balken onderaan zijn het zonlicht op de ramen, en de gemiddelde afwijking van elke modellijn staat eronder. Ligt de lijn met zon dichter bij de gemeten lijn, dan heeft de kamer iets waars over de zon geleerd. De tweede grafiek toont, per sterkte van het zonlicht, hoeveel graden per uur de kamer meer opwarmde dan het model zonder zon verklaart, tegenover de rechte lijn die de geleerde zonneterm tekent. Kamers zonder richting tonen dit helemaal niet; een kamer die nog niet genoeg zon heeft gezien, zegt wat er ontbreekt.',
+        'Wanneer de kamer heeft geleerd hoe de zon haar verwarmt, gebruikt HeatSmart de voorspelling op twee manieren:',
+        '- **Voorverwarmen** wordt uur voor uur gesimuleerd met de zon die eraan komt, zodat een kamer die de zon gaat verwarmen later begint te verwarmen.',
+        '- **De zon doet het werk:** wanneer de voorspelling en het model zeggen dat de zon de kamer binnen de komende drie uur boven haar doel tilt, wordt het doel met dat verschil verlaagd (hooguit 1 °C), zodat de verwarming niet wordt gebruikt wanneer de zon de klus bijna klaart. De reden luidt "Zon op komst: geen extra warmte nodig" en de som toont het als een regel. Het wordt alleen gebruikt in de Thuismodus, nooit bij Boost, Weg of Vakantie.',
+        'De zonnevoorspelling wordt **hooguit één keer per 6 uur** opgehaald, ook over herstarts heen, en alleen wanneer minstens één kamer een richting heeft. Alleen je geschatte positie (twee decimalen) wordt verstuurd. **Kan de voorspelling niet worden opgehaald, dan draait HeatSmart precies zoals zonder**: er verandert niets aan de verwarming, er verschijnt een waarschuwing op het Overzicht, het Logboek meldt het en je krijgt een melding. Na 6 uur probeert het opnieuw en meldt wanneer het terug is.',
+      ],
     },
   },
   {
     id: 'windows',
-    title: { en: 'Windows and doors', no: 'Vinduer og dører' },
+    title: { en: 'Windows and doors', no: 'Vinduer og dører', nl: 'Ramen en deuren' },
     body: {
       en: [
         'Pick what each contact sensor in a room is: window, exterior door or interior door. Interior doors are ignored. When a window or exterior door has been open for the open delay (default 120 s) the room is lowered to its window temperature (default 12 °C), and restored after it has been closed for the close delay. A room in **Always on** is not lowered by an open window.',
@@ -187,11 +241,22 @@ export const HELP: HelpSection[] = [
         'Rommet behandles da som et rom med åpent vindu: det senkes til vindustemperaturen. Vinduet regnes som lukket igjen når temperaturen er **minst 0,5 °C opp fra bunnen**, eller senest etter 30 minutter. Etter det hviler deteksjonen i 30 minutter, så rommet ikke svinger fram og tilbake.',
         'Årsaken og loggen sier hvor stort fallet var, for eksempel «Åpent vindu (temperaturen falt 1,2° på 4 min)». Får du falske alarmer eller vindu som ikke oppdages, se på størrelsen på fallet i loggen, eller legg til en vindussensor i rommet: en sensor vinner alltid over gjetningen.',
       ],
+      nl: [
+        'Kies wat elke contactsensor in een kamer is: raam, buitendeur of binnendeur. Binnendeuren worden genegeerd. Wanneer een raam of buitendeur gedurende de reactietijd (standaard 120 s) open is geweest, wordt de kamer verlaagd naar haar raamtemperatuur (standaard 12 °C), en hersteld nadat het gedurende de hersteltijd gesloten is geweest. Een kamer in **Altijd aan** wordt niet verlaagd door een open raam.',
+        '**Kamers zonder raam- of buitendeursensor** herkennen een open raam automatisch aan de kamertemperatuur (niet kamers in Altijd aan). HeatSmart gaat ervan uit dat een raam open is wanneer dit allemaal waar is:',
+        '- de temperatuur is **minstens 2 °C binnen 10 minuten** gedaald, en de laatste drie metingen liggen allemaal minstens zo ver onder de warme (één vreemde meting is niet genoeg)',
+        '- de daling is minstens 6 °C per uur, en **minstens zes keer sneller dan de kamer uit zichzelf afkoelt**. HeatSmart kent de eigen afkoeling van de kamer uit wat het heeft geleerd (het verliespercentage maal het verschil met de buitentemperatuur), dus een lekke kamer of een erg koude dag houdt het niet voor de gek',
+        '- het is buiten minstens 8 °C kouder dan in de kamer',
+        '- HeatSmart heeft de temperatuur de laatste 45 minuten niet zelf verlaagd (de kamer hoort dan te dalen), en de laatste 30 minuten niet verhoogd (de meting van een thermostaat kan springen wanneer de verwarming aanslaat)',
+        '- de daling is hooguit 5 °C: meer dan dat in zo weinig minuten is een foute sensormeting, die wordt genegeerd',
+        'De kamer wordt dan behandeld als een kamer met een open raam: ze wordt verlaagd naar de raamtemperatuur. Het raam geldt weer als dicht wanneer de temperatuur **minstens 0,5 °C boven het laagste punt is teruggekomen**, of uiterlijk na 30 minuten. Daarna rust de herkenning 30 minuten, zodat de kamer niet heen en weer zwaait.',
+        'De reden en het logboek zeggen hoe groot de daling was, bijvoorbeeld "Open raam (temperatuur daalde 1,2° in 4 min)". Krijg je valse alarmen of gemiste ramen, kijk dan naar de grootte van de daling in het logboek, of voeg een raamsensor aan de kamer toe: een sensor wint altijd van de gok.',
+      ],
     },
   },
   {
     id: 'power',
-    title: { en: 'Power limit (capacity tariff)', no: 'Effektgrense (kapasitetsledd)' },
+    title: { en: 'Power limit (capacity tariff)', no: 'Effektgrense (kapasitetsledd)', nl: 'Vermogensgrens (capaciteitstarief)' },
     body: {
       en: [
         'The **Energy** tab has three framed parts for this. **Power meters**: the **power meter for the whole house** is what the power guard reads (without it nothing is switched off), and the **power meter for the heat pump** is optional: it is only used to estimate how many kW switching off a water-floor room frees, by sharing the heat pump\'s power between the water-floor rooms that call for heat. Without it a water-floor room counts as 0.4 kW unless you give its kW. The meter does not control the heat pump. **Power limit**: on or off, how far below the limit lowering starts, and the limit for each month. **Grid fee (capacity tariff)**: your tariff steps.',
@@ -207,11 +272,18 @@ export const HELP: HelpSection[] = [
         '**Rekkefølgen er fast hvis du ikke endrer den**: først rom ingen er i (Borte eller Ferie), så varmtvannsberederen, så rom med **høy** varmelagring, så **middels**, så **lav**, og sist rom som følger bevegelse med noen i. Blant rom av samme slag sorteres de etter ulempe per frigjort kW, som i praksis betyr at det som frigjør mest effekt går først. Alt kommer tilbake i nøyaktig motsatt rekkefølge: lav lagring først, varmtvannsberederen sist. Et **prioritetstall** på et rom eller på berederen erstatter plassen i rekkefølgen (rom går fra 0,5 til 5 og lavere tall går av tidligere; berederen er 0,75 når prioriteten er tom).',
         'Vannbåren gulvvarme reagerer sakte: å senke et rom kutter ikke varmepumpeeffekten med en gang, bare etter at pumpen ikke lenger må varme det. Forsinkelsesinnstillingen forteller vakten hvor lang tid det tar. Måler ikke termostaten egen effekt, brukes kW-tallet du oppgir til å anslå hvor mye et rom kan spare.',
       ],
+      nl: [
+        'Het tabblad **Energie** heeft hiervoor drie kaders. **Vermogensmeters**: de **vermogensmeter voor het hele huis** is wat de vermogensbewaking leest (zonder die wordt niets uitgeschakeld), en de **vermogensmeter voor de warmtepomp** is optioneel: die wordt alleen gebruikt om te schatten hoeveel kW het uitschakelen van een waterverwarmde kamer vrijmaakt, door het vermogen van de warmtepomp te verdelen over de waterverwarmde kamers die om warmte vragen. Zonder die meter telt een waterverwarmde kamer als 0,4 kW tenzij je haar kW opgeeft. De meter stuurt de warmtepomp niet aan. **Vermogensgrens**: aan of uit, hoever onder de grens het verlagen begint, en de grens voor elke maand. **Netkosten (capaciteitstarief)**: je tariefstappen.',
+        'Je netkosten hangen af van het hoogste uurgemiddelde vermogen op de drie hoogste dagen van de maand. Stel de grens per maand in (standaard 10 kW van november tot en met maart en 5 kW de rest van het jaar) en je tariefstappen (de standaardwaarden zijn de prijzen van Lede inclusief btw). Een stap begint bij zijn waarde Vanaf en eindigt vlak onder de volgende.',
+        'Wanneer het uur boven de grens dreigt uit te komen, verlaagt HeatSmart kortstondig kamers, schakelt de warmwaterboiler uit en herstelt ze één voor één. **Maximale verlaging (°C)** (standaard 2) en **Maximale verlaagtijd (min)** (standaard 180) begrenzen hoever en hoe lang een kamer wordt verlaagd. Kamers in handmatig, boost, **Altijd aan** of met een open raam worden niet verlaagd. HeatSmart probeert onder de grens te blijven maar kan het niet beloven: het kan alleen de verwarming verlagen en de warmwaterboiler uitschakelen, dus andere verbruikers zoals een autolader of koken kunnen het uur toch erover tillen. Kan verwarming alleen het niet, dan zegt het Overzicht dat en gaat de flow-trigger "Verwarming alleen kan niet onder de vermogensgrens blijven" af.',
+        '**De volgorde ligt vast tenzij je haar wijzigt**: eerst kamers waar niemand is (Weg of Vakantie), dan de warmwaterboiler, dan kamers met **hoge** warmteopslag, dan **gemiddelde**, dan **lage**, en als laatste kamers die beweging volgen met iemand erin. Onder kamers van dezelfde soort worden ze gesorteerd op nadeel per vrijgemaakte kW, wat in de praktijk betekent dat de kamer die het meeste vermogen vrijmaakt als eerste gaat. Alles komt in precies de omgekeerde volgorde terug: lage opslag eerst, de warmwaterboiler als laatste. Een **prioriteit**-getal op een kamer of op de boiler vervangt zijn plaats in de volgorde (kamers lopen van 0,5 tot 5 en een lager getal gaat eerder uit; de boiler is 0,75 wanneer de prioriteit leeg is).',
+        'Waterverwarmde vloeren reageren traag: een kamer verlagen haalt het vermogen van de warmtepomp niet meteen omlaag, pas nadat de pomp haar niet meer hoeft te verwarmen. De vertragingsinstelling vertelt de bewaking hoe lang dat duurt. Meet de thermostaat zijn eigen vermogen niet, dan wordt het kW-getal dat je opgeeft gebruikt om te schatten hoeveel een kamer kan besparen.',
+      ],
     },
   },
   {
     id: 'hotwater',
-    title: { en: 'Hot water tank', no: 'Varmtvannsbereder' },
+    title: { en: 'Hot water tank', no: 'Varmtvannsbereder', nl: 'Warmwaterboiler' },
     body: {
       en: [
         'HeatSmart can switch the heating element of your hot water tank off for a while when the house draws too much power. Hot water keeps for hours, so it is a better load to take off than a room. It is set up on the Energy tab, below the grid fee, and is always there: every house has one, so there is nothing to add, and it is always called the hot water tank. It is not a room and is not listed with the rooms.',
@@ -233,11 +305,21 @@ export const HELP: HelpSection[] = [
         'HeatSmart slår bare på det den selv har slått av. Slår du kolben av for hånd, lar HeatSmart den være, og den slås aldri av mens bryteren er utilgjengelig.',
         'Oversikt viser berederen med tilstand og hvorfor. Når den er av, står det når den gikk av og hva huset trakk (nå, ventet timesnitt og grensen), og når den senest er på igjen. Når den er på etter et stopp, står det hvorfor den kom på og når den kan slås av igjen. Hver avslåing og påslåing skrives også til Loggen med samme opplysninger.',
       ],
+      nl: [
+        'HeatSmart kan het verwarmingselement van je warmwaterboiler een tijdje uitschakelen wanneer het huis te veel vermogen verbruikt. Warm water blijft uren warm, dus het is een betere belasting om af te schakelen dan een kamer. Hij wordt ingesteld op het tabblad Energie, onder de netkosten, en is er altijd: elk huis heeft er een, dus er hoeft niets te worden toegevoegd, en hij heet altijd de warmwaterboiler. Het is geen kamer en staat niet in de lijst met kamers.',
+        'Kies de **schakelaar of het stopcontact** die het element voedt; de lijst toont wanneer elk apparaat voor het laatst is gezien. Heeft het element een vermogensmeter, dan kun je die kiezen bij de andere vermogensmeters bovenaan het tabblad Energie. Zonder meter typ je het **vermogen in kW** dat het element opneemt wanneer het verwarmt (standaard 2 kW): HeatSmart gebruikt dat getal om te weten hoeveel uitschakelen bespaart.',
+        '**Prioriteit**: leeg (de standaard) betekent dat de boiler direct na de kamers waar niemand is wordt uitgeschakeld en vóór alle kamers die iemand kan gebruiken, en weer wordt ingeschakeld vlak vóór die kamers. Een getal zet hem tussen de kamers, die van 0,5 tot 5 lopen: een lager getal gaat eerder uit.',
+        'Twee regels zorgen dat je altijd warm water hebt:',
+        '- **Langste tijd uit achter elkaar** (standaard 240 minuten, 4 uur): daarna wordt het element weer ingeschakeld, ook als het vermogen nog hoog is.',
+        '- **Hij blijft zo lang aan als hij uit was**: als het element 50 minuten uit is geweest, moet het daarna minstens 50 minuten aan zijn voordat het weer kan worden uitgeschakeld.',
+        'HeatSmart schakelt alleen in wat het zelf heeft uitgeschakeld. Schakel je het element met de hand uit, dan wordt het met rust gelaten, en het wordt nooit uitgeschakeld terwijl de schakelaar niet beschikbaar is.',
+        'Het Overzicht toont de boiler met zijn toestand en waarom. Is hij uit, dan staat erbij wanneer hij uitging en wat het huis toen verbruikte (nu, het verwachte uurgemiddelde en de grens), en wanneer hij uiterlijk weer aan is. Is hij aan na een stop, dan staat erbij waarom hij aanging en wanneer hij weer uit mag. Elke uit- en inschakeling wordt ook met dezelfde informatie in het Logboek geschreven.',
+      ],
     },
   },
   {
     id: 'price',
-    title: { en: 'Price, savings and heat pump', no: 'Pris, besparelse og varmepumpe' },
+    title: { en: 'Price, savings and heat pump', no: 'Pris, besparelse og varmepumpe', nl: 'Prijs, besparing en warmtepomp' },
     body: {
       en: [
         'Choose **spot** price (zone NO1–NO5, prices from hvakosterstrommen.no, with VAT) or a **fixed** price (default 0.50 NOK/kWh). With spot price, rooms with high thermal storage automatically store up to 1 °C of heat when power is cheap and coast when it is expensive; the room says so as the reason.',
@@ -247,11 +329,15 @@ export const HELP: HelpSection[] = [
         'Velg **spotpris** (sone NO1–NO5, priser fra hvakosterstrommen.no, med mva) eller **fast** pris (standard 0,50 kr/kWh). Med spotpris lagrer rom med høy varmelagring automatisk opptil 1 °C varme når strømmen er billig og koser seg på det når den er dyr; rommet sier det som årsak.',
         '**Andre kostnader** (nettleie energiledd og avgifter, standard 0,2442 kr/kWh, Ledes priser inkl. mva) brukes til besparelsesanslaget. Besparelsen bruker varmepumpens virkningsgrad (COP, standard 3): hvor mange kWh varme pumpen gir per kWh strøm, typisk 2 til 4, for alle typer varmepumpe. Elektriske gulv regnes alltid som 1. Feltet står under **Varmepumpe** på fanen Strøm og vises når du har valgt en effektmåler for varmepumpen; til da brukes 3.',
       ],
+      nl: [
+        'Kies **spot**prijs (zone NO1–NO5, prijzen van hvakosterstrommen.no, met btw) of een **vaste** prijs (standaard 0,50 NOK/kWh). Bij een spotprijs slaan kamers met hoge warmteopslag automatisch tot 1 °C warmte op wanneer stroom goedkoop is en teren erop wanneer het duur is; de kamer zegt dat als reden.',
+        '**Overige kosten** (netenergiekosten en belastingen, standaard 0,2442 NOK/kWh, de prijzen van Lede inclusief btw) worden gebruikt voor de besparingsschatting. De besparing gebruikt het rendement van de warmtepomp (COP, standaard 3): hoeveel kWh warmte de pomp levert per kWh elektriciteit, meestal 2 tot 4, voor elk soort warmtepomp. Elektrische vloeren tellen altijd als 1. De invoer staat onder **Warmtepomp** op het tabblad Energie en verschijnt zodra je een vermogensmeter voor de warmtepomp hebt gekozen; tot dan wordt 3 gebruikt.',
+      ],
     },
   },
   {
     id: 'manual',
-    title: { en: 'Manual changes and mode buttons', no: 'Manuelle endringer og modusknapper' },
+    title: { en: 'Manual changes and mode buttons', no: 'Manuelle endringer og modusknapper', nl: 'Handmatige wijzigingen en modusknoppen' },
     body: {
       en: [
         'If you change the temperature directly on a thermostat, HeatSmart respects it for a number of hours (default 4) and says so as the reason. The mode buttons on a room (Auto, Home, Away, Holiday, Boost) last for a number of hours too (default 4); Boost heats 1 °C above the Home temperature for its hours (default 4). The times are set under Setup.',
@@ -261,11 +347,15 @@ export const HELP: HelpSection[] = [
         'Endrer du temperaturen direkte på en termostat, respekterer HeatSmart det i et antall timer (standard 4) og sier det som årsak. Modusknappene på et rom (Auto, Hjemme, Borte, Ferie, Boost) varer også et antall timer (standard 4); Boost varmer 1 °C over Hjemme-temperaturen i sine timer (standard 4). Tidene settes under Oppsett.',
         'På knappene er en fylt knapp med hake ditt valg og en knapp med ramme og prikk det Auto har valgt akkurat nå. Rommet viser også tilstanden nå, for eksempel manuell, vindu åpent eller senket.',
       ],
+      nl: [
+        'Wijzig je de temperatuur rechtstreeks op een thermostaat, dan respecteert HeatSmart dat een aantal uren (standaard 4) en noemt dat als reden. De modusknoppen op een kamer (Auto, Thuis, Weg, Vakantie, Boost) duren ook een aantal uren (standaard 4); Boost verwarmt 1 °C boven de Thuistemperatuur gedurende zijn uren (standaard 4). De tijden stel je in onder Instellingen.',
+        'Bij de knoppen is een gevulde knop met een vinkje jouw keuze en een omlijnde knop met een stip wat Auto nu heeft gekozen. De kamer toont ook haar toestand nu, bijvoorbeeld handmatig, raam open of verlaagd.',
+      ],
     },
   },
   {
     id: 'devices',
-    title: { en: 'Devices: adding and removing', no: 'Enheter: legge til og fjerne' },
+    title: { en: 'Devices: adding and removing', no: 'Enheter: legge til og fjerne', nl: 'Apparaten: toevoegen en verwijderen' },
     body: {
       en: [
         'The room list follows Homey. Devices that no longer exist (thermostats, window and door contacts, motion sensors, room temperature sensor) are dropped from the rooms, a thermostat that has moved to another HeatSmart room moves with it, and a **new thermostat in a room HeatSmart controls is active from the start**.',
@@ -277,11 +367,16 @@ export const HELP: HelpSection[] = [
         '**Nye vindus-/dørkontakter og bevegelsessensorer legges til i rommet de står i.** En kontakt som ikke gjenkjennes blir et vindu, og innerdører hoppes over. En sensor du fjerner fra et rom legges ikke til igjen. En romtemperatursensor velges aldri automatisk. Bevegelsessensorene i et rom vises bare i romoppsettet når rommet følger bevegelse, siden de ikke brukes til noe annet; de legges likevel til i bakgrunnen, og en fastlåst sensor pekes bare ut for et rom som følger bevegelse.',
         'Legg eventuelt til **HeatSmart hus**-enheten og en **Rom**-enhet per rom i Homey (Enheter, legg til enhet, HeatSmart, under «Dine merker») for fliser og flows. Styringen virker uten dem.',
       ],
+      nl: [
+        'De kamerlijst volgt Homey. Apparaten die niet meer bestaan (thermostaten, raam- en deurcontacten, bewegingssensoren, kamertemperatuursensor) worden uit de kamers gehaald, een thermostaat die naar een andere HeatSmart-kamer is verhuisd, verhuist mee, en een **nieuwe thermostaat in een kamer die HeatSmart aanstuurt, is meteen actief**.',
+        '**Nieuwe raam-/deurcontacten en bewegingssensoren worden toegevoegd aan de kamer waarin ze staan.** Een onbekend contact wordt een raam en binnendeuren worden overgeslagen. Een sensor die je uit een kamer haalt, wordt niet opnieuw toegevoegd. Een kamertemperatuursensor wordt nooit automatisch gekozen. De bewegingssensoren van een kamer staan alleen in de kamerinstellingen wanneer de kamer beweging volgt, omdat ze voor niets anders worden gebruikt; ze worden wel op de achtergrond toegevoegd, en een vastzittende sensor wordt alleen gemeld voor een kamer die beweging volgt.',
+        'Voeg eventueel het apparaat **HeatSmart-huis** en een **Kamer**-apparaat voor elke kamer toe in Homey (Apparaten, apparaat toevoegen, HeatSmart, vermeld onder je merken) voor tegels en flows. De aansturing werkt ook zonder.',
+      ],
     },
   },
   {
     id: 'flows',
-    title: { en: 'Flow cards', no: 'Flow-kort' },
+    title: { en: 'Flow cards', no: 'Flow-kort', nl: 'Flowkaarten' },
     body: {
       en: [
         '**Triggers:**',
@@ -325,17 +420,41 @@ export const HELP: HelpSection[] = [
         '- Sett en manuell person hjemme eller borte',
         '- Sett denne månedens effektgrense',
       ],
+      nl: [
+        '**Triggers:**',
+        '- De huismodus is veranderd',
+        '- Een kamer veranderde van status of doel',
+        '- Begonnen of gestopt met het verlagen van kamers om vermogen te besparen',
+        '- Verwarming alleen kan niet onder de grens blijven',
+        '- Een nieuwe maandpiek',
+        '**Voorwaarden:**',
+        '- Het huis is thuis, weg of vakantie',
+        '- Huismodus is ingesteld op (wat gekozen is: auto, thuis, weg, vakantie)',
+        '- Kamer heeft een status',
+        '- Kamermodus is ingesteld op (wat gekozen is: auto, thuis, weg, vakantie, boost)',
+        '- Kamers worden verlaagd om vermogen te besparen',
+        '- Stroomprijsniveau is goedkoop, normaal of duur',
+        '**Acties:**',
+        '- Huismodus instellen (eventueel voor een aantal uren)',
+        '- De modus van een kamer instellen, voor één kamer of alle kamers (eventueel voor een aantal uren)',
+        '- Een kamer voorverwarmen voor een aankomst op een tijdstip',
+        '- Een handmatige persoon thuis of weg zetten',
+        '- De vermogensgrens van deze maand instellen',
+      ],
     },
   },
   {
     id: 'data',
-    title: { en: 'Log, backup and the setup guide', no: 'Logg, sikkerhetskopi og oppsettguide' },
+    title: { en: 'Log, backup and the setup guide', no: 'Logg, sikkerhetskopi og oppsettguide', nl: 'Logboek, back-up en de installatiewizard' },
     body: {
       en: [
-        'The **Log** records every change of a room\'s set temperature and why, every time the hot water tank is switched off or on (with the house\'s power), and problems with switching it, and can be downloaded as CSV. Next to it you can download the **room history** (one row per room per hour for up to four months: temperature, target, outdoor temperature, how much of the hour the heat was on, and the sunlight on the windows) and the **sun forecast history** (direct and diffuse sunlight per hour) as CSV files for a spreadsheet. With Norwegian as the app language the files use semicolons and decimal commas, otherwise commas and decimal points; times are in the Homey\'s time zone. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.',
+        'The **Log** records every change of a room\'s set temperature and why, every time the hot water tank is switched off or on (with the house\'s power), and problems with switching it, and can be downloaded as CSV. Next to it you can download the **room history** (one row per room per hour for up to four months: temperature, target, outdoor temperature, how much of the hour the heat was on, and the sunlight on the windows) and the **sun forecast history** (direct and diffuse sunlight per hour) as CSV files for a spreadsheet. With Norwegian or Dutch as the app language the files use semicolons and decimal commas, otherwise commas and decimal points; times are in the Homey\'s time zone. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.',
       ],
       no: [
         '**Logg** viser hver endring av et roms satte temperatur og hvorfor, hver gang varmtvannsberederen slås av eller på (med husets effekt), og feil ved å slå den av eller på, og kan lastes ned som CSV. Ved siden av kan du laste ned **romhistorikken** (én rad per rom per time i opptil fire måneder: temperatur, mål, utetemperatur, hvor mye av timen varmen var på, og sollyset på vinduene) og **historikken for solprognosen** (direkte og diffust sollys per time) som CSV-filer til et regneark. Med norsk som appspråk bruker filene semikolon og desimalkomma, ellers komma og desimalpunktum; tidene er i Homeys tidssone. **Oppsett** inneholder innstillinger for vær, tilstedeværelse, vinduer og manuelle endringer, oppsettguiden (kjør den igjen når du vil) og sikkerhetskopi: last ned innstillingene eller gjenopprett dem fra en fil.',
+      ],
+      nl: [
+        'Het **Logboek** legt elke verandering van de ingestelde temperatuur van een kamer vast en waarom, elke keer dat de warmwaterboiler wordt uit- of ingeschakeld (met het vermogen van het huis), en problemen bij het schakelen ervan, en kan als CSV worden gedownload. Daarnaast kun je de **kamergeschiedenis** downloaden (één regel per kamer per uur tot vier maanden: temperatuur, doel, buitentemperatuur, hoeveel van het uur de verwarming aan was, en het zonlicht op de ramen) en de **geschiedenis van de zonnevoorspelling** (direct en diffuus zonlicht per uur) als CSV-bestanden voor een spreadsheet. Met Noors of Nederlands als taal van de app gebruiken de bestanden puntkomma\'s en decimale komma\'s, anders komma\'s en decimale punten; tijden staan in de tijdzone van de Homey. **Instellingen** bevat de instellingen voor weer, aanwezigheid, ramen en handmatige wijzigingen, de installatiewizard (voer hem opnieuw uit wanneer je wilt) en een back-up: download je instellingen, of herstel ze uit een bestand.',
       ],
     },
   },

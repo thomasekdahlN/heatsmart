@@ -1,7 +1,8 @@
 {
   "title": {
     "en": "Started lowering rooms to save power",
-    "no": "Begynte å senke rom for å spare effekt"
+    "no": "Begynte å senke rom for å spare effekt",
+    "nl": "Begonnen met het verlagen van kamers om vermogen te besparen"
   },
   "tokens": [
     {
@@ -9,7 +10,8 @@
       "type": "number",
       "title": {
         "en": "Expected hour average (kW)",
-        "no": "Forventet timesmiddel (kW)"
+        "no": "Forventet timesmiddel (kW)",
+        "nl": "Verwacht uurgemiddelde (kW)"
       },
       "example": 5.6
     },
@@ -18,7 +20,8 @@
       "type": "number",
       "title": {
         "en": "Limit (kW)",
-        "no": "Grense (kW)"
+        "no": "Grense (kW)",
+        "nl": "Grens (kW)"
       },
       "example": 5
     },
@@ -27,7 +30,8 @@
       "type": "number",
       "title": {
         "en": "Rooms lowered",
-        "no": "Rom senket"
+        "no": "Rom senket",
+        "nl": "Verlaagde kamers"
       },
       "example": 2
     }

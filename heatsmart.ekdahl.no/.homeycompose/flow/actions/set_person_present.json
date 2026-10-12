@@ -1,15 +1,15 @@
 {
-  "title": { "en": "Set a manual person present or absent", "no": "Sett en manuell person til hjemme eller borte" },
-  "titleFormatted": { "en": "Set [[person]] to [[presence]]", "no": "Sett [[person]] til [[presence]]" },
-  "hint": { "en": "Only works for people whose source is set to Manual.", "no": "Fungerer bare for personer med kilden Manuell." },
+  "title": { "en": "Set a manual person present or absent", "no": "Sett en manuell person til hjemme eller borte", "nl": "Een handmatige persoon thuis of weg zetten" },
+  "titleFormatted": { "en": "Set [[person]] to [[presence]]", "no": "Sett [[person]] til [[presence]]", "nl": "Zet [[person]] op [[presence]]" },
+  "hint": { "en": "Only works for people whose source is set to Manual.", "no": "Fungerer bare for personer med kilden Manuell.", "nl": "Werkt alleen voor personen van wie de bron op Handmatig staat." },
   "args": [
-    { "type": "autocomplete", "name": "person", "placeholder": { "en": "Person", "no": "Person" } },
+    { "type": "autocomplete", "name": "person", "placeholder": { "en": "Person", "no": "Person", "nl": "Persoon" } },
     {
       "type": "dropdown",
       "name": "presence",
       "values": [
-        { "id": "present", "label": { "en": "present", "no": "hjemme" } },
-        { "id": "absent", "label": { "en": "absent", "no": "borte" } }
+        { "id": "present", "label": { "en": "present", "no": "hjemme", "nl": "thuis" } },
+        { "id": "absent", "label": { "en": "absent", "no": "borte", "nl": "weg" } }
       ]
     }
   ]

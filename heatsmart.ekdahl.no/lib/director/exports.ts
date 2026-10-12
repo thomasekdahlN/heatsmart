@@ -1,5 +1,5 @@
 import { EventLog } from '../EventLog';
-import { t } from '../i18n';
+import { t, usesDecimalComma } from '../i18n';
 import { LearningService } from '../learning/LearningService';
 import { SolarService } from '../solar/SolarService';
 import { localParts } from '../time';
@@ -29,9 +29,9 @@ export function csvText(s: string): string {
 export class ExportService {
   constructor(private readonly d: ExportDeps) {}
 
-  /** Text as a table the owner's spreadsheet understands: Norwegian ones use semicolons and decimal commas, others commas and points. */
+  /** Text as a table the owner's spreadsheet understands: Norwegian and Dutch ones use semicolons and decimal commas, others commas and points. */
   private tableFormat(): { sep: string; num: (n: number | null, decimals: number) => string; stamp: (ms: number) => string } {
-    const no = this.d.getLang() === 'no';
+    const no = usesDecimalComma(this.d.getLang());
     const tz = this.d.getTimezone();
     return {
       sep: no ? ';' : ',',

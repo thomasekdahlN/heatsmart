@@ -1,7 +1,8 @@
 {
   "name": {
     "en": "HeatSmart house",
-    "no": "HeatSmart hus"
+    "no": "HeatSmart hus",
+    "nl": "HeatSmart-huis"
   },
   "class": "other",
   "platforms": [
@@ -20,7 +21,8 @@
     "heatsmart_state": {
       "title": {
         "en": "House",
-        "no": "Hus"
+        "no": "Hus",
+        "nl": "Huis"
       }
     }
   },

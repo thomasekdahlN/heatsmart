@@ -1,7 +1,7 @@
 {
-  "title": { "en": "The house mode changed", "no": "Husmodus endret seg" },
+  "title": { "en": "The house mode changed", "no": "Husmodus endret seg", "nl": "De huismodus is veranderd" },
   "tokens": [
-    { "name": "mode", "type": "string", "title": { "en": "Mode", "no": "Modus" }, "example": { "en": "away", "no": "away" } },
-    { "name": "previous", "type": "string", "title": { "en": "Previous mode", "no": "Forrige modus" }, "example": { "en": "home", "no": "home" } }
+    { "name": "mode", "type": "string", "title": { "en": "Mode", "no": "Modus", "nl": "Modus" }, "example": { "en": "away", "no": "away", "nl": "weg" } },
+    { "name": "previous", "type": "string", "title": { "en": "Previous mode", "no": "Forrige modus", "nl": "Vorige modus" }, "example": { "en": "home", "no": "home", "nl": "thuis" } }
   ]
 }

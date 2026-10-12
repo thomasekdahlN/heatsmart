@@ -8,12 +8,12 @@ Heating for Homey Pro that makes every room warm **at the hour you choose**, not
 - **It shows its working.** Every room shows its temperature as a sum, for example *Home plan 21° − 0.9° (mild weather) = 20.1°C*, under "Why this temperature?", and the Log says why every change was made.
 - **It uses the sun.** Tell it which way a room's windows face and it learns how much sunshine warms that room, then uses an hourly sun forecast to start heating later or ease off when the sun is about to do the work. The forecast is fetched at most every 6 hours, and if it is down HeatSmart simply runs without it and tells you.
 - **A power guard that is fair to your comfort.** When the hour is heading over the limit it lowers rooms nobody is in first, then switches off the **hot water tank**, then lowers rooms with high, medium and low thermal storage, and brings everything back in the opposite order. The tank always gets hot water: it is never off longer than you allow, and it stays on at least as long as it was off.
-- **It knows who is home.** We recommend the **Smart Presence** app for detecting it; Homey users, presence devices or people set by hand also work, a house mode (Home, Away, Holiday) and **visits on a pattern**, such as every other week for children who live in two homes, with a preview. Rooms can follow the house, specific people or motion.
+- **It knows who is home.** We recommend the **Smart Presence** app for detecting it; Homey users, presence devices or people set by hand also work. It has a house mode (Home, Away, Holiday) and **visits on a pattern**, such as every other week for children who live in two homes, with a preview. Rooms can follow the house, specific people or motion.
 - **Smart with the power price.** Stores heat in rooms with heavy floors when spot power is cheap and coasts when it is expensive, and estimates what you save.
 - **Open windows, with or without a sensor.** Rooms without a window sensor detect a sudden temperature fall, judged against the room's own learned cooling, and the Log says how big the fall was.
 - **It follows Homey.** A new thermostat or sensor in a room is added automatically and removed devices disappear from the rooms.
 - **It stays out of the way.** HeatSmart only sets the wanted temperature, so your thermostats stay in charge of heating. A change made by hand always wins for a while, and a room can be taken out at any time to get its original setting back.
-- **A Help tab** in the settings and this README (English and Norwegian) describe all of it.
+- **A Help tab** in the settings and this README (English, Norwegian and Dutch) describe all of it.
 
 ## Quick start
 
@@ -23,7 +23,7 @@ Heating for Homey Pro that makes every room warm **at the hour you choose**, not
 
 ## User guide
 
-The same text is on the **Help** tab in the settings (Norwegian version: [README.no.md](README.no.md)). It is written in `lib/help.ts`; `npm run docs` copies it here.
+The same text is on the **Help** tab in the settings (Norwegian version: [README.no.md](README.no.md), Dutch version: [README.nl.md](README.nl.md)). It is written in `lib/help.ts`; `npm run docs` copies it here.
 
 <!-- guide:start -->
 
@@ -204,7 +204,7 @@ Optionally add the **HeatSmart house** device and a **Room** device for each roo
 
 ### Log, backup and the setup guide
 
-The **Log** records every change of a room's set temperature and why, every time the hot water tank is switched off or on (with the house's power), and problems with switching it, and can be downloaded as CSV. Next to it you can download the **room history** (one row per room per hour for up to four months: temperature, target, outdoor temperature, how much of the hour the heat was on, and the sunlight on the windows) and the **sun forecast history** (direct and diffuse sunlight per hour) as CSV files for a spreadsheet. With Norwegian as the app language the files use semicolons and decimal commas, otherwise commas and decimal points; times are in the Homey's time zone. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
+The **Log** records every change of a room's set temperature and why, every time the hot water tank is switched off or on (with the house's power), and problems with switching it, and can be downloaded as CSV. Next to it you can download the **room history** (one row per room per hour for up to four months: temperature, target, outdoor temperature, how much of the hour the heat was on, and the sunlight on the windows) and the **sun forecast history** (direct and diffuse sunlight per hour) as CSV files for a spreadsheet. With Norwegian or Dutch as the app language the files use semicolons and decimal commas, otherwise commas and decimal points; times are in the Homey's time zone. **Setup** holds the weather, presence, window and manual-change settings, the setup guide (run it again whenever you like) and a backup: download your settings, or restore them from a file.
 
 <!-- guide:end -->
 
@@ -225,7 +225,7 @@ npm run docs            # copy the user guide from lib/help.ts into the README f
 node scripts/graphics.mjs   # draw the app and device images from design/*.svg (needs Chrome and ImageMagick)
 ```
 
-Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together) with its parts in `lib/director/` (rooms, presence, heaters, device reconciler, discovery, exports), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English and Norwegian.
+Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together) with its parts in `lib/director/` (rooms, presence, heaters, device reconciler, discovery, exports), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English, Norwegian and Dutch.
 
 See `docs/STORE.md` for store notes and the permission justification.
 

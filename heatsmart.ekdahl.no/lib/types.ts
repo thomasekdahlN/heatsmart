@@ -1,5 +1,5 @@
 import type { Facing } from './solar/sun';
-export type Lang = 'en' | 'no';
+export type Lang = 'en' | 'no' | 'nl';
 export type Mode = 'home' | 'away' | 'holiday';
 export type HeatingType = 'hydronic' | 'electric' | 'other';
 export type ThermalPreset = 'high' | 'medium' | 'low';

@@ -1,5 +1,5 @@
 import { CalcStep, Decision, Lang, Reason, ZoneState } from './types';
-import { t } from './i18n';
+import { formatNumber, t } from './i18n';
 
 /**
  * Translates a single reason; params named "mode" are localized state names.
@@ -69,7 +69,7 @@ export function renderDecision(lang: Lang, d: Decision): RenderedDecision {
 }
 
 const MINUS = '\u2212';
-const num = (lang: Lang, n: number): string => (lang === 'no' ? String(n).replace('.', ',') : String(n));
+const num = (lang: Lang, n: number): string => formatNumber(lang, n);
 
 function stepVars(lang: Lang, s: CalcStep): Record<string, string | number> {
   const vars: Record<string, string | number> = {};

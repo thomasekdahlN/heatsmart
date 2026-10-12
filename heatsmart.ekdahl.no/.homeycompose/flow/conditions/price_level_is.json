@@ -1,15 +1,18 @@
 {
   "title": {
     "en": "Power price level is",
-    "no": "Strømprisnivået er"
+    "no": "Strømprisnivået er",
+    "nl": "Stroomprijsniveau is"
   },
   "titleFormatted": {
     "en": "Power price !{{is|is not}} [[level]]",
-    "no": "Strømprisen !{{er|er ikke}} [[level]]"
+    "no": "Strømprisen !{{er|er ikke}} [[level]]",
+    "nl": "Stroomprijs !{{is|is niet}} [[level]]"
   },
   "hint": {
     "en": "Needs the price type Spot. Cheap and expensive are the lowest and highest quarter of the next 24 hours.",
-    "no": "Krever pristypen Spot. Billig og dyr er laveste og høyeste kvartil de neste 24 timene."
+    "no": "Krever pristypen Spot. Billig og dyr er laveste og høyeste kvartil de neste 24 timene.",
+    "nl": "Vereist het prijstype Spot. Goedkoop en duur zijn het laagste en hoogste kwart van de komende 24 uur."
   },
   "args": [
     {
@@ -20,21 +23,24 @@
           "id": "cheap",
           "label": {
             "en": "cheap",
-            "no": "billig"
+            "no": "billig",
+            "nl": "goedkoop"
           }
         },
         {
           "id": "normal",
           "label": {
             "en": "normal",
-            "no": "normal"
+            "no": "normal",
+            "nl": "normaal"
           }
         },
         {
           "id": "expensive",
           "label": {
             "en": "expensive",
-            "no": "dyr"
+            "no": "dyr",
+            "nl": "duur"
           }
         }
       ]

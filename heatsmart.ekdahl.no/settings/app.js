@@ -6,14 +6,14 @@ const $ = (s) => document.querySelector(s);
 const fmtAgo = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? T('ui.seenNow') : m < 60 ? T('ui.agoMin', { n: m }) : m < 2880 ? T('ui.agoHour', { n: Math.floor(m / 60) }) : T('ui.agoDay', { n: Math.floor(m / 1440) }); };
 /** Device name with when it last reported, so a dead sensor is easy to spot. */
 const devLabel = (d, withZone) => `${d.name}${withZone && d.zone ? ', ' + d.zone : ''} (${d.available === false ? T('ui.unavailable') + ', ' : ''}${T('ui.lastSeen')} ${d.seen ? fmtAgo(d.seen) : T('ui.seenNever')})`;
-const loc = () => (S.lang === 'no' ? 'nb-NO' : 'en-GB');
+const loc = () => (S.lang === 'no' ? 'nb-NO' : S.lang === 'nl' ? 'nl-NL' : 'en-GB');
 /** Alphabetical by name in the app's language ("Rom 2" before "Rom 10"); works on items or on [item, index] pairs. */
 const byName = (a, b) => (Array.isArray(a) ? a[0] : a).name.localeCompare((Array.isArray(b) ? b[0] : b).name, loc(), { numeric: true, sensitivity: 'base' });
 const tzOpt = () => (S.tz ? { timeZone: S.tz } : {});
 const fmtDateTime = (ms) => new Date(ms).toLocaleString(loc(), tzOpt());
 const localHour = (ms) => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', ...tzOpt() }).format(new Date(ms)));
 const todayStr = () => new Intl.DateTimeFormat('en-CA', tzOpt()).format(new Date());
-const dayName = (d) => new Date(2024, 0, 7 + Number(d)).toLocaleDateString(S.lang === 'no' ? 'nb-NO' : 'en-GB', { weekday: 'long' });
+const dayName = (d) => new Date(2024, 0, 7 + Number(d)).toLocaleDateString(loc(), { weekday: 'long' });
 /** Time today, or "dd.mm time" for other days (Homey time zone). */
 const fmtWhen = (ms) => {
   if (!ms) return '–';
@@ -23,7 +23,7 @@ const fmtWhen = (ms) => {
   const parts = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', ...tzOpt() }).format(new Date(ms));
   return `${parts.replace('/', '.')} ${t}`;
 };
-const fmtCompact = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const hh = S.lang === 'no' ? 't' : 'h'; return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + hh : Math.floor(m / 1440) + 'd' + (Math.floor((m % 1440) / 60) ? ' ' + Math.floor((m % 1440) / 60) + hh : ''); };
+const fmtCompact = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const hh = S.lang === 'no' ? 't' : S.lang === 'nl' ? 'u' : 'h'; return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + hh : Math.floor(m / 1440) + 'd' + (Math.floor((m % 1440) / 60) ? ' ' + Math.floor((m % 1440) / 60) + hh : ''); };
 const dirty = () => JSON.stringify(S.config) !== JSON.stringify(S.saved);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const uid = () => Math.random().toString(36).slice(2, 8);
@@ -488,7 +488,7 @@ function roomChart(zoneId) {
     + `<div class="muted"><span style="color:${COL.accent}">━</span> ${esc(T('ui.chart.temp'))} · <span style="color:${COL.blue}">┅</span> ${esc(T('ui.chart.target'))} · <span style="color:${COL.grey}">━</span> ${esc(T('ui.chart.outdoor'))} · <span style="color:${COL.amber}">▬</span> ${esc(T('ui.chart.heating'))}</div>`;
 }
 
-const fmtNok = (n) => Math.round(n).toLocaleString(S.lang === 'no' ? 'nb-NO' : 'en-GB');
+const fmtNok = (n) => Math.round(n).toLocaleString(loc());
 function capacityCard(st) {
   const c = st.capacity; if (!c || !c.enabled) return '';
   let h = `<h2>${esc(T('ui.capacity'))}</h2><div class="card">`;
@@ -522,7 +522,7 @@ function savingsCard(st) {
 const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>';
 const LEDE = [[0, 5, 269], [5, 10, 459], [10, 15, 648], [15, 20, 838], [20, 25, 1028], [25, 50, 1596]].map(([a, b, c]) => ({ fromKw: a, toKw: b, priceNok: c }));
 function viewEnergy() {
-  const c = S.config.capacity; const pr = S.config.price; const locale = S.lang === 'no' ? 'nb-NO' : 'en-GB';
+  const c = S.config.capacity; const pr = S.config.price; const locale = loc();
   const power = (S.disc.powerDevices || []).map((d) => [d.id, devLabel(d, true)]);
   const none = [['', T('ui.none')], ...power];
   let h = `<h2>${esc(T('ui.meters'))}</h2><div class="card">

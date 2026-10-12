@@ -1,5 +1,5 @@
 {
-  "name": { "en": "Room", "no": "Rom" },
+  "name": { "en": "Room", "no": "Rom", "nl": "Kamer" },
   "class": "thermostat",
   "platforms": ["local"],
   "connectivity": [],

@@ -1,6 +1,6 @@
 {
   "id": "no.ekdahl.heatsmart",
-  "version": "0.7.17",
+  "version": "0.7.18",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -9,11 +9,13 @@
   ],
   "name": {
     "en": "HeatSmart",
-    "no": "HeatSmart"
+    "no": "HeatSmart",
+    "nl": "HeatSmart"
   },
   "description": {
     "en": "Heats every room to be warm at the hour you set. Learns your rooms, follows who is home, guards your power limit and explains every choice.",
-    "no": "Varmer hvert rom så det er varmt på klokkeslettet du setter. Lærer rommene, følger hvem som er hjemme, passer effektgrensen og forklarer hvert valg."
+    "no": "Varmer hvert rom så det er varmt på klokkeslettet du setter. Lærer rommene, følger hvem som er hjemme, passer effektgrensen og forklarer hvert valg.",
+    "nl": "Verwarmt elke kamer zodat het warm is op het uur dat je instelt. Leert je kamers, volgt wie er thuis is, bewaakt je vermogensgrens en legt elke keuze uit."
   },
   "category": [
     "climate",
@@ -120,6 +122,17 @@
       "læring",
       "tilstedeværelse",
       "Norge"
+    ],
+    "nl": [
+      "verwarming",
+      "thermostaat",
+      "energie",
+      "capaciteitstarief",
+      "warmwater",
+      "spotprijs",
+      "leren",
+      "aanwezigheid",
+      "Noorwegen"
     ]
   }
 }

@@ -15,6 +15,6 @@ What makes it different:
 - Finds open windows with a window sensor or, in rooms without one, from a sudden temperature fall judged against the room's own learned cooling.
 - Follows Homey: a new thermostat or sensor in a room is added automatically, and removed devices disappear from the rooms.
 - Works with the thermostats you already have. It only sets the wanted temperature, a change made by hand always wins for a while, and you can take a room out at any time to get its original setting back.
-- Built in Help tab, in English and Norwegian.
+- Built in Help tab, in English, Norwegian and Dutch.
 
 HeatSmart needs access to your devices, zones and users so that it can read sensors and presence and set the target temperature on your thermostats, and to your Homey's location so that it can ask for the weather and the sun at your address. It never sends your data anywhere. Outdoor weather comes from the Norwegian Meteorological Institute (MET, the data behind Yr), the sun forecast from Open-Meteo (only for rooms with a direction, at most every 6 hours) and prices from hvakosterstrommen.no; only your approximate location and price area are used.

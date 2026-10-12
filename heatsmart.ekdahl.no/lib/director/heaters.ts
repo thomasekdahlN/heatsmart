@@ -2,7 +2,7 @@ import { CapacityGuard, CapacitySnapshot } from '../capacity/CapacityGuard';
 import { ShedZoneInfo } from '../capacity/shedPlanner';
 import { EventLog } from '../EventLog';
 import { DeviceGateway } from '../gateway/DeviceGateway';
-import { t } from '../i18n';
+import { formatNumber, t } from '../i18n';
 import { Lang, WaterHeaterConfig } from '../types';
 import { canShed, explainHeater, freshHeaterRuntime, heaterShedId, HeaterRuntime } from '../waterHeater';
 import { Timers, withTimeout } from './timeout';
@@ -82,8 +82,7 @@ export class HeaterController {
       const now = this.d.now();
       if (now - (this.failedAt.get(h.id) ?? 0) > 5 * MIN) {
         this.failedAt.set(h.id, now);
-        const no = this.d.getLang() === 'no';
-        this.d.eventLog.add('heater', t(this.d.getLang(), 'heater.log.failed', { name: this.name(), to: on ? (no ? 'på' : 'on') : no ? 'av' : 'off', error: (err as Error).message }));
+        this.d.eventLog.add('heater', t(this.d.getLang(), 'heater.log.failed', { name: this.name(), to: t(this.d.getLang(), on ? 'word.on' : 'word.off'), error: (err as Error).message }));
       }
       return false;
     }
@@ -111,7 +110,7 @@ export class HeaterController {
             rt.offAvgKw = cap.projectedKw;
             rt.offLimitKw = cap.limitKw;
             this.d.saveState?.();
-            const f = (n: number | null) => (n === null ? '–' : lang === 'no' ? String(n).replace('.', ',') : String(n));
+            const f = (n: number | null) => (n === null ? '–' : formatNumber(lang, n));
             this.d.eventLog.add('heater', t(lang, 'heater.log.off', { name: this.name(), now: f(cap.currentKw), avg: f(cap.projectedKw), limit: f(cap.limitKw) }));
           }
         } else if (on) await this.set(h, false); // switched on by hand while it should be off

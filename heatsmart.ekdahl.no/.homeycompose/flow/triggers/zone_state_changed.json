@@ -1,13 +1,13 @@
 {
-  "title": { "en": "A room changed state or target", "no": "Et rom endret status eller måltemperatur" },
-  "titleFormatted": { "en": "[[zone]] changed state or target", "no": "[[zone]] endret status eller måltemperatur" },
+  "title": { "en": "A room changed state or target", "no": "Et rom endret status eller måltemperatur", "nl": "Een kamer veranderde van status of doel" },
+  "titleFormatted": { "en": "[[zone]] changed state or target", "no": "[[zone]] endret status eller måltemperatur", "nl": "[[zone]] veranderde van status of doel" },
   "args": [
-    { "type": "autocomplete", "name": "zone", "placeholder": { "en": "Room", "no": "Rom" } }
+    { "type": "autocomplete", "name": "zone", "placeholder": { "en": "Room", "no": "Rom", "nl": "Kamer" } }
   ],
   "tokens": [
-    { "name": "zone", "type": "string", "title": { "en": "Room", "no": "Rom" }, "example": { "en": "Livingroom", "no": "Stue" } },
-    { "name": "state", "type": "string", "title": { "en": "State", "no": "Status" }, "example": { "en": "away", "no": "away" } },
-    { "name": "target", "type": "number", "title": { "en": "Target temperature", "no": "Måltemperatur" }, "example": 21 },
-    { "name": "reason", "type": "string", "title": { "en": "Reason", "no": "Årsak" }, "example": { "en": "Away 18°C. House is away since 08:12", "no": "Borte 18°C. Huset er borte siden 08:12" } }
+    { "name": "zone", "type": "string", "title": { "en": "Room", "no": "Rom", "nl": "Kamer" }, "example": { "en": "Livingroom", "no": "Stue", "nl": "Woonkamer" } },
+    { "name": "state", "type": "string", "title": { "en": "State", "no": "Status", "nl": "Status" }, "example": { "en": "away", "no": "away", "nl": "weg" } },
+    { "name": "target", "type": "number", "title": { "en": "Target temperature", "no": "Måltemperatur", "nl": "Doeltemperatuur" }, "example": 21 },
+    { "name": "reason", "type": "string", "title": { "en": "Reason", "no": "Årsak", "nl": "Reden" }, "example": { "en": "Away 18°C. House is away since 08:12", "no": "Borte 18°C. Huset er borte siden 08:12", "nl": "Weg 18°C. Het huis is weg sinds 08:12" } }
   ]
 }

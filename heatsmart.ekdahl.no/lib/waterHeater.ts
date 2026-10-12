@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { formatNumber, t } from './i18n';
 import { formatWhen } from './time';
 import { Lang, WaterHeaterConfig } from './types';
 
@@ -40,7 +40,7 @@ export function canShed(rt: HeaterRuntime, now: number): boolean {
   return at === null || now >= at;
 }
 
-const fmt = (lang: Lang, n: number | null): string => (n === null ? '–' : lang === 'no' ? String(Math.round(n * 10) / 10).replace('.', ',') : String(Math.round(n * 10) / 10));
+const fmt = (lang: Lang, n: number | null): string => (n === null ? '–' : formatNumber(lang, Math.round(n * 10) / 10));
 
 export interface ExplainContext {
   now: number;

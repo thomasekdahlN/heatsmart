@@ -1,11 +1,13 @@
 {
   "title": {
     "en": "Set a room's mode",
-    "no": "Sett modus for et rom"
+    "no": "Sett modus for et rom",
+    "nl": "De modus van een kamer instellen"
   },
   "titleFormatted": {
     "en": "Set [[zone]] to [[mode]] for [[hours]] hours",
-    "no": "Sett [[zone]] til [[mode]] i [[hours]] timer"
+    "no": "Sett [[zone]] til [[mode]] i [[hours]] timer",
+    "nl": "Stel [[zone]] in op [[mode]] gedurende [[hours]] uur"
   },
   "args": [
     {
@@ -13,7 +15,8 @@
       "name": "zone",
       "placeholder": {
         "en": "Room",
-        "no": "Rom"
+        "no": "Rom",
+        "nl": "Kamer"
       }
     },
     {
@@ -24,35 +27,40 @@
           "id": "auto",
           "label": {
             "en": "auto",
-            "no": "auto"
+            "no": "auto",
+            "nl": "auto"
           }
         },
         {
           "id": "home",
           "label": {
             "en": "home",
-            "no": "hjemme"
+            "no": "hjemme",
+            "nl": "thuis"
           }
         },
         {
           "id": "away",
           "label": {
             "en": "away",
-            "no": "borte"
+            "no": "borte",
+            "nl": "weg"
           }
         },
         {
           "id": "holiday",
           "label": {
             "en": "holiday",
-            "no": "ferie"
+            "no": "ferie",
+            "nl": "vakantie"
           }
         },
         {
           "id": "boost",
           "label": {
             "en": "boost",
-            "no": "boost"
+            "no": "boost",
+            "nl": "boost"
           }
         }
       ]
@@ -65,12 +73,14 @@
       "step": 0.5,
       "placeholder": {
         "en": "0",
-        "no": "0"
+        "no": "0",
+        "nl": "0"
       }
     }
   ],
   "hint": {
     "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given. Hours 0 means the default set under Setup.",
-    "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir. Timer 0 betyr standard fra Oppsett."
+    "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir. Timer 0 betyr standard fra Oppsett.",
+    "nl": "Kies een kamer, of Alle kamers. Auto laat de kamer weer haar aanwezigheidsregel volgen. Thuis/Weg/Vakantie/Boost duren het opgegeven aantal uren. Uren 0 betekent de standaardwaarde uit Instellingen."
   }
 }

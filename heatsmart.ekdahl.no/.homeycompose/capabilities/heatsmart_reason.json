@@ -1,6 +1,6 @@
 {
   "type": "string",
-  "title": { "en": "Why", "no": "Hvorfor" },
+  "title": { "en": "Why", "no": "Hvorfor", "nl": "Waarom" },
   "getable": true,
   "setable": false,
   "uiComponent": "sensor",

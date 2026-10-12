@@ -2,7 +2,8 @@
   "type": "number",
   "title": {
     "en": "Rooms lowered",
-    "no": "Rom senket"
+    "no": "Rom senket",
+    "nl": "Verlaagde kamers"
   },
   "getable": true,
   "setable": false,

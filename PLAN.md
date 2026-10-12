@@ -1,11 +1,11 @@
 # HeatSmart: specification and implementation (as built)
 
-Status: **v0.7.17, 2026-10-11.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.7.18, 2026-10-11.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatsmart`, Homey Pro (local platform), Apps SDK v3, TypeScript, permissions `homey:manager:api` and `homey:manager:geolocation` (reading the Homey's location is refused without the latter: before 0.7.4 the app believed the Homey had no location, so neither the MET fallback nor the sun forecast could run).
-- English primary, Norwegian second (Homey code `no`). Every string has both languages.
+- English primary, Norwegian (Homey code `no`) and Dutch (`nl`) as the other languages. Every string has all three (`Lang = 'en' | 'no' | 'nl'`; `normalizeLang` maps nb/nn to `no` and nl, nl-NL, nl-BE to `nl`; anything else is English). Language-dependent formatting is in `lib/i18n.ts`: `formatNumber`/`usesDecimalComma` (Norwegian and Dutch write 21,5), `hourLetter` (h, t, u), `localeOf` (en-GB, nb-NO, nl-NL); the CSV files of Norwegian and Dutch use semicolons. The store text is `README.txt`, `README.no.txt` and `README.nl.txt`; the guide is also copied into `README.nl.md` by `npm run docs`. Dutch was added in 0.7.18.
 - Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not yet published in the Homey App Store (see section 1c).
-- Tests: 272 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 276 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in English, Norwegian and Dutch (and a Dutch text must keep the {placeholders} of the English one) and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -309,7 +309,7 @@ One rule per room:
 9. **Manual temperature**: a temperature set by hand on a thermostat (physical or virtual) or the room tile wins until it expires (default 4 hours); the reason says it was set by hand and when HeatSmart takes over. A repeated or rounding-equal event is not mistaken for a manual change. Manual temperatures do not survive an app restart.
 10. **Clamp** to the room's min/max.
 
-Each stage appends a reason; the **headline** is the stage that determined the result. Reason texts exist in English and Norwegian and are rendered at display time.
+Each stage appends a reason; the **headline** is the stage that determined the result. Reason texts exist in English, Norwegian and Dutch and are rendered at display time.
 
 **The temperature as a sum.** Every step that sets or changes the temperature is recorded (`Decision.steps`): the plan from the table (Boost: Home +1), preheating (the plan of the arrival), weather offset (cold raises, mild lowers), price (±1 °C), window limit, power-limit drop, manual value, room minimum/maximum. The result is the target. "Why this temperature?" shows it line by line with the result below a rule (the room cards on the overview do not repeat it). The plan is named after its cause (Home plan, Away plan, Holiday plan, **Motion plan** for a motion room, "Away plan, no motion"), and the list of reasons next to the sum only holds what the sum does not say: who is home (people rules), a manually set house mode, a mode chosen on the room, "nobody is home, motion ignored". "Someone is home", the motion reasons, the weather, preheating, price, window, power limit and manual-value lines are not repeated. Numbers use a decimal comma in Norwegian (also in the reasons).
 

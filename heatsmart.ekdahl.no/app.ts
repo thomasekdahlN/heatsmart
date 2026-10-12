@@ -10,7 +10,7 @@ import { fileBlobStorage } from './lib/learning/fileStorage';
 import { LearningService } from './lib/learning/LearningService';
 import { PriceService } from './lib/price/PriceService';
 import { SolarService } from './lib/solar/SolarService';
-import { normalizeLang, t } from './lib/i18n';
+import { localeOf, normalizeLang, t } from './lib/i18n';
 import { Lang, Mode, ZoneModeChoice } from './lib/types';
 import { addDays, localParts, parseHHMM, zonedToUtc } from './lib/time';
 
@@ -140,15 +140,15 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
   private tokens: Record<string, { setValue(v: number): Promise<void> }> = {};
 
   private async createTokens(): Promise<void> {
-    const defs: Array<[string, string, string]> = [
-      ['heatsmart_projected_kw', 'Projected hour average (kW)', 'Forventet timesmiddel (kW)'],
-      ['heatsmart_month_peak_kw', 'Month peak so far (kW)', 'Månedstopp så langt (kW)'],
-      ['heatsmart_limit_kw', 'Power limit this month (kW)', 'Effektgrense denne måneden (kW)'],
-      ['heatsmart_sheddable_kw', 'Power heating can free (kW)', 'Effekt varmen kan frigjøre (kW)'],
+    const defs: Array<[string, Record<Lang, string>]> = [
+      ['heatsmart_projected_kw', { en: 'Projected hour average (kW)', no: 'Forventet timesmiddel (kW)', nl: 'Verwacht uurgemiddelde (kW)' }],
+      ['heatsmart_month_peak_kw', { en: 'Month peak so far (kW)', no: 'Månedstopp så langt (kW)', nl: 'Maandpiek tot nu toe (kW)' }],
+      ['heatsmart_limit_kw', { en: 'Power limit this month (kW)', no: 'Effektgrense denne måneden (kW)', nl: 'Vermogensgrens deze maand (kW)' }],
+      ['heatsmart_sheddable_kw', { en: 'Power heating can free (kW)', no: 'Effekt varmen kan frigjøre (kW)', nl: 'Vermogen dat de verwarming kan vrijmaken (kW)' }],
     ];
-    for (const [id, en, no] of defs) {
+    for (const [id, titles] of defs) {
       try {
-        this.tokens[id] = await this.homey.flow.createToken(id, { type: 'number', title: this.getLang() === 'no' ? no : en, value: 0 });
+        this.tokens[id] = await this.homey.flow.createToken(id, { type: 'number', title: titles[this.getLang()], value: 0 });
       } catch (err) {
         this.log(`[warn] token ${id}: ${(err as Error).message}`);
       }
@@ -213,9 +213,9 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
         .getConfig()
         .zones.filter((z) => z.thermostats.length > 0 && z.name.toLowerCase().includes((query ?? '').toLowerCase()))
         .map((z) => ({ id: z.id, name: z.name }))
-        .sort((a, b) => a.name.localeCompare(b.name, this.getLang() === 'no' ? 'nb-NO' : 'en-GB', { numeric: true, sensitivity: 'base' }));
+        .sort((a, b) => a.name.localeCompare(b.name, localeOf(this.getLang()), { numeric: true, sensitivity: 'base' }));
     // actions that change a room can also address every enabled room at once
-    const allRooms = (): AutocompleteItem => ({ id: ALL_ROOMS, name: this.homey.i18n.getLanguage() === 'no' ? 'Alle rom' : 'All rooms' });
+    const allRooms = (): AutocompleteItem => ({ id: ALL_ROOMS, name: t(this.getLang(), 'flow.allRooms') });
     const zoneOrAllAutocomplete = async (query: string): Promise<AutocompleteItem[]> => {
       const rooms = await zoneAutocomplete(query);
       const all = allRooms();

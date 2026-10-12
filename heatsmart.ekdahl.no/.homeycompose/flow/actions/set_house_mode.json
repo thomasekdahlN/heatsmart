@@ -1,21 +1,22 @@
 {
-  "title": { "en": "Set the house mode", "no": "Sett husmodus" },
-  "titleFormatted": { "en": "Set the house to [[mode]] for [[hours]] hours", "no": "Sett huset til [[mode]] i [[hours]] timer" },
+  "title": { "en": "Set the house mode", "no": "Sett husmodus", "nl": "Huismodus instellen" },
+  "titleFormatted": { "en": "Set the house to [[mode]] for [[hours]] hours", "no": "Sett huset til [[mode]] i [[hours]] timer", "nl": "Stel het huis in op [[mode]] gedurende [[hours]] uur" },
   "hint": {
     "en": "Auto lets HeatSmart decide from the people again. Hours 0 means the default duration. Home lasts for the default duration; away and holiday last until changed.",
-    "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Timer 0 betyr standard varighet. Hjemme varer standard tid; borte og ferie varer til de endres."
+    "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Timer 0 betyr standard varighet. Hjemme varer standard tid; borte og ferie varer til de endres.",
+    "nl": "Auto laat HeatSmart weer beslissen op basis van de personen. Uren 0 betekent de standaardduur. Thuis duurt de standaardduur; weg en vakantie duren tot ze worden gewijzigd."
   },
   "args": [
     {
       "type": "dropdown",
       "name": "mode",
       "values": [
-        { "id": "auto", "label": { "en": "auto", "no": "auto" } },
-        { "id": "home", "label": { "en": "home", "no": "hjemme" } },
-        { "id": "away", "label": { "en": "away", "no": "borte" } },
-        { "id": "holiday", "label": { "en": "holiday", "no": "ferie" } }
+        { "id": "auto", "label": { "en": "auto", "no": "auto", "nl": "auto" } },
+        { "id": "home", "label": { "en": "home", "no": "hjemme", "nl": "thuis" } },
+        { "id": "away", "label": { "en": "away", "no": "borte", "nl": "weg" } },
+        { "id": "holiday", "label": { "en": "holiday", "no": "ferie", "nl": "vakantie" } }
       ]
     },
-    { "type": "number", "name": "hours", "min": 0, "max": 720, "step": 0.5, "placeholder": { "en": "0", "no": "0" } }
+    { "type": "number", "name": "hours", "min": 0, "max": 720, "step": 0.5, "placeholder": { "en": "0", "no": "0", "nl": "0" } }
   ]
 }

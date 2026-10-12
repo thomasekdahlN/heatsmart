@@ -1,11 +1,11 @@
-// Copies the user guide (lib/help.ts, shown on the Help tab) into README.md and README.no.md.
+// Copies the user guide (lib/help.ts, shown on the Help tab) into README.md, README.no.md and README.nl.md.
 import fs from 'node:fs';
 import { helpMarkdown } from '../lib/help.ts';
 
 const START = '<!-- guide:start -->';
 const END = '<!-- guide:end -->';
 
-for (const [file, lang] of [['README.md', 'en'], ['README.no.md', 'no']]) {
+for (const [file, lang] of [['README.md', 'en'], ['README.no.md', 'no'], ['README.nl.md', 'nl']]) {
   const text = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   const a = text.indexOf(START);
   const b = text.indexOf(END);

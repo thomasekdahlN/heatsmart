@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "no.ekdahl.heatsmart",
-  "version": "0.7.17",
+  "version": "0.7.18",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -10,11 +10,13 @@
   ],
   "name": {
     "en": "HeatSmart",
-    "no": "HeatSmart"
+    "no": "HeatSmart",
+    "nl": "HeatSmart"
   },
   "description": {
     "en": "Heats every room to be warm at the hour you set. Learns your rooms, follows who is home, guards your power limit and explains every choice.",
-    "no": "Varmer hvert rom så det er varmt på klokkeslettet du setter. Lærer rommene, følger hvem som er hjemme, passer effektgrensen og forklarer hvert valg."
+    "no": "Varmer hvert rom så det er varmt på klokkeslettet du setter. Lærer rommene, følger hvem som er hjemme, passer effektgrensen og forklarer hvert valg.",
+    "nl": "Verwarmt elke kamer zodat het warm is op het uur dat je instelt. Leert je kamers, volgt wie er thuis is, bewaakt je vermogensgrens en legt elke keuze uit."
   },
   "category": [
     "climate",
@@ -121,6 +123,17 @@
       "læring",
       "tilstedeværelse",
       "Norge"
+    ],
+    "nl": [
+      "verwarming",
+      "thermostaat",
+      "energie",
+      "capaciteitstarief",
+      "warmwater",
+      "spotprijs",
+      "leren",
+      "aanwezigheid",
+      "Noorwegen"
     ]
   },
   "flow": {
@@ -128,11 +141,13 @@
       {
         "title": {
           "en": "Heating alone cannot keep under the power limit",
-          "no": "Varmen alene klarer ikke å holde effektgrensen"
+          "no": "Varmen alene klarer ikke å holde effektgrensen",
+          "nl": "Verwarming alleen kan niet onder de vermogensgrens blijven"
         },
         "hint": {
           "en": "Use this to turn off other loads such as the EV charger or water heater.",
-          "no": "Bruk denne til å slå av andre laster som elbillader eller varmtvannsbereder."
+          "no": "Bruk denne til å slå av andre laster som elbillader eller varmtvannsbereder.",
+          "nl": "Gebruik dit om andere verbruikers uit te schakelen, zoals de autolader of de boiler."
         },
         "tokens": [
           {
@@ -140,7 +155,8 @@
             "type": "number",
             "title": {
               "en": "Expected hour average (kW)",
-              "no": "Forventet timesmiddel (kW)"
+              "no": "Forventet timesmiddel (kW)",
+              "nl": "Verwacht uurgemiddelde (kW)"
             },
             "example": 7.2
           },
@@ -149,7 +165,8 @@
             "type": "number",
             "title": {
               "en": "Limit (kW)",
-              "no": "Grense (kW)"
+              "no": "Grense (kW)",
+              "nl": "Grens (kW)"
             },
             "example": 5
           },
@@ -158,7 +175,8 @@
             "type": "number",
             "title": {
               "en": "Shortfall (kW)",
-              "no": "Mangler (kW)"
+              "no": "Mangler (kW)",
+              "nl": "Tekort (kW)"
             },
             "example": 1.4
           }
@@ -168,14 +186,16 @@
       {
         "title": {
           "en": "Stopped lowering rooms",
-          "no": "Sluttet å senke rom"
+          "no": "Sluttet å senke rom",
+          "nl": "Gestopt met het verlagen van kamers"
         },
         "id": "capacity_shedding_ended"
       },
       {
         "title": {
           "en": "Started lowering rooms to save power",
-          "no": "Begynte å senke rom for å spare effekt"
+          "no": "Begynte å senke rom for å spare effekt",
+          "nl": "Begonnen met het verlagen van kamers om vermogen te besparen"
         },
         "tokens": [
           {
@@ -183,7 +203,8 @@
             "type": "number",
             "title": {
               "en": "Expected hour average (kW)",
-              "no": "Forventet timesmiddel (kW)"
+              "no": "Forventet timesmiddel (kW)",
+              "nl": "Verwacht uurgemiddelde (kW)"
             },
             "example": 5.6
           },
@@ -192,7 +213,8 @@
             "type": "number",
             "title": {
               "en": "Limit (kW)",
-              "no": "Grense (kW)"
+              "no": "Grense (kW)",
+              "nl": "Grens (kW)"
             },
             "example": 5
           },
@@ -201,7 +223,8 @@
             "type": "number",
             "title": {
               "en": "Rooms lowered",
-              "no": "Rom senket"
+              "no": "Rom senket",
+              "nl": "Verlaagde kamers"
             },
             "example": 2
           }
@@ -211,7 +234,8 @@
       {
         "title": {
           "en": "The house mode changed",
-          "no": "Husmodus endret seg"
+          "no": "Husmodus endret seg",
+          "nl": "De huismodus is veranderd"
         },
         "tokens": [
           {
@@ -219,11 +243,13 @@
             "type": "string",
             "title": {
               "en": "Mode",
-              "no": "Modus"
+              "no": "Modus",
+              "nl": "Modus"
             },
             "example": {
               "en": "away",
-              "no": "away"
+              "no": "away",
+              "nl": "weg"
             }
           },
           {
@@ -231,11 +257,13 @@
             "type": "string",
             "title": {
               "en": "Previous mode",
-              "no": "Forrige modus"
+              "no": "Forrige modus",
+              "nl": "Vorige modus"
             },
             "example": {
               "en": "home",
-              "no": "home"
+              "no": "home",
+              "nl": "thuis"
             }
           }
         ],
@@ -244,7 +272,8 @@
       {
         "title": {
           "en": "A new monthly peak was set",
-          "no": "Ny månedstopp ble satt"
+          "no": "Ny månedstopp ble satt",
+          "nl": "Er is een nieuwe maandpiek bereikt"
         },
         "tokens": [
           {
@@ -252,7 +281,8 @@
             "type": "number",
             "title": {
               "en": "Month peak (kW)",
-              "no": "Månedstopp (kW)"
+              "no": "Månedstopp (kW)",
+              "nl": "Maandpiek (kW)"
             },
             "example": 4.8
           }
@@ -262,11 +292,13 @@
       {
         "title": {
           "en": "A room changed state or target",
-          "no": "Et rom endret status eller måltemperatur"
+          "no": "Et rom endret status eller måltemperatur",
+          "nl": "Een kamer veranderde van status of doel"
         },
         "titleFormatted": {
           "en": "[[zone]] changed state or target",
-          "no": "[[zone]] endret status eller måltemperatur"
+          "no": "[[zone]] endret status eller måltemperatur",
+          "nl": "[[zone]] veranderde van status of doel"
         },
         "args": [
           {
@@ -274,7 +306,8 @@
             "name": "zone",
             "placeholder": {
               "en": "Room",
-              "no": "Rom"
+              "no": "Rom",
+              "nl": "Kamer"
             }
           }
         ],
@@ -284,11 +317,13 @@
             "type": "string",
             "title": {
               "en": "Room",
-              "no": "Rom"
+              "no": "Rom",
+              "nl": "Kamer"
             },
             "example": {
               "en": "Livingroom",
-              "no": "Stue"
+              "no": "Stue",
+              "nl": "Woonkamer"
             }
           },
           {
@@ -296,11 +331,13 @@
             "type": "string",
             "title": {
               "en": "State",
-              "no": "Status"
+              "no": "Status",
+              "nl": "Status"
             },
             "example": {
               "en": "away",
-              "no": "away"
+              "no": "away",
+              "nl": "weg"
             }
           },
           {
@@ -308,7 +345,8 @@
             "type": "number",
             "title": {
               "en": "Target temperature",
-              "no": "Måltemperatur"
+              "no": "Måltemperatur",
+              "nl": "Doeltemperatuur"
             },
             "example": 21
           },
@@ -317,11 +355,13 @@
             "type": "string",
             "title": {
               "en": "Reason",
-              "no": "Årsak"
+              "no": "Årsak",
+              "nl": "Reden"
             },
             "example": {
               "en": "Away 18°C. House is away since 08:12",
-              "no": "Borte 18°C. Huset er borte siden 08:12"
+              "no": "Borte 18°C. Huset er borte siden 08:12",
+              "nl": "Weg 18°C. Het huis is weg sinds 08:12"
             }
           }
         ],
@@ -332,22 +372,26 @@
       {
         "title": {
           "en": "Rooms are lowered to save power",
-          "no": "Rom senkes for å spare effekt"
+          "no": "Rom senkes for å spare effekt",
+          "nl": "Kamers worden verlaagd om vermogen te besparen"
         },
         "titleFormatted": {
           "en": "Rooms !{{are|are not}} lowered to save power",
-          "no": "Rom !{{senkes|senkes ikke}} for å spare effekt"
+          "no": "Rom !{{senkes|senkes ikke}} for å spare effekt",
+          "nl": "Kamers !{{worden|worden niet}} verlaagd om vermogen te besparen"
         },
         "id": "capacity_shedding_active"
       },
       {
         "title": {
           "en": "House is",
-          "no": "Huset er"
+          "no": "Huset er",
+          "nl": "Het huis is"
         },
         "titleFormatted": {
           "en": "House !{{is|is not}} [[mode]]",
-          "no": "Huset !{{er|er ikke}} [[mode]]"
+          "no": "Huset !{{er|er ikke}} [[mode]]",
+          "nl": "Het huis !{{is|is niet}} [[mode]]"
         },
         "args": [
           {
@@ -358,21 +402,24 @@
                 "id": "home",
                 "label": {
                   "en": "home",
-                  "no": "hjemme"
+                  "no": "hjemme",
+                  "nl": "thuis"
                 }
               },
               {
                 "id": "away",
                 "label": {
                   "en": "away",
-                  "no": "borte"
+                  "no": "borte",
+                  "nl": "weg"
                 }
               },
               {
                 "id": "holiday",
                 "label": {
                   "en": "on holiday",
-                  "no": "på ferie"
+                  "no": "på ferie",
+                  "nl": "op vakantie"
                 }
               }
             ]
@@ -383,15 +430,18 @@
       {
         "title": {
           "en": "House mode is set to",
-          "no": "Husmodus er satt til"
+          "no": "Husmodus er satt til",
+          "nl": "Huismodus is ingesteld op"
         },
         "titleFormatted": {
           "en": "House mode !{{is|is not}} set to [[choice]]",
-          "no": "Husmodus !{{er|er ikke}} satt til [[choice]]"
+          "no": "Husmodus !{{er|er ikke}} satt til [[choice]]",
+          "nl": "Huismodus !{{is|is niet}} ingesteld op [[choice]]"
         },
         "hint": {
           "en": "What was chosen for the house (button, flow or the house device). Auto means nobody has chosen and the people decide. To ask what the house is right now, use \"House is\".",
-          "no": "Hva som er valgt for huset (knapp, flow eller husenheten). Auto betyr at ingen har valgt og personene bestemmer. For å spørre hva huset er akkurat nå, bruk «Huset er»."
+          "no": "Hva som er valgt for huset (knapp, flow eller husenheten). Auto betyr at ingen har valgt og personene bestemmer. For å spørre hva huset er akkurat nå, bruk «Huset er».",
+          "nl": "Wat voor het huis is gekozen (knop, flow of het huisapparaat). Auto betekent dat niemand heeft gekozen en de personen beslissen. Om te vragen wat het huis nu is, gebruik je \"Het huis is\"."
         },
         "args": [
           {
@@ -402,28 +452,32 @@
                 "id": "auto",
                 "label": {
                   "en": "auto (decided by the people)",
-                  "no": "auto (avgjort av personene)"
+                  "no": "auto (avgjort av personene)",
+                  "nl": "auto (bepaald door de personen)"
                 }
               },
               {
                 "id": "home",
                 "label": {
                   "en": "home",
-                  "no": "hjemme"
+                  "no": "hjemme",
+                  "nl": "thuis"
                 }
               },
               {
                 "id": "away",
                 "label": {
                   "en": "away",
-                  "no": "borte"
+                  "no": "borte",
+                  "nl": "weg"
                 }
               },
               {
                 "id": "holiday",
                 "label": {
                   "en": "holiday",
-                  "no": "ferie"
+                  "no": "ferie",
+                  "nl": "vakantie"
                 }
               }
             ]
@@ -434,15 +488,18 @@
       {
         "title": {
           "en": "Power price level is",
-          "no": "Strømprisnivået er"
+          "no": "Strømprisnivået er",
+          "nl": "Stroomprijsniveau is"
         },
         "titleFormatted": {
           "en": "Power price !{{is|is not}} [[level]]",
-          "no": "Strømprisen !{{er|er ikke}} [[level]]"
+          "no": "Strømprisen !{{er|er ikke}} [[level]]",
+          "nl": "Stroomprijs !{{is|is niet}} [[level]]"
         },
         "hint": {
           "en": "Needs the price type Spot. Cheap and expensive are the lowest and highest quarter of the next 24 hours.",
-          "no": "Krever pristypen Spot. Billig og dyr er laveste og høyeste kvartil de neste 24 timene."
+          "no": "Krever pristypen Spot. Billig og dyr er laveste og høyeste kvartil de neste 24 timene.",
+          "nl": "Vereist het prijstype Spot. Goedkoop en duur zijn het laagste en hoogste kwart van de komende 24 uur."
         },
         "args": [
           {
@@ -453,21 +510,24 @@
                 "id": "cheap",
                 "label": {
                   "en": "cheap",
-                  "no": "billig"
+                  "no": "billig",
+                  "nl": "goedkoop"
                 }
               },
               {
                 "id": "normal",
                 "label": {
                   "en": "normal",
-                  "no": "normal"
+                  "no": "normal",
+                  "nl": "normaal"
                 }
               },
               {
                 "id": "expensive",
                 "label": {
                   "en": "expensive",
-                  "no": "dyr"
+                  "no": "dyr",
+                  "nl": "duur"
                 }
               }
             ]
@@ -478,11 +538,13 @@
       {
         "title": {
           "en": "Room is in state",
-          "no": "Rommet har status"
+          "no": "Rommet har status",
+          "nl": "Kamer heeft status"
         },
         "titleFormatted": {
           "en": "[[zone]] !{{is|is not}} [[state]]",
-          "no": "[[zone]] !{{er|er ikke}} [[state]]"
+          "no": "[[zone]] !{{er|er ikke}} [[state]]",
+          "nl": "[[zone]] !{{heeft|heeft niet}} status [[state]]"
         },
         "args": [
           {
@@ -490,7 +552,8 @@
             "name": "zone",
             "placeholder": {
               "en": "Room",
-              "no": "Rom"
+              "no": "Rom",
+              "nl": "Kamer"
             }
           },
           {
@@ -501,56 +564,64 @@
                 "id": "home",
                 "label": {
                   "en": "home",
-                  "no": "hjemme"
+                  "no": "hjemme",
+                  "nl": "thuis"
                 }
               },
               {
                 "id": "away",
                 "label": {
                   "en": "away",
-                  "no": "borte"
+                  "no": "borte",
+                  "nl": "weg"
                 }
               },
               {
                 "id": "holiday",
                 "label": {
                   "en": "holiday",
-                  "no": "ferie"
+                  "no": "ferie",
+                  "nl": "vakantie"
                 }
               },
               {
                 "id": "preheat",
                 "label": {
                   "en": "preheating",
-                  "no": "forvarmer"
+                  "no": "forvarmer",
+                  "nl": "voorverwarmen"
                 }
               },
               {
                 "id": "window",
                 "label": {
                   "en": "window open",
-                  "no": "vindu åpent"
+                  "no": "vindu åpent",
+                  "nl": "raam open"
                 }
               },
               {
                 "id": "manual",
                 "label": {
                   "en": "manual",
-                  "no": "manuell"
+                  "no": "manuell",
+                  "nl": "handmatig"
                 }
               },
               {
                 "id": "boost",
                 "label": {
                   "en": "boost",
-                  "no": "boost"
+                  "no": "boost",
+                  "nl": "boost"
                 }
               },
               {
                 "id": "always",
                 "label": {
                   "en": "always on",
-                  "no": "alltid på"
+                  "no": "alltid på",
+                  "nl": "altijd aan"
                 }
               }
             ]
@@ -561,15 +632,18 @@
       {
         "title": {
           "en": "Room mode is set to",
-          "no": "Rommets modus er satt til"
+          "no": "Rommets modus er satt til",
+          "nl": "Kamermodus is ingesteld op"
         },
         "titleFormatted": {
           "en": "[[zone]] mode !{{is|is not}} set to [[choice]]",
-          "no": "Modus for [[zone]] !{{er|er ikke}} satt til [[choice]]"
+          "no": "Modus for [[zone]] !{{er|er ikke}} satt til [[choice]]",
+          "nl": "Modus van [[zone]] !{{is|is niet}} ingesteld op [[choice]]"
         },
         "hint": {
           "en": "What was chosen for the room (button or flow). Auto means the room follows its presence rule. To ask what state the room is in right now, use \"Room is in state\".",
-          "no": "Hva som er valgt for rommet (knapp eller flow). Auto betyr at rommet følger sin tilstedeværelsesregel. For å spørre hvilken status rommet har akkurat nå, bruk «Rommet har status»."
+          "no": "Hva som er valgt for rommet (knapp eller flow). Auto betyr at rommet følger sin tilstedeværelsesregel. For å spørre hvilken status rommet har akkurat nå, bruk «Rommet har status».",
+          "nl": "Wat voor de kamer is gekozen (knop of flow). Auto betekent dat de kamer haar aanwezigheidsregel volgt. Om te vragen welke status de kamer nu heeft, gebruik je \"Kamer heeft status\"."
         },
         "args": [
           {
@@ -577,7 +651,8 @@
             "name": "zone",
             "placeholder": {
               "en": "Room",
-              "no": "Rom"
+              "no": "Rom",
+              "nl": "Kamer"
             }
           },
           {
@@ -588,35 +663,40 @@
                 "id": "auto",
                 "label": {
                   "en": "auto (decided by the people)",
-                  "no": "auto (avgjort av personene)"
+                  "no": "auto (avgjort av personene)",
+                  "nl": "auto (bepaald door de personen)"
                 }
               },
               {
                 "id": "home",
                 "label": {
                   "en": "home",
-                  "no": "hjemme"
+                  "no": "hjemme",
+                  "nl": "thuis"
                 }
               },
               {
                 "id": "away",
                 "label": {
                   "en": "away",
-                  "no": "borte"
+                  "no": "borte",
+                  "nl": "weg"
                 }
               },
               {
                 "id": "holiday",
                 "label": {
                   "en": "holiday",
-                  "no": "ferie"
+                  "no": "ferie",
+                  "nl": "vakantie"
                 }
               },
               {
                 "id": "boost",
                 "label": {
                   "en": "boost",
-                  "no": "boost"
+                  "no": "boost",
+                  "nl": "boost"
                 }
               }
             ]
@@ -629,15 +709,18 @@
       {
         "title": {
           "en": "Preheat a room for an arrival",
-          "no": "Forvarm et rom til en ankomst"
+          "no": "Forvarm et rom til en ankomst",
+          "nl": "Een kamer voorverwarmen voor een aankomst"
         },
         "titleFormatted": {
           "en": "Preheat [[zone]] for an arrival at [[time]]",
-          "no": "Forvarm [[zone]] til ankomst kl. [[time]]"
+          "no": "Forvarm [[zone]] til ankomst kl. [[time]]",
+          "nl": "Verwarm [[zone]] voor voor aankomst om [[time]]"
         },
         "hint": {
           "en": "HeatSmart starts heating early enough for the room to be warm at that time (today, or tomorrow if the time has passed).",
-          "no": "HeatSmart starter tidlig nok til at rommet er varmt til det klokkeslettet (i dag, eller i morgen hvis tiden er passert)."
+          "no": "HeatSmart starter tidlig nok til at rommet er varmt til det klokkeslettet (i dag, eller i morgen hvis tiden er passert).",
+          "nl": "HeatSmart begint vroeg genoeg te verwarmen zodat de kamer op dat tijdstip warm is (vandaag, of morgen als het tijdstip al voorbij is)."
         },
         "args": [
           {
@@ -645,7 +728,8 @@
             "name": "zone",
             "placeholder": {
               "en": "Room",
-              "no": "Rom"
+              "no": "Rom",
+              "nl": "Kamer"
             }
           },
           {
@@ -658,15 +742,18 @@
       {
         "title": {
           "en": "Set this month's power limit",
-          "no": "Sett effektgrensen for denne måneden"
+          "no": "Sett effektgrensen for denne måneden",
+          "nl": "De vermogensgrens van deze maand instellen"
         },
         "titleFormatted": {
           "en": "Set this month's power limit to [[limit]] kW",
-          "no": "Sett effektgrensen for denne måneden til [[limit]] kW"
+          "no": "Sett effektgrensen for denne måneden til [[limit]] kW",
+          "nl": "Stel de vermogensgrens van deze maand in op [[limit]] kW"
         },
         "hint": {
           "en": "0 means no limit. The limit applies to the current month; it is saved with the settings.",
-          "no": "0 betyr ingen grense. Grensen gjelder inneværende måned og lagres sammen med innstillingene."
+          "no": "0 betyr ingen grense. Grensen gjelder inneværende måned og lagres sammen med innstillingene.",
+          "nl": "0 betekent geen grens. De grens geldt voor de huidige maand en wordt samen met de instellingen opgeslagen."
         },
         "args": [
           {
@@ -677,7 +764,8 @@
             "step": 0.5,
             "placeholder": {
               "en": "5",
-              "no": "5"
+              "no": "5",
+              "nl": "5"
             }
           }
         ],
@@ -686,15 +774,18 @@
       {
         "title": {
           "en": "Set the house mode",
-          "no": "Sett husmodus"
+          "no": "Sett husmodus",
+          "nl": "Huismodus instellen"
         },
         "titleFormatted": {
           "en": "Set the house to [[mode]] for [[hours]] hours",
-          "no": "Sett huset til [[mode]] i [[hours]] timer"
+          "no": "Sett huset til [[mode]] i [[hours]] timer",
+          "nl": "Stel het huis in op [[mode]] gedurende [[hours]] uur"
         },
         "hint": {
           "en": "Auto lets HeatSmart decide from the people again. Hours 0 means the default duration. Home lasts for the default duration; away and holiday last until changed.",
-          "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Timer 0 betyr standard varighet. Hjemme varer standard tid; borte og ferie varer til de endres."
+          "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Timer 0 betyr standard varighet. Hjemme varer standard tid; borte og ferie varer til de endres.",
+          "nl": "Auto laat HeatSmart weer beslissen op basis van de personen. Uren 0 betekent de standaardduur. Thuis duurt de standaardduur; weg en vakantie duren tot ze worden gewijzigd."
         },
         "args": [
           {
@@ -705,28 +796,32 @@
                 "id": "auto",
                 "label": {
                   "en": "auto",
-                  "no": "auto"
+                  "no": "auto",
+                  "nl": "auto"
                 }
               },
               {
                 "id": "home",
                 "label": {
                   "en": "home",
-                  "no": "hjemme"
+                  "no": "hjemme",
+                  "nl": "thuis"
                 }
               },
               {
                 "id": "away",
                 "label": {
                   "en": "away",
-                  "no": "borte"
+                  "no": "borte",
+                  "nl": "weg"
                 }
               },
               {
                 "id": "holiday",
                 "label": {
                   "en": "holiday",
-                  "no": "ferie"
+                  "no": "ferie",
+                  "nl": "vakantie"
                 }
               }
             ]
@@ -739,7 +834,8 @@
             "step": 0.5,
             "placeholder": {
               "en": "0",
-              "no": "0"
+              "no": "0",
+              "nl": "0"
             }
           }
         ],
@@ -748,15 +844,18 @@
       {
         "title": {
           "en": "Set a manual person present or absent",
-          "no": "Sett en manuell person til hjemme eller borte"
+          "no": "Sett en manuell person til hjemme eller borte",
+          "nl": "Een handmatige persoon thuis of weg zetten"
         },
         "titleFormatted": {
           "en": "Set [[person]] to [[presence]]",
-          "no": "Sett [[person]] til [[presence]]"
+          "no": "Sett [[person]] til [[presence]]",
+          "nl": "Zet [[person]] op [[presence]]"
         },
         "hint": {
           "en": "Only works for people whose source is set to Manual.",
-          "no": "Fungerer bare for personer med kilden Manuell."
+          "no": "Fungerer bare for personer med kilden Manuell.",
+          "nl": "Werkt alleen voor personen van wie de bron op Handmatig staat."
         },
         "args": [
           {
@@ -764,7 +863,8 @@
             "name": "person",
             "placeholder": {
               "en": "Person",
-              "no": "Person"
+              "no": "Person",
+              "nl": "Persoon"
             }
           },
           {
@@ -775,14 +875,16 @@
                 "id": "present",
                 "label": {
                   "en": "present",
-                  "no": "hjemme"
+                  "no": "hjemme",
+                  "nl": "thuis"
                 }
               },
               {
                 "id": "absent",
                 "label": {
                   "en": "absent",
-                  "no": "borte"
+                  "no": "borte",
+                  "nl": "weg"
                 }
               }
             ]
@@ -793,11 +895,13 @@
       {
         "title": {
           "en": "Set a room's mode",
-          "no": "Sett modus for et rom"
+          "no": "Sett modus for et rom",
+          "nl": "De modus van een kamer instellen"
         },
         "titleFormatted": {
           "en": "Set [[zone]] to [[mode]] for [[hours]] hours",
-          "no": "Sett [[zone]] til [[mode]] i [[hours]] timer"
+          "no": "Sett [[zone]] til [[mode]] i [[hours]] timer",
+          "nl": "Stel [[zone]] in op [[mode]] gedurende [[hours]] uur"
         },
         "args": [
           {
@@ -805,7 +909,8 @@
             "name": "zone",
             "placeholder": {
               "en": "Room",
-              "no": "Rom"
+              "no": "Rom",
+              "nl": "Kamer"
             }
           },
           {
@@ -816,35 +921,40 @@
                 "id": "auto",
                 "label": {
                   "en": "auto",
-                  "no": "auto"
+                  "no": "auto",
+                  "nl": "auto"
                 }
               },
               {
                 "id": "home",
                 "label": {
                   "en": "home",
-                  "no": "hjemme"
+                  "no": "hjemme",
+                  "nl": "thuis"
                 }
               },
               {
                 "id": "away",
                 "label": {
                   "en": "away",
-                  "no": "borte"
+                  "no": "borte",
+                  "nl": "weg"
                 }
               },
               {
                 "id": "holiday",
                 "label": {
                   "en": "holiday",
-                  "no": "ferie"
+                  "no": "ferie",
+                  "nl": "vakantie"
                 }
               },
               {
                 "id": "boost",
                 "label": {
                   "en": "boost",
-                  "no": "boost"
+                  "no": "boost",
+                  "nl": "boost"
                 }
               }
             ]
@@ -857,13 +967,15 @@
             "step": 0.5,
             "placeholder": {
               "en": "0",
-              "no": "0"
+              "no": "0",
+              "nl": "0"
             }
           }
         ],
         "hint": {
           "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given. Hours 0 means the default set under Setup.",
-          "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir. Timer 0 betyr standard fra Oppsett."
+          "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir. Timer 0 betyr standard fra Oppsett.",
+          "nl": "Kies een kamer, of Alle kamers. Auto laat de kamer weer haar aanwezigheidsregel volgen. Thuis/Weg/Vakantie/Boost duren het opgegeven aantal uren. Uren 0 betekent de standaardwaarde uit Instellingen."
         },
         "id": "set_zone_mode"
       }
@@ -873,7 +985,8 @@
     {
       "name": {
         "en": "HeatSmart house",
-        "no": "HeatSmart hus"
+        "no": "HeatSmart hus",
+        "nl": "HeatSmart-huis"
       },
       "class": "other",
       "platforms": [
@@ -892,7 +1005,8 @@
         "heatsmart_state": {
           "title": {
             "en": "House",
-            "no": "Hus"
+            "no": "Hus",
+            "nl": "Huis"
           }
         }
       },
@@ -919,7 +1033,8 @@
     {
       "name": {
         "en": "Room",
-        "no": "Rom"
+        "no": "Rom",
+        "nl": "Kamer"
       },
       "class": "thermostat",
       "platforms": [
@@ -966,7 +1081,8 @@
       "type": "enum",
       "title": {
         "en": "House mode",
-        "no": "Husmodus"
+        "no": "Husmodus",
+        "nl": "Huismodus"
       },
       "getable": true,
       "setable": true,
@@ -977,28 +1093,32 @@
           "id": "auto",
           "title": {
             "en": "Auto",
-            "no": "Auto"
+            "no": "Auto",
+            "nl": "Auto"
           }
         },
         {
           "id": "home",
           "title": {
             "en": "Home",
-            "no": "Hjemme"
+            "no": "Hjemme",
+            "nl": "Thuis"
           }
         },
         {
           "id": "away",
           "title": {
             "en": "Away",
-            "no": "Borte"
+            "no": "Borte",
+            "nl": "Weg"
           }
         },
         {
           "id": "holiday",
           "title": {
             "en": "Holiday",
-            "no": "Ferie"
+            "no": "Ferie",
+            "nl": "Vakantie"
           }
         }
       ]
@@ -1007,7 +1127,8 @@
       "type": "enum",
       "title": {
         "en": "Mode",
-        "no": "Modus"
+        "no": "Modus",
+        "nl": "Modus"
       },
       "getable": true,
       "setable": true,
@@ -1018,35 +1139,40 @@
           "id": "auto",
           "title": {
             "en": "Auto",
-            "no": "Auto"
+            "no": "Auto",
+            "nl": "Auto"
           }
         },
         {
           "id": "home",
           "title": {
             "en": "Home",
-            "no": "Hjemme"
+            "no": "Hjemme",
+            "nl": "Thuis"
           }
         },
         {
           "id": "away",
           "title": {
             "en": "Away",
-            "no": "Borte"
+            "no": "Borte",
+            "nl": "Weg"
           }
         },
         {
           "id": "holiday",
           "title": {
             "en": "Holiday",
-            "no": "Ferie"
+            "no": "Ferie",
+            "nl": "Vakantie"
           }
         },
         {
           "id": "boost",
           "title": {
             "en": "Boost",
-            "no": "Boost"
+            "no": "Boost",
+            "nl": "Boost"
           }
         }
       ]
@@ -1055,7 +1181,8 @@
       "type": "number",
       "title": {
         "en": "Month peak",
-        "no": "Månedstopp"
+        "no": "Månedstopp",
+        "nl": "Maandpiek"
       },
       "getable": true,
       "setable": false,
@@ -1064,14 +1191,16 @@
       "decimals": 2,
       "units": {
         "en": "kW",
-        "no": "kW"
+        "no": "kW",
+        "nl": "kW"
       }
     },
     "heatsmart_projected_kw": {
       "type": "number",
       "title": {
         "en": "Expected hour average",
-        "no": "Forventet timesmiddel"
+        "no": "Forventet timesmiddel",
+        "nl": "Verwacht uurgemiddelde"
       },
       "getable": true,
       "setable": false,
@@ -1080,14 +1209,16 @@
       "decimals": 2,
       "units": {
         "en": "kW",
-        "no": "kW"
+        "no": "kW",
+        "nl": "kW"
       }
     },
     "heatsmart_reason": {
       "type": "string",
       "title": {
         "en": "Why",
-        "no": "Hvorfor"
+        "no": "Hvorfor",
+        "nl": "Waarom"
       },
       "getable": true,
       "setable": false,
@@ -1098,7 +1229,8 @@
       "type": "number",
       "title": {
         "en": "Rooms lowered",
-        "no": "Rom senket"
+        "no": "Rom senket",
+        "nl": "Verlaagde kamers"
       },
       "getable": true,
       "setable": false,
@@ -1110,7 +1242,8 @@
       "type": "string",
       "title": {
         "en": "State",
-        "no": "Status"
+        "no": "Status",
+        "nl": "Status"
       },
       "getable": true,
       "setable": false,

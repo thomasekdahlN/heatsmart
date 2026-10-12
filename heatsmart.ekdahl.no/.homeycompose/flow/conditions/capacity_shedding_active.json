@@ -1,10 +1,12 @@
 {
   "title": {
     "en": "Rooms are lowered to save power",
-    "no": "Rom senkes for å spare effekt"
+    "no": "Rom senkes for å spare effekt",
+    "nl": "Kamers worden verlaagd om vermogen te besparen"
   },
   "titleFormatted": {
     "en": "Rooms !{{are|are not}} lowered to save power",
-    "no": "Rom !{{senkes|senkes ikke}} for å spare effekt"
+    "no": "Rom !{{senkes|senkes ikke}} for å spare effekt",
+    "nl": "Kamers !{{worden|worden niet}} verlaagd om vermogen te besparen"
   }
 }

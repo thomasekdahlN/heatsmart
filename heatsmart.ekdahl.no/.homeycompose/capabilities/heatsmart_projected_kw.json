@@ -2,7 +2,8 @@
   "type": "number",
   "title": {
     "en": "Expected hour average",
-    "no": "Forventet timesmiddel"
+    "no": "Forventet timesmiddel",
+    "nl": "Verwacht uurgemiddelde"
   },
   "getable": true,
   "setable": false,
@@ -11,6 +12,7 @@
   "decimals": 2,
   "units": {
     "en": "kW",
-    "no": "kW"
+    "no": "kW",
+    "nl": "kW"
   }
 }

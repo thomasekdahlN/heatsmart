@@ -1,20 +1,20 @@
 {
-  "title": { "en": "Room is in state", "no": "Rommet har status" },
-  "titleFormatted": { "en": "[[zone]] !{{is|is not}} [[state]]", "no": "[[zone]] !{{er|er ikke}} [[state]]" },
+  "title": { "en": "Room is in state", "no": "Rommet har status", "nl": "Kamer heeft status" },
+  "titleFormatted": { "en": "[[zone]] !{{is|is not}} [[state]]", "no": "[[zone]] !{{er|er ikke}} [[state]]", "nl": "[[zone]] !{{heeft|heeft niet}} status [[state]]" },
   "args": [
-    { "type": "autocomplete", "name": "zone", "placeholder": { "en": "Room", "no": "Rom" } },
+    { "type": "autocomplete", "name": "zone", "placeholder": { "en": "Room", "no": "Rom", "nl": "Kamer" } },
     {
       "type": "dropdown",
       "name": "state",
       "values": [
-        { "id": "home", "label": { "en": "home", "no": "hjemme" } },
-        { "id": "away", "label": { "en": "away", "no": "borte" } },
-        { "id": "holiday", "label": { "en": "holiday", "no": "ferie" } },
-        { "id": "preheat", "label": { "en": "preheating", "no": "forvarmer" } },
-        { "id": "window", "label": { "en": "window open", "no": "vindu åpent" } },
-        { "id": "manual", "label": { "en": "manual", "no": "manuell" } },
-        { "id": "boost", "label": { "en": "boost", "no": "boost" } },
-        { "id": "always", "label": { "en": "always on", "no": "alltid på" } }
+        { "id": "home", "label": { "en": "home", "no": "hjemme", "nl": "thuis" } },
+        { "id": "away", "label": { "en": "away", "no": "borte", "nl": "weg" } },
+        { "id": "holiday", "label": { "en": "holiday", "no": "ferie", "nl": "vakantie" } },
+        { "id": "preheat", "label": { "en": "preheating", "no": "forvarmer", "nl": "voorverwarmen" } },
+        { "id": "window", "label": { "en": "window open", "no": "vindu åpent", "nl": "raam open" } },
+        { "id": "manual", "label": { "en": "manual", "no": "manuell", "nl": "handmatig" } },
+        { "id": "boost", "label": { "en": "boost", "no": "boost", "nl": "boost" } },
+        { "id": "always", "label": { "en": "always on", "no": "alltid på", "nl": "altijd aan" } }
       ]
     }
   ]

@@ -1,3 +1,6 @@
+import { hourLetter } from './i18n';
+import { Lang } from './types';
+
 export interface LocalParts {
   year: number;
   month: number; // 1-12
@@ -90,8 +93,8 @@ export function formatWhen(ms: number, now: number, tz: string): string {
 }
 
 /** "12 min", "5 h", "3 d 4 h": how long ago, in a compact form (no dates). Norwegian writes t for timer. */
-export function formatAgoCompact(ms: number, lang: 'en' | 'no'): string {
-  const h = lang === 'no' ? 't' : 'h';
+export function formatAgoCompact(ms: number, lang: Lang): string {
+  const h = hourLetter(lang);
   const min = Math.max(0, Math.round(ms / 60000));
   if (min < 60) return `${min} min`;
   if (min < 48 * 60) return `${Math.floor(min / 60)}${h}`;

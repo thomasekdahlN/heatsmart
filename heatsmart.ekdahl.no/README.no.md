@@ -15,7 +15,7 @@ Engelsk versjon: [README.md](README.md).
 - **Åpne vinduer, med eller uten sensor.** Rom uten vindussensor oppdager et plutselig temperaturfall, vurdert mot rommets egen lærte nedkjøling, og Loggen sier hvor stort fallet var.
 - **Den følger Homey.** En ny termostat eller sensor i et rom legges til av seg selv, og fjernede enheter forsvinner fra rommene.
 - **Den holder seg unna.** HeatSmart setter bare ønsket temperatur, så termostatene dine styrer fortsatt oppvarmingen. En endring du gjør for hånd vinner alltid en stund, og et rom kan tas ut når som helst for å få den opprinnelige innstillingen tilbake.
-- **En Hjelp-fane** i innstillingene og denne README-en (norsk og engelsk) beskriver alt.
+- **En Hjelp-fane** i innstillingene og denne README-en (norsk, engelsk og nederlandsk) beskriver alt.
 
 ## Kom i gang
 

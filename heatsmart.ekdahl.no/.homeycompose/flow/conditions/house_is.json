@@ -1,14 +1,14 @@
 {
-  "title": { "en": "House is", "no": "Huset er" },
-  "titleFormatted": { "en": "House !{{is|is not}} [[mode]]", "no": "Huset !{{er|er ikke}} [[mode]]" },
+  "title": { "en": "House is", "no": "Huset er", "nl": "Het huis is" },
+  "titleFormatted": { "en": "House !{{is|is not}} [[mode]]", "no": "Huset !{{er|er ikke}} [[mode]]", "nl": "Het huis !{{is|is niet}} [[mode]]" },
   "args": [
     {
       "type": "dropdown",
       "name": "mode",
       "values": [
-        { "id": "home", "label": { "en": "home", "no": "hjemme" } },
-        { "id": "away", "label": { "en": "away", "no": "borte" } },
-        { "id": "holiday", "label": { "en": "on holiday", "no": "på ferie" } }
+        { "id": "home", "label": { "en": "home", "no": "hjemme", "nl": "thuis" } },
+        { "id": "away", "label": { "en": "away", "no": "borte", "nl": "weg" } },
+        { "id": "holiday", "label": { "en": "on holiday", "no": "på ferie", "nl": "op vakantie" } }
       ]
     }
   ]
