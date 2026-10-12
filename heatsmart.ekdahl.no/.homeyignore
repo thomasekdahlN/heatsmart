@@ -1,0 +1,11 @@
+# Kept in git, not part of the published app: the full READMEs (GitHub), store notes, design sources,
+# scripts, tests and tool configuration. README.txt (the store text) and .homeychangelog.json are published.
+README.md
+README.no.md
+README.nl.md
+docs/
+design/
+scripts/
+test/
+eslint.config.mjs
+vitest.config.mts

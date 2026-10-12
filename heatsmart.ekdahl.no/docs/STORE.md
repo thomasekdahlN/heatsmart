@@ -7,7 +7,8 @@
 **Categories:** Climate, Energy
 **Platform:** Homey Pro (local). Not for Homey Cloud: the app needs `homey:manager:api`.
 **Languages:** English, Norwegian and Dutch (settings, runtime texts, flow cards, devices, store text, built-in Help tab). The app follows the language of the Homey; the store texts are `README.txt`, `README.no.txt` and `README.nl.txt`.
-**Store text:** `README.txt` (en) and `README.no.txt` (no).
+**Store text:** `README.txt` (en), `README.no.txt` (no) and `README.nl.txt` (nl): two short paragraphs of plain text, as the App Store guidelines (1.3) ask. No feature list, no technical detail, no URLs. The long description (what makes the app different, the guide, the privacy and permission notes below) is kept in this file, in `README.md` (git) and in the Help tab. If a Homey Community topic is created for the app, link it with `community` in `.homeycompose/app.json`.
+**Not published with the app:** `.homeyignore` leaves out the Markdown READMEs, `docs/`, `design/`, `scripts/`, `test/` and the tool configuration.
 
 **What makes the first version different**
 

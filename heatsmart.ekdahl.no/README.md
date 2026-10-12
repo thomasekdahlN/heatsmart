@@ -227,7 +227,7 @@ node scripts/graphics.mjs   # draw the app and device images from design/*.svg (
 
 Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together) with its parts in `lib/director/` (rooms, presence, heaters, device reconciler, discovery, exports), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English, Norwegian and Dutch.
 
-See `docs/STORE.md` for store notes and the permission justification.
+See `docs/STORE.md` for store notes and the permission justification. The Homey App Store shows only the short plain-text `README.txt` (one per language: `README.no.txt`, `README.nl.txt`), written to the App Store guidelines; this README, `README.no.md` and `README.nl.md` are the full version for GitHub, and `.homeyignore` keeps them out of the published app.
 
 ## Limits and honest notes
 
