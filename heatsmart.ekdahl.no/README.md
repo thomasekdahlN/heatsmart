@@ -183,7 +183,7 @@ Optionally add the **HeatSmart house** device and a **Room** device for each roo
 
 - The house mode changed
 - A room changed state or target
-- HeatSmart starts or stops lowering rooms to save power
+- Started or stopped lowering rooms to save power
 - Heating alone cannot keep under the limit
 - A new monthly peak
 **Conditions:**
@@ -192,7 +192,7 @@ Optionally add the **HeatSmart house** device and a **Room** device for each roo
 - House mode is set to (what was chosen: auto, home, away, holiday)
 - Room is in a state
 - Room mode is set to (what was chosen: auto, home, away, holiday, boost)
-- HeatSmart is lowering rooms to save power
+- Rooms are lowered to save power
 - Power price level is cheap, normal or expensive
 **Actions:**
 

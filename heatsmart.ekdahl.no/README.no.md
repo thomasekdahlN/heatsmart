@@ -185,7 +185,7 @@ Legg eventuelt til **HeatSmart hus**-enheten og en **Rom**-enhet per rom i Homey
 
 - Husmodus endret seg
 - Et rom endret status eller måltemperatur
-- HeatSmart begynner eller slutter å senke rom for å spare effekt
+- Begynte eller sluttet å senke rom for å spare effekt
 - Varmen alene klarer ikke holde seg under grensen
 - Ny månedstopp
 **Betingelser:**
@@ -194,7 +194,7 @@ Legg eventuelt til **HeatSmart hus**-enheten og en **Rom**-enhet per rom i Homey
 - Husmodus er satt til (det som er valgt: auto, hjemme, borte, ferie)
 - Rommet har status
 - Rommets modus er satt til (det som er valgt: auto, hjemme, borte, ferie, boost)
-- HeatSmart senker rom for å spare effekt
+- Rom senkes for å spare effekt
 - Strømprisen er billig, normal eller dyr
 **Handlinger:**
 

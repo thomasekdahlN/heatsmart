@@ -76,5 +76,9 @@
   "0.7.16": {
     "en": "Every setting with an input box in the settings is now one line: the text to the left and the box (with its unit) to the right, also for larger fonts and narrow screens (the text wraps, the box never moves to its own line). Long labels are shorter. The month limits are a grid of lines, and the setup guide follows the same layout.",
     "no": "Hver innstilling med en inputboks i innstillingene er nå én linje: teksten til venstre og boksen (med enhet) til høyre, også med større skrift og smale skjermer (teksten brytes, boksen flytter seg aldri til egen linje). Lange ledetekster er kortet ned. Månedsgrensene er et rutenett av linjer, og oppsettsveiviseren følger samme oppsett."
+  },
+  "0.7.17": {
+    "en": "Flow cards follow the store guidelines: no app name at the start of a title (\"Started lowering rooms to save power\", \"Rooms are lowered to save power\") and no parentheses in titles; the explanation of \"0 hours\" and \"0 = no limit\" is in the hint of the cards.",
+    "no": "Flow-kortene følger retningslinjene til appbutikken: ingen appnavn i starten av en tittel («Begynte å senke rom for å spare effekt», «Rom senkes for å spare effekt») og ingen parenteser i titler; forklaringen av «0 timer» og «0 = ingen grense» står i hintet på kortene."
   }
 }

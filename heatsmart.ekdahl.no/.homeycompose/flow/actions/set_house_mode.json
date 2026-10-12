@@ -1,9 +1,9 @@
 {
   "title": { "en": "Set the house mode", "no": "Sett husmodus" },
-  "titleFormatted": { "en": "Set the house to [[mode]] for [[hours]] hours (0 = default)", "no": "Sett huset til [[mode]] i [[hours]] timer (0 = standard)" },
+  "titleFormatted": { "en": "Set the house to [[mode]] for [[hours]] hours", "no": "Sett huset til [[mode]] i [[hours]] timer" },
   "hint": {
-    "en": "Auto lets HeatSmart decide from the people again. Home lasts for the default duration if hours is 0; away and holiday last until changed.",
-    "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Hjemme varer standard tid hvis timer er 0; borte og ferie varer til de endres."
+    "en": "Auto lets HeatSmart decide from the people again. Hours 0 means the default duration. Home lasts for the default duration; away and holiday last until changed.",
+    "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Timer 0 betyr standard varighet. Hjemme varer standard tid; borte og ferie varer til de endres."
   },
   "args": [
     {

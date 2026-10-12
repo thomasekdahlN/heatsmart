@@ -4,8 +4,12 @@
     "no": "Sett effektgrensen for denne måneden"
   },
   "titleFormatted": {
-    "en": "Set this month's power limit to [[limit]] kW (0 = no limit)",
-    "no": "Sett effektgrensen for denne måneden til [[limit]] kW (0 = ingen grense)"
+    "en": "Set this month's power limit to [[limit]] kW",
+    "no": "Sett effektgrensen for denne måneden til [[limit]] kW"
+  },
+  "hint": {
+    "en": "0 means no limit. The limit applies to the current month; it is saved with the settings.",
+    "no": "0 betyr ingen grense. Grensen gjelder inneværende måned og lagres sammen med innstillingene."
   },
   "args": [
     {

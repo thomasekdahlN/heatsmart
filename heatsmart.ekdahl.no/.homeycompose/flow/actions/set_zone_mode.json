@@ -4,8 +4,8 @@
     "no": "Sett modus for et rom"
   },
   "titleFormatted": {
-    "en": "Set [[zone]] to [[mode]] for [[hours]] hours (0 = default)",
-    "no": "Sett [[zone]] til [[mode]] i [[hours]] timer (0 = standard)"
+    "en": "Set [[zone]] to [[mode]] for [[hours]] hours",
+    "no": "Sett [[zone]] til [[mode]] i [[hours]] timer"
   },
   "args": [
     {
@@ -70,7 +70,7 @@
     }
   ],
   "hint": {
-    "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given (0 = the default set under Setup).",
-    "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir (0 = standard fra Oppsett)."
+    "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given. Hours 0 means the default set under Setup.",
+    "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir. Timer 0 betyr standard fra Oppsett."
   }
 }

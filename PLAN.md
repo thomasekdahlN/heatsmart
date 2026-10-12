@@ -1,11 +1,11 @@
 # HeatSmart: specification and implementation (as built)
 
-Status: **v0.7.16, 2026-10-11.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
+Status: **v0.7.17, 2026-10-11.** This document describes what is actually implemented in `heatsmart.ekdahl.no/`, not what was once planned. Ideas that were built and later removed are listed in section 14.
 
 - App id `no.ekdahl.heatsmart`, Homey Pro (local platform), Apps SDK v3, TypeScript, permissions `homey:manager:api` and `homey:manager:geolocation` (reading the Homey's location is refused without the latter: before 0.7.4 the app believed the Homey had no location, so neither the MET fallback nor the sun forecast could run).
 - English primary, Norwegian second (Homey code `no`). Every string has both languages.
 - Source: <https://github.com/thomasekdahlN/heatsmart> (`main`). Installed on the owner's Homey Pro (2023) with `homey app install`; not yet published in the Homey App Store (see section 1c).
-- Tests: 267 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
+- Tests: 272 unit tests (including a translation check: every settings, runtime and help text, flow card and driver text must exist in both English and Norwegian) (`npm run verify` = `tsc` + `eslint` + `vitest`); validates at `homey app validate --level publish`. Store images are generated placeholders.
 
 ## 1. Purpose and principles
 
@@ -371,7 +371,7 @@ Tabs: **Overview** (house mode with chips, who is home and for how long, outdoor
 
 ## 12. Flow cards
 
-Triggers: house mode changed · room changed state or target · starts/stops lowering rooms to save power · heating alone cannot keep under the limit · new monthly peak.
+Triggers: house mode changed · room changed state or target · started/stopped rooms are lowered to save power · heating alone cannot keep under the limit · new monthly peak.
 Conditions: house is home/away/holiday · room is in a state · house mode is set to auto/home/away/holiday (what was chosen) · room mode is set to auto/home/away/holiday/boost · lowering rooms to save power · power price level is cheap/normal/expensive. (A hidden legacy card `dry_run` remains and always answers "no".)
 Actions: set house mode [for hours] · set a room's mode [for hours], for one room or **All rooms** · preheat a room for an arrival at a time · set a manual person present/absent · set this month's power limit (a value that is not a number from 0 to 100 is refused with an error; 0 = no limit).
 Tokens: expected hour average, month peak, limit, sheddable kW.

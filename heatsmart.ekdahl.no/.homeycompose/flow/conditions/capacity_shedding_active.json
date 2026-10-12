@@ -1,10 +1,10 @@
 {
   "title": {
-    "en": "HeatSmart is lowering rooms to save power",
-    "no": "HeatSmart senker rom for å spare effekt"
+    "en": "Rooms are lowered to save power",
+    "no": "Rom senkes for å spare effekt"
   },
   "titleFormatted": {
-    "en": "HeatSmart !{{is|is not}} lowering rooms to save power",
-    "no": "HeatSmart !{{senker|senker ikke}} rom for å spare effekt"
+    "en": "Rooms !{{are|are not}} lowered to save power",
+    "no": "Rom !{{senkes|senkes ikke}} for å spare effekt"
   }
 }
