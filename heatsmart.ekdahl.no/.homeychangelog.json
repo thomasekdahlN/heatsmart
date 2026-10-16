@@ -85,5 +85,8 @@
     "en": "HeatSmart is now also available in Dutch: the settings, the help, the flow cards, the devices and the store text. The app follows the language of your Homey (English, Norwegian or Dutch); Dutch uses the decimal comma, \"u\" for hours and semicolons in the CSV files.",
     "no": "HeatSmart finnes nå også på nederlandsk: innstillingene, hjelpen, flow-kortene, enhetene og butikkteksten. Appen følger språket på Homey-en (engelsk, norsk eller nederlandsk); nederlandsk bruker desimalkomma, «u» for timer og semikolon i CSV-filene.",
     "nl": "HeatSmart is nu ook beschikbaar in het Nederlands: de instellingen, de help, de flowkaarten, de apparaten en de winkeltekst. De app volgt de taal van je Homey (Engels, Noors of Nederlands); het Nederlands gebruikt de decimale komma, \"u\" voor uren en puntkomma's in de CSV-bestanden."
+  },
+  "0.8.1": {
+    "en": "New sun-heating graphs show what each room has learned about the sun, and every graph can be enlarged and zoomed. The settings page is more compact, with one line per setting, the away delay now defaults to 15 minutes, and the log is more concise."
   }
 }

@@ -1,6 +1,6 @@
 {
   "title": { "en": "Preheat a room for an arrival", "no": "Forvarm et rom til en ankomst", "nl": "Een kamer voorverwarmen voor een aankomst" },
-  "titleFormatted": { "en": "Preheat [[zone]] for an arrival at [[time]]", "no": "Forvarm [[zone]] til ankomst kl. [[time]]", "nl": "Verwarm [[zone]] voor voor aankomst om [[time]]" },
+  "titleFormatted": { "en": "Preheat [[zone]] for an arrival at [[time]]", "no": "Forvarm [[zone]] til ankomst kl. [[time]]", "nl": "Verwarm [[zone]] voor aankomst om [[time]]" },
   "hint": {
     "en": "HeatSmart starts heating early enough for the room to be warm at that time (today, or tomorrow if the time has passed).",
     "no": "HeatSmart starter tidlig nok til at rommet er varmt til det klokkeslettet (i dag, eller i morgen hvis tiden er passert).",

@@ -3,7 +3,7 @@
 ## Listing
 
 **Name:** HeatSmart
-**Tagline:** Heats every room to be warm at the hour you set. Learns your rooms, follows who is home, guards your power limit and explains every choice.
+**Tagline:** Heats every room to be warm at the hour you set.
 **Categories:** Climate, Energy
 **Platform:** Homey Pro (local). Not for Homey Cloud: the app needs `homey:manager:api`.
 **Languages:** English, Norwegian and Dutch (settings, runtime texts, flow cards, devices, store text, built-in Help tab). The app follows the language of the Homey; the store texts are `README.txt`, `README.no.txt` and `README.nl.txt`.
