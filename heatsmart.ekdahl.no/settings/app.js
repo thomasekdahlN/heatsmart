@@ -863,6 +863,8 @@ function adoptServerDevices(server) {
     z.motionDeviceIds = z.motionDeviceIds.filter((m) => s.motionDeviceIds.includes(m));
     if (z.tempSensorId && z.tempSensorId !== s.tempSensorId && s.tempSensorId === null) z.tempSensorId = null;
   }
+  // a power limit set by a flow in the meantime is taken over too, unless it is being edited here
+  if (JSON.stringify(S.config.capacity.limitsKw) === JSON.stringify(S.saved.capacity.limitsKw)) S.config.capacity.limitsKw = clone(server.capacity.limitsKw);
   S.saved = clone(server);
 }
 function syncRoom(z) { if (!z) return; const d = S.disc.zones.find((x) => x.id === z.id); if (!d) return; for (const t of d.thermostats) if (!z.thermostats.some((x) => x.deviceId === t.id)) z.thermostats.push({ deviceId: t.id, enabled: true }); }
@@ -905,10 +907,10 @@ async function finishWizard(skip) {
     if (w.meter) { cfg.capacity.meterDeviceId = w.meter; cfg.capacity.enabled = true; cfg.capacity.limitsKw = cfg.capacity.limitsKw.map((v, m) => (m >= 10 || m <= 2 ? w.limit : v)); }
   }
   cfg.onboarded = true;
-  try { S.config = await api('POST', '/config', cfg); S.saved = clone(S.config); S.status = await api('GET', '/status'); S.tab = 'overview'; toast(T('ui.saved')); render(); } catch (e) { fail(e); }
+  try { S.config = await api('POST', '/config', { config: cfg, base: S.saved }); S.saved = clone(S.config); S.status = await api('GET', '/status'); S.tab = 'overview'; toast(T('ui.saved')); render(); } catch (e) { fail(e); }
 }
 
 document.addEventListener('toggle', (ev) => { const d = ev.target; if (d && d.dataset && d.dataset.why) S.openWhy[d.dataset.why] = d.open; }, true);
 
-$('#save').addEventListener('click', async () => { try { S.config = await api('POST', '/config', S.config); S.saved = clone(S.config); S.status = await api('GET', '/status'); toast(T('ui.saved')); render(); } catch (e) { fail(e); } });
+$('#save').addEventListener('click', async () => { try { S.config = await api('POST', '/config', { config: S.config, base: S.saved }); S.saved = clone(S.config); S.status = await api('GET', '/status'); toast(T('ui.saved')); render(); } catch (e) { fail(e); } });
 $('#discard').addEventListener('click', () => { S.config = clone(S.saved); render(); });

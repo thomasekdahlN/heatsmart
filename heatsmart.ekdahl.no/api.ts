@@ -17,7 +17,10 @@ module.exports = {
   async getConfig({ homey }: { homey: any }) {
     return (await director(homey)).getConfig();
   },
-  async saveConfig({ homey, body }: { homey: any; body: unknown }) {
+  async saveConfig({ homey, body }: { homey: any; body: any }) {
+    // the page sends { config, base }: base is the settings it was given, so what a flow changed meanwhile is kept;
+    // a plain settings object (a restored file) replaces everything
+    if (body && typeof body === 'object' && body.config && body.base) return (await director(homey)).saveConfig(body.config, body.base);
     return (await director(homey)).saveConfig(body);
   },
   async getDiscovery({ homey }: { homey: any }) {

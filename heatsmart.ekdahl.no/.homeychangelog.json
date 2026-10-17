@@ -93,5 +93,8 @@
     "en": "The store text now describes better what HeatSmart does, and the store description is shorter. Some flow card texts are clearer, and a few Dutch flow card titles are corrected.",
     "no": "Butikkteksten beskriver nå bedre hva HeatSmart gjør, og beskrivelsen i butikken er kortere. Noen tekster på flow-kortene er klarere, og noen nederlandske flow-titler er rettet.",
     "nl": "De winkeltekst beschrijft nu beter wat HeatSmart doet, en de beschrijving in de winkel is korter. Sommige teksten op de flowkaarten zijn duidelijker en een paar Nederlandse flowtitels zijn verbeterd."
+  },
+  "0.9.1": {
+    "en": "New sun-heating graphs show what each room has learned about the sun, and every graph can be enlarged and zoomed. The settings page is more compact, with one line per setting, the away delay now defaults to 15 minutes, and the log is more concise. The store description is shorter, and a typo in the Dutch title of the preheat flow card is fixed."
   }
 }

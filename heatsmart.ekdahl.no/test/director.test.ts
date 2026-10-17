@@ -1095,6 +1095,29 @@ describe('Director hand-back and limits', () => {
     await director.stop();
   });
 
+  it('keeps a power limit set by a flow when a settings page that was opened earlier saves', async () => {
+    const { gw, director, store } = setup();
+    await director.start();
+    const month = new Date(Date.now()).getUTCMonth();
+    const opened = JSON.parse(JSON.stringify(director.getConfig())); // what the page was given
+    const edited = JSON.parse(JSON.stringify(opened));
+    edited.zones[0].name = 'Stue';
+    director.setMonthLimit(6); // a flow, while the page is open
+    gw.addZone('kitchen', 'Kitchen');
+    gw.addThermostat('t9', 'kitchen', 19, 20);
+    await director.refreshDevices();
+    await director.ensureZone('kitchen'); // a room device is added in Homey, so the app adds the room
+    const saved = await director.saveConfig(edited, opened);
+    expect(saved.zones.find((z) => z.id === 'living')?.name).toBe('Stue'); // the page's own change
+    expect(saved.capacity.limitsKw[month]).toBe(6); // the flow's change survives
+    expect(saved.zones.some((z) => z.id === 'kitchen')).toBe(true); // so does the room the app added
+    expect((store.data.config as Config).capacity.limitsKw[month]).toBe(6);
+    // restoring a file (no base) replaces everything
+    const restored = await director.saveConfig(opened);
+    expect(restored.capacity.limitsKw[month]).toBe(opened.capacity.limitsKw[month]);
+    await director.stop();
+  });
+
   it('lets the power guard act without first asking Homey, the weather and the prices again', async () => {
     const heater = () =>
       setup((c, g) => {

@@ -6,6 +6,7 @@ import { PriceService } from './price/PriceService';
 import { SavingsLedger, savingsStep } from './savings';
 import { ClimateService } from './climate/ClimateService';
 import { defaultConfig, sanitizeConfig, SETTINGS_KEYS } from './config';
+import { ConfigStore, mergeConfig } from './director/ConfigStore';
 import { homeSetpointAt } from './engine/setpoints';
 import { zoneThermal } from './engine/thermal';
 import { sunReport } from './learning/sunReport';
@@ -82,7 +83,7 @@ const GUARD_WAIT_MS = 2 * MIN;
  * lib/director/ (rooms, presence, heaters, reconciler, exports) and by the services handed in.
  */
 export class Director {
-  private config: Config;
+  private readonly cfg: ConfigStore;
   private rt: PersistedRuntime;
   private eventLog: EventLog;
   private readonly exports: ExportService;
@@ -91,6 +92,9 @@ export class Director {
   private readonly rooms: RoomManager;
   private readonly presence: PresenceTracker;
   private houseSink: HouseSink | null = null;
+  private get config(): Config {
+    return this.cfg.get();
+  }
   private interval: any = null;
   private guardInterval: any = null;
   private guard: CapacityGuard;
@@ -114,7 +118,7 @@ export class Director {
   private stopped = false;
 
   constructor(private readonly deps: DirectorDeps) {
-    this.config = sanitizeConfig(deps.store.get(SETTINGS_KEYS.config) ?? defaultConfig());
+    this.cfg = new ConfigStore(deps.store, SETTINGS_KEYS.config, sanitizeConfig(deps.store.get(SETTINGS_KEYS.config) ?? defaultConfig()));
     const raw = (deps.store.get(SETTINGS_KEYS.runtime) ?? {}) as Partial<PersistedRuntime>;
     this.rt = {
       persons: raw.persons ?? {},
@@ -131,10 +135,7 @@ export class Director {
       gateway: deps.gateway,
       log: deps.log,
       getConfig: () => this.config,
-      setConfig: (c) => {
-        this.config = c;
-        deps.store.set(SETTINGS_KEYS.config, c);
-      },
+      setConfig: (c) => this.cfg.set(c),
       runtime: this.rt,
       saveRuntime: () => this.persist(false),
       onZonesDropped: (ids) => {
@@ -289,16 +290,19 @@ export class Director {
     return changed;
   }
 
-  async saveConfig(raw: unknown): Promise<Config> {
-    const next = sanitizeConfig(raw);
+  /**
+   * `base` is the settings the page was given when it was opened. With it, what the app changed in the meantime (a power limit set by a
+   * flow, a room that followed Homey) is kept, and only what the page itself changed is taken from it. Without it (restoring a file) the page's settings replace everything.
+   */
+  async saveConfig(raw: unknown, base?: unknown): Promise<Config> {
+    const next = sanitizeConfig(base === undefined || base === null ? raw : mergeConfig(base, raw, this.config));
     next.zones = this.reconciler.dropOwnDevices(next.zones).filter((z) => z.thermostats.length > 0);
     const removed = this.config.zones.filter((z) => !next.zones.some((n) => n.id === z.id));
     const previousHeaters = this.config.waterHeaters;
     const previousZones = this.config.zones;
     this.presence.resetChangedSources(this.config.persons, next.persons);
     // the new settings take effect first, so an evaluation that runs while the old thermostats are handed back cannot write to them again
-    this.config = next;
-    this.deps.store.set(SETTINGS_KEYS.config, next);
+    this.cfg.set(next);
     for (const z of removed) {
       await this.rooms.release(z);
       this.rooms.forget([z.id]);
@@ -394,8 +398,7 @@ export class Director {
     const zone = this.config.zones.find((z) => z.id === zoneId);
     if (!zone) return;
     await this.rooms.release(zone);
-    this.config = { ...this.config, zones: this.config.zones.filter((z) => z.id !== zoneId) };
-    this.deps.store.set(SETTINGS_KEYS.config, this.config);
+    this.cfg.update((c) => ({ ...c, zones: c.zones.filter((z) => z.id !== zoneId) }));
     this.rooms.remove(zoneId);
     this.syncSubscriptions();
   }
@@ -434,8 +437,7 @@ export class Director {
     const month = localParts(this.now(), this.deps.getTimezone()).month;
     const limits = [...this.config.capacity.limitsKw];
     limits[month - 1] = Math.min(100, kw);
-    this.config = { ...this.config, capacity: { ...this.config.capacity, limitsKw: limits } };
-    this.deps.store.set(SETTINGS_KEYS.config, this.config);
+    this.cfg.update((c) => ({ ...c, capacity: { ...c.capacity, limitsKw: limits } }));
     return true;
   }
 
