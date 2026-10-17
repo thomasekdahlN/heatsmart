@@ -430,7 +430,7 @@ export const HELP: HelpSection[] = [
         '**Voorwaarden:**',
         '- Het huis is thuis, weg of vakantie',
         '- Huismodus is ingesteld op (wat gekozen is: auto, thuis, weg, vakantie)',
-        '- Kamer heeft een status',
+        '- Kamerstatus is',
         '- Kamermodus is ingesteld op (wat gekozen is: auto, thuis, weg, vakantie, boost)',
         '- Kamers worden verlaagd om vermogen te besparen',
         '- Stroomprijsniveau is goedkoop, normaal of duur',

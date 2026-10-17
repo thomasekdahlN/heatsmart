@@ -1,6 +1,6 @@
 {
-  "title": { "en": "Room is in state", "no": "Rommet har status", "nl": "Kamer heeft status" },
-  "titleFormatted": { "en": "[[zone]] !{{is|is not}} [[state]]", "no": "[[zone]] !{{er|er ikke}} [[state]]", "nl": "[[zone]] !{{heeft|heeft niet}} status [[state]]" },
+  "title": { "en": "Room is in state", "no": "Rommet har status", "nl": "Kamerstatus is" },
+  "titleFormatted": { "en": "[[zone]] !{{is|is not}} [[state]]", "no": "[[zone]] !{{er|er ikke}} [[state]]", "nl": "Status van [[zone]] !{{is|is niet}} [[state]]" },
   "args": [
     { "type": "autocomplete", "name": "zone", "placeholder": { "en": "Room", "no": "Rom", "nl": "Kamer" } },
     {

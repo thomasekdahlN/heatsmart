@@ -22,9 +22,9 @@
         {
           "id": "auto",
           "label": {
-            "en": "auto (decided by the people)",
-            "no": "auto (avgjort av personene)",
-            "nl": "auto (bepaald door de personen)"
+            "en": "auto",
+            "no": "auto",
+            "nl": "auto"
           }
         },
         {
