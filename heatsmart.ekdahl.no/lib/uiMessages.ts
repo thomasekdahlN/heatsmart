@@ -211,7 +211,7 @@ export const UI_MESSAGES: Messages = {
   'ui.seenNever': { en: 'never seen', no: 'aldri sett', nl: 'nooit gezien' },
   'ui.agoMin': { en: '{n} min ago', no: '{n} min siden', nl: '{n} min geleden' },
   'ui.agoHour': { en: '{n} h ago', no: '{n} t siden', nl: '{n} u geleden' },
-  'ui.agoDay': { en: '{n} d ago', no: '{n} d siden', nl: '{n} d geleden' },
+  'ui.agoDay': { en: '{n} days ago', no: '{n} dager siden', nl: '{n} dagen geleden' },
   'ui.unavailable': { en: 'unavailable', no: 'utilgjengelig', nl: 'niet beschikbaar' },
   'ui.room.mode': { en: 'Mode: {mode}', no: 'Modus: {mode}', nl: 'Modus: {mode}' },
   'ui.price.auto': { en: 'With spot price, rooms with high heat storage automatically store heat when power is cheap and coast on it when power is expensive. Each room explains it as the reason when it changes its temperature.', no: 'Med spotpris lagrer rom med høy varmelagring automatisk varme når strømmen er billig og bruker lageret når den er dyr. Rommet forklarer det som årsak når temperaturen endres.', nl: 'Bij een spotprijs slaan kamers met hoge warmteopslag automatisch warmte op wanneer stroom goedkoop is en teren erop wanneer stroom duur is. Elke kamer legt dit uit als reden wanneer de temperatuur verandert.' },

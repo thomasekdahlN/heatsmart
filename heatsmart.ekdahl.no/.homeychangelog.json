@@ -136,5 +136,10 @@
     "en": "The \"Match\" and \"Counted among\" choices for rooms that follow people are gone. \"At least N people\" counts all people, and a room that follows specific people is Home when at least one of them is home. Earlier rules that needed all of the chosen people, or counted only among them, now follow the chosen people.",
     "no": "Valgene «Treff» og «Telt blant» for rom som følger personer er fjernet. «Minst N personer» teller alle personer, og et rom som følger bestemte personer er Hjemme når minst en av dem er hjemme. Tidligere regler som trengte alle de valgte, eller bare talte blant dem, følger nå de valgte personene.",
     "nl": "De keuzes \"Voorwaarde\" en \"Geteld onder\" voor kamers die personen volgen zijn verdwenen. \"Minstens N personen\" telt alle personen en een kamer die bepaalde personen volgt is Thuis zodra minstens één van hen thuis is. Eerdere regels die alle gekozen personen nodig hadden, of alleen onder hen telden, volgen nu de gekozen personen."
+  },
+  "0.10.8": {
+    "en": "Device lists show \"3 days ago\" in full instead of \"3 d ago\".",
+    "no": "Enhetslistene viser «3 dager siden» skrevet ut i stedet for «3 d siden».",
+    "nl": "Apparaatlijsten tonen \"3 dagen geleden\" voluit in plaats van \"3 d geleden\"."
   }
 }
