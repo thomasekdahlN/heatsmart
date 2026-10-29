@@ -66,23 +66,21 @@ function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
     mode: house.mode,
     reasons: [{ code: 'rule.house', params: { mode: house.mode, since: hhmm(house.since), source: house.source } }],
   });
-  const otherwiseMode = (o: 'follow' | 'away' | 'holiday', followMode: Mode): Mode => (o === 'follow' ? followMode : o);
 
   if (rule.type === 'people') {
     const selected = persons.filter((p) => rule.personIds.includes(p.id));
     if (selected.length === 0) return fallback();
     const home = selected.filter((p) => p.state === 'home');
-    const ok = rule.match === 'all' ? home.length === selected.length : home.length > 0;
-    if (ok) return { mode: 'home', reasons: [{ code: 'rule.people.home', params: { names: home.map((p) => p.name).join(', ') } }] };
-    const mode = otherwiseMode(rule.otherwise, mostPresent(selected.map((p) => p.state)));
+    if (home.length > 0) return { mode: 'home', reasons: [{ code: 'rule.people.home', params: { names: home.map((p) => p.name).join(', ') } }] };
+    // not met: Away, or Holiday when all of them have been away long enough for that
+    const present = mostPresent(selected.map((p) => p.state));
+    const mode: Mode = present === 'home' ? 'away' : present;
     return { mode, reasons: [{ code: 'rule.people.notHome', params: { names: selected.map((p) => p.name).join(', '), mode } }] };
   }
   if (rule.type === 'minPeople') {
-    const pool = rule.pool === 'selected' ? persons.filter((p) => rule.personIds.includes(p.id)) : persons;
-    const count = pool.filter((p) => p.state === 'home').length;
+    const count = persons.filter((p) => p.state === 'home').length;
     if (count >= rule.min) return { mode: 'home', reasons: [{ code: 'rule.minPeople.ok', params: { count, min: rule.min } }] };
-    const follow: Mode = house.mode === 'home' ? 'away' : house.mode;
-    const mode = otherwiseMode(rule.otherwise, follow);
+    const mode: Mode = house.mode === 'home' ? 'away' : house.mode;
     return { mode, reasons: [{ code: 'rule.minPeople.low', params: { count, min: rule.min, mode } }] };
   }
   if (rule.type === 'micro') {

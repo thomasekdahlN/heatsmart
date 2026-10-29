@@ -6,7 +6,6 @@ export type ThermalPreset = 'high' | 'medium' | 'low';
 export type PriceZone = 'NO1' | 'NO2' | 'NO3' | 'NO4' | 'NO5';
 export type PriceLevel = 'cheap' | 'normal' | 'expensive';
 export type ContactKind = 'window' | 'exteriorDoor' | 'interiorDoor';
-export type OtherwiseMode = 'follow' | 'away' | 'holiday';
 /** What the user can pick on a room device. */
 export type ZoneModeChoice = 'auto' | Mode | 'boost';
 /** What a room can be displaying/doing. */
@@ -47,8 +46,8 @@ export interface PersonConfig {
 
 export type PresenceRule =
   | { type: 'house' }
-  | { type: 'people'; personIds: string[]; match: 'any' | 'all'; otherwise: OtherwiseMode }
-  | { type: 'minPeople'; min: number; pool: 'all' | 'selected'; personIds: string[]; otherwise: OtherwiseMode }
+  | { type: 'people'; personIds: string[] }
+  | { type: 'minPeople'; min: number }
   | { type: 'micro'; holdMinutes: number }
   /** Always on: the Home table of the day whoever is home, with nothing smart on top; chosen under "When should this room be heated?" */
   | { type: 'always' };
@@ -115,6 +114,20 @@ export interface PriceConfig {
   coastDropC: number;
 }
 
+/** One Home temperature calendar: 24 hourly temperatures (index = local hour) for the days of the week that use it. */
+export interface TempCalendar {
+  id: string;
+  /** days of the week it applies to, 0 = Sunday ... 6 = Saturday, no day in two calendars of a room */
+  days: number[];
+  temps: number[];
+}
+
+export interface Setpoints {
+  calendars: TempCalendar[];
+  away: number;
+  holiday: number;
+}
+
 export interface ZoneConfig {
   id: string;
   name: string;
@@ -131,10 +144,10 @@ export interface ZoneConfig {
   /** 2 = defaults were last applied with away 17 and holiday 12 */
   setpointsVersion: number;
   /**
-   * Home: a temperature for each hour (index = local hour), one table for weekdays (Mon-Fri) and one for weekends (Sat-Sun).
-   * Away and holiday: one temperature for the whole period.
+   * Home: any number of temperature calendars (a temperature for each hour, index = local hour); a day of the week is in at most
+   * one of them, and a day that is in none uses the first one. Away and holiday: one temperature for the whole period.
    */
-  setpoints: { home: number[]; homeWeekend: number[]; away: number; holiday: number };
+  setpoints: Setpoints;
   minTemp: number;
   maxTemp: number;
   /** null = global window setpoint */

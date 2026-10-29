@@ -9,7 +9,9 @@ import {
   PresenceRule,
   PriceConfig,
   PriceZone,
+  Setpoints,
   TariffStep,
+  TempCalendar,
   WaterHeaterConfig,
   ZoneShedConfig,
   ScheduleEntry,
@@ -83,9 +85,23 @@ export function defaultShed(): ZoneShedConfig {
   return { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null };
 }
 
-export function defaultSetpoints(): { home: number[]; homeWeekend: number[]; away: number; holiday: number } {
-  const home = Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19));
-  return { home, homeWeekend: [...home], away: 17, holiday: 12 };
+/** Days of the week in the order the settings show them: Monday first, Sunday last (0 = Sunday). */
+export const WEEK_DAYS = [1, 2, 3, 4, 5, 6, 0];
+
+export function defaultHomeTemps(): number[] {
+  return Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19));
+}
+
+/** The calendars every room starts with: Monday to Friday and Saturday-Sunday. */
+export function defaultCalendars(weekdays: number[] = defaultHomeTemps(), weekend: number[] = [...weekdays]): TempCalendar[] {
+  return [
+    { id: 'weekdays', days: [1, 2, 3, 4, 5], temps: weekdays },
+    { id: 'weekend', days: [6, 0], temps: weekend },
+  ];
+}
+
+export function defaultSetpoints(): Setpoints {
+  return { calendars: defaultCalendars(), away: 17, holiday: 12 };
 }
 
 export function defaultClimate(): ClimateConfig {
@@ -222,18 +238,15 @@ function sanitizePerson(p: any, i: number): PersonConfig {
 }
 
 function sanitizeRule(r: any): PresenceRule {
-  const otherwise = oneOf(r?.otherwise, ['follow', 'away', 'holiday'] as const, 'follow');
   switch (r?.type) {
     case 'people':
-      return { type: 'people', personIds: strArray(r.personIds), match: oneOf(r.match, ['any', 'all'] as const, 'any'), otherwise };
-    case 'minPeople':
-      return {
-        type: 'minPeople',
-        min: Math.round(num(r.min, 2, 1, 20)),
-        pool: oneOf(r.pool, ['all', 'selected'] as const, 'all'),
-        personIds: strArray(r.personIds),
-        otherwise,
-      };
+      return { type: 'people', personIds: strArray(r.personIds) };
+    case 'minPeople': {
+      // an earlier rule that counted only among chosen people (also "all of them", moved there earlier) now follows those people
+      const chosen = r.pool === 'selected' ? strArray(r.personIds) : [];
+      if (chosen.length) return { type: 'people', personIds: chosen };
+      return { type: 'minPeople', min: Math.round(num(r.min, 2, 1, 20)) };
+    }
     case 'micro':
       return { type: 'micro', holdMinutes: Math.round(num(r.holdMinutes, 20, 1, 240)) };
     case 'always':
@@ -254,14 +267,42 @@ function singleValue(raw: unknown, fallback: number, oldDefault: number, migrate
   return num(v, fallback, 5, 30);
 }
 
-function sanitizeSetpoints(s: any, version?: number): { home: number[]; homeWeekend: number[]; away: number; holiday: number } {
+function sanitizeTemps(raw: unknown, fallback: number[]): number[] {
+  return Array.isArray(raw) && raw.length === 24 ? raw.map((v: unknown, h: number) => num(v, fallback[h], 5, 30)) : [...fallback];
+}
+
+/**
+ * The room's Home calendars. A day claimed by two calendars stays with the first; a day that nobody claims is left out (it uses the
+ * first calendar when the temperature is looked up). At least one calendar always exists.
+ */
+function sanitizeCalendars(raw: unknown[], fallback: number[]): TempCalendar[] {
+  const used = new Set<string>();
+  const taken = new Set<number>();
+  const out: TempCalendar[] = [];
+  for (const c of raw as any[]) {
+    let id = typeof c?.id === 'string' && c.id ? c.id : `cal${out.length + 1}`;
+    while (used.has(id)) id += '_';
+    used.add(id);
+    const days = WEEK_DAYS.filter((d) => Array.isArray(c?.days) && c.days.map(Number).includes(d) && !taken.has(d));
+    days.forEach((d) => taken.add(d));
+    out.push({ id, days, temps: sanitizeTemps(c?.temps, out[0]?.temps ?? fallback) });
+  }
+  if (!out.length) return defaultCalendars(fallback);
+  return out;
+}
+
+function sanitizeSetpoints(s: any, version?: number): Setpoints {
   const d = defaultSetpoints();
-  const home = Array.isArray(s?.home) && s.home.length === 24 ? s.home.map((v: unknown, h: number) => num(v, d.home[h], 5, 30)) : d.home;
   // untouched earlier defaults (away 18, holiday 14) become the current ones (17 and 12) once
   const migrate = !(version !== undefined && version >= 2);
-  // older settings had one Home table: weekends start as a copy of it
-  const homeWeekend = Array.isArray(s?.homeWeekend) && s.homeWeekend.length === 24 ? s.homeWeekend.map((v: unknown, h: number) => num(v, home[h], 5, 30)) : [...home];
-  return { home, homeWeekend, away: singleValue(s?.away, d.away, 18, migrate), holiday: singleValue(s?.holiday, d.holiday, 14, migrate) };
+  let calendars: TempCalendar[];
+  if (Array.isArray(s?.calendars) && s.calendars.length) calendars = sanitizeCalendars(s.calendars, d.calendars[0].temps);
+  else {
+    // the earlier settings: a weekday table (home) and a weekend table (homeWeekend; a copy of home in even older settings)
+    const weekdays = sanitizeTemps(s?.home, d.calendars[0].temps);
+    calendars = defaultCalendars(weekdays, sanitizeTemps(s?.homeWeekend, weekdays));
+  }
+  return { calendars, away: singleValue(s?.away, d.away, 18, migrate), holiday: singleValue(s?.holiday, d.holiday, 14, migrate) };
 }
 
 export function sanitizeZone(z: any): ZoneConfig {

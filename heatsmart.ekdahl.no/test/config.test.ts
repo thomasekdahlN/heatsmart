@@ -55,7 +55,7 @@ describe('config', () => {
     const z = sanitizeConfig({ zones: [{ id: 'a' }] }).zones[0];
     expect(z.setpoints.away).toBe(17);
     expect(z.setpoints.holiday).toBe(12);
-    expect(z.setpoints.home).toHaveLength(24);
+    expect(z.setpoints.calendars[0].temps).toHaveLength(24);
     const hourly = (away: number, holiday: number, version?: number) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: version, setpoints: { home: Array(24).fill(21), away: Array(24).fill(away), holiday: Array(24).fill(holiday) } }] }).zones[0];
     expect(hourly(18, 14).setpoints).toMatchObject({ away: 17, holiday: 12 }); // untouched old defaults
     expect(hourly(16, 14).setpoints).toMatchObject({ away: 16, holiday: 12 }); // a deliberate choice is kept
@@ -98,14 +98,67 @@ describe('config', () => {
     expect([saved.openDelaySec, saved.closeDelaySec]).toEqual([30, 60]);
   });
 
-  it('has separate weekday and weekend Home tables; older settings get a copy of the weekday table for weekends', () => {
-    const fresh = sanitizeConfig({ zones: [{ id: 'a' }] }).zones[0];
-    expect(fresh.setpoints.homeWeekend).toEqual(fresh.setpoints.home);
-    const old = sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 2, setpoints: { home: Array(24).fill(20), away: 17, holiday: 12 } }] }).zones[0];
-    expect(old.setpoints.homeWeekend).toEqual(Array(24).fill(20));
-    const own = sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 2, setpoints: { home: Array(24).fill(20), homeWeekend: Array(24).fill(22), away: 17, holiday: 12 } }] }).zones[0];
-    expect(own.setpoints.homeWeekend[3]).toBe(22);
-    expect(own.setpoints.home[3]).toBe(20);
+  describe('Home calendars', () => {
+    const cals = (setpoints: object) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 2, setpoints }] }).zones[0].setpoints.calendars;
+    const temps = (v: number) => Array(24).fill(v);
+
+    it('starts with a weekday (Mon-Fri) and a weekend (Sat-Sun) calendar', () => {
+      const fresh = sanitizeConfig({ zones: [{ id: 'a' }] }).zones[0].setpoints.calendars;
+      expect(fresh.map((c) => c.days)).toEqual([[1, 2, 3, 4, 5], [6, 0]]);
+      expect(fresh[1].temps).toEqual(fresh[0].temps);
+    });
+
+    it('migrates the two earlier tables (home, homeWeekend) to a weekday and a weekend calendar', () => {
+      const c = cals({ home: temps(20), homeWeekend: temps(22), away: 17, holiday: 12 });
+      expect(c).toHaveLength(2);
+      expect(c[0]).toMatchObject({ days: [1, 2, 3, 4, 5], temps: temps(20) });
+      expect(c[1]).toMatchObject({ days: [6, 0], temps: temps(22) });
+      expect(cals({ home: temps(20), away: 17, holiday: 12 })[1].temps).toEqual(temps(20)); // the oldest settings had one table
+    });
+
+    it('migrates once: saved again, the new form stays as it is', () => {
+      const first = sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 2, setpoints: { home: temps(20), homeWeekend: temps(22), away: 17, holiday: 12 } }] });
+      expect(sanitizeConfig(JSON.parse(JSON.stringify(first)))).toEqual(first);
+    });
+
+    it('keeps any number of calendars with their days and temperatures', () => {
+      const c = cals({ calendars: [{ id: 'w', days: [1, 2, 4, 5], temps: temps(20) }, { id: 'f', days: [3], temps: temps(21) }, { id: 'e', days: [6, 0], temps: temps(23) }, { id: 'x', days: [], temps: temps(19) }], away: 17, holiday: 12 });
+      expect(c.map((x) => [x.id, x.days, x.temps[0]])).toEqual([['w', [1, 2, 4, 5], 20], ['f', [3], 21], ['e', [6, 0], 23], ['x', [], 19]]);
+    });
+
+    it('puts a day in one calendar at most: a double claim stays with the first, a day nobody claims stays unclaimed (and can be unticked)', () => {
+      const c = cals({ calendars: [{ id: 'a', days: [1, 2], temps: temps(20) }, { id: 'b', days: [2, 3, 9, 'x'], temps: temps(21) }], away: 17, holiday: 12 });
+      expect(c[0].days).toEqual([1, 2]);
+      expect(c[1].days).toEqual([3]);
+    });
+
+    it('repairs ids, temperatures and an empty list of calendars', () => {
+      const c = cals({ calendars: [{ id: 'a', days: [1], temps: [1, 2] }, { id: 'a', days: [2], temps: temps(99) }, { days: [3] }], away: 17, holiday: 12 });
+      expect(new Set(c.map((x) => x.id)).size).toBe(3);
+      expect(c.every((x) => x.temps.length === 24)).toBe(true);
+      expect(c[1].temps[0]).toBe(30);
+      expect(cals({ calendars: [], home: temps(20), away: 17, holiday: 12 })).toHaveLength(2);
+    });
+  });
+
+  it('drops the old "otherwise" choice of the people rules (a room not met always follows Away or Holiday)', () => {
+    const r = sanitizeConfig({ zones: [{ id: 'a', rule: { type: 'people', personIds: ['x'], match: 'all', otherwise: 'holiday' } }, { id: 'b', rule: { type: 'minPeople', min: 2, otherwise: 'away' } }] }).zones.map((z) => z.rule);
+    expect(r[0]).toEqual({ type: 'people', personIds: ['x'] });
+    expect(r[1]).toEqual({ type: 'minPeople', min: 2 });
+  });
+
+  it('moves the earlier "all of them" and "counted among chosen people" choices to the chosen people (at least one of them)', () => {
+    const rules = [
+      { type: 'people', personIds: ['p1', 'p2', 'p3'], match: 'all' },
+      { type: 'minPeople', min: 3, pool: 'selected', personIds: ['p1', 'p2', 'p3'] },
+      { type: 'minPeople', min: 2, pool: 'all', personIds: ['p1'] },
+      { type: 'minPeople', min: 2, pool: 'selected', personIds: [] },
+    ];
+    const c = sanitizeConfig({ zones: rules.map((rule, k) => ({ id: 'z' + k, rule })) });
+    expect(c.zones[0].rule).toEqual({ type: 'people', personIds: ['p1', 'p2', 'p3'] });
+    expect(c.zones[1].rule).toEqual({ type: 'people', personIds: ['p1', 'p2', 'p3'] });
+    expect(c.zones[2].rule).toEqual({ type: 'minPeople', min: 2 }); // counted among everyone, as before
+    expect(c.zones[3].rule).toEqual({ type: 'minPeople', min: 2 }); // nobody chosen: everyone
   });
 
   it('keeps the motion rule when settings are saved', () => {

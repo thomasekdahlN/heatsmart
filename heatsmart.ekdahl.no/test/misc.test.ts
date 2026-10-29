@@ -166,7 +166,7 @@ describe('i18n and reasons', () => {
     expect(boost.short).toBe('Noen er hjemme · Boost');
     const shed = renderDecision('no', evaluateZone(ctx({ house: home, shed: { dropC: 2, projectedKw: 6, limitKw: 5 } })));
     expect(shed.short).toBe('Noen er hjemme · Senket for å holde effektgrensen');
-    const people = renderDecision('no', evaluateZone(ctx({ persons: [{ id: 'l', name: 'Lilje', state: 'home', since: 1, present: true, leftAt: null, countsForHouse: true }] }, { rule: { type: 'people', personIds: ['l'], match: 'any', otherwise: 'follow' } })));
+    const people = renderDecision('no', evaluateZone(ctx({ persons: [{ id: 'l', name: 'Lilje', state: 'home', since: 1, present: true, leftAt: null, countsForHouse: true }] }, { rule: { type: 'people', personIds: ['l'] } })));
     expect(people.short).toBe('Lilje er hjemme');
     const any = [plain, boost, shed, people].map((x) => x.short).join(' ');
     expect(any).not.toMatch(/\d{1,2}:\d{2}|siden|kl\./);

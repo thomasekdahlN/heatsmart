@@ -46,7 +46,7 @@ Nothing is sent outside the Homey except the MET weather request (approximate co
 - The app writes only `target_temperature` (thermostats) and `onoff` (the hot water switch); the gateway refuses anything else, and a write to a device that does not answer is given up on after 15 s.
 - Learning keeps a sliding month of 5-minute readings per room (a few hundred kilobytes) plus four months of hourly summaries, all in the app's own storage on the Homey, and trusts its own model only after a month of data.
 - HeatSmart only sets target temperatures: electric and water-floor thermostats stay in charge of heating.
-- Capacity shedding never lowers rooms in manual, boost or Always on mode or with an open window, and never below the room minimum. Always on (a choice under "When should this room be heated?") has no smartness at all: no preheating, weather curve, sun, price shifting, open-window rule or power guard; only the weekday/weekend table, a temperature set by hand and the room's minimum and maximum.
+- Capacity shedding never lowers rooms in manual, boost or Always on mode or with an open window, and never below the room minimum. Always on (a choice under "When should this room be heated?") has no smartness at all: no preheating, weather curve, sun, price shifting, open-window rule or power guard; only the Home calendar of the day, a temperature set by hand and the room's minimum and maximum.
 
 ## Test notes
 

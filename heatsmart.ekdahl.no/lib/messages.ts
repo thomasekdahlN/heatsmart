@@ -29,7 +29,7 @@ export const RUNTIME_MESSAGES: Messages = {
   'reason.rule.micro.holiday': { en: 'Holiday', no: 'Ferie', nl: 'Vakantie' },
   'reason.override.mode': { en: 'Set to {mode}', no: 'Satt til {mode}', nl: 'Ingesteld op {mode}' },
   'reason.override.boost': { en: 'Boost', no: 'Boost', nl: 'Boost' },
-  'reason.rule.always': { en: 'Always on: the weekday and weekend table, whoever is home', no: 'Alltid på: tabellen for ukedag og helg, uansett hvem som er hjemme', nl: 'Altijd aan: de tabel voor weekdagen en weekend, ongeacht wie er thuis is' },
+  'reason.rule.always': { en: 'Always on: the Home calendar of the day, whoever is home', no: 'Alltid på: Hjemme-kalenderen for dagen, uansett hvem som er hjemme', nl: 'Altijd aan: de Thuis-kalender van de dag, ongeacht wie er thuis is' },
   'reason.preheat.plan': { en: 'Preheating to be warm at {time}', no: 'Forvarmer for å være varm kl. {time}', nl: 'Voorverwarmen om warm te zijn om {time}' },
   'calc.preheat.plan': { en: 'Preheating, the plan at {time}', no: 'Forvarming, planen kl. {time}', nl: 'Voorverwarmen, het plan van {time}' },
   'calc.tag.preheat.plan': { en: 'preheating', no: 'forvarming', nl: 'voorverwarmen' },

@@ -4,8 +4,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const api = (m, p, b) => new Promise((res, rej) => H.api(m, p, b, (e, r) => (e ? rej(e) : res(r))));
 const $ = (s) => document.querySelector(s);
 const fmtAgo = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? T('ui.seenNow') : m < 60 ? T('ui.agoMin', { n: m }) : m < 2880 ? T('ui.agoHour', { n: Math.floor(m / 60) }) : T('ui.agoDay', { n: Math.floor(m / 1440) }); };
-/** Device name with when it last reported, so a dead sensor is easy to spot. */
-const devLabel = (d, withZone) => `${d.name}${withZone && d.zone ? ', ' + d.zone : ''} (${d.available === false ? T('ui.unavailable') + ', ' : ''}${T('ui.lastSeen')} ${d.seen ? fmtAgo(d.seen) : T('ui.seenNever')})`;
+/** Device name with how long ago it last reported ("5 min ago"), so a dead sensor is easy to spot. */
+const devLabel = (d, withZone) => `${d.name}${withZone && d.zone ? ', ' + d.zone : ''} (${d.available === false ? T('ui.unavailable') + ', ' : ''}${d.seen ? fmtAgo(d.seen) : T('ui.seenNever')})`;
 const loc = () => (S.lang === 'no' ? 'nb-NO' : S.lang === 'nl' ? 'nl-NL' : 'en-GB');
 /** Alphabetical by name in the app's language ("Rom 2" before "Rom 10"); works on items or on [item, index] pairs. */
 const byName = (a, b) => (Array.isArray(a) ? a[0] : a).name.localeCompare((Array.isArray(b) ? b[0] : b).name, loc(), { numeric: true, sensitivity: 'base' });
@@ -378,13 +378,30 @@ function tempColor(v, lo, hi) {
   const hue = f < 0.5 ? 215 - f * 2 * 170 : 45 - (f - 0.5) * 2 * 40; // blue -> amber -> red
   return `hsla(${Math.round(hue)}, 80%, 55%, 0.45)`;
 }
-function homeRange(z) { const all = [...z.setpoints.home, ...z.setpoints.homeWeekend]; return [Math.min(...all), Math.max(...all)]; }
-/** One day type as two rows of 12 hours, each cell coloured by temperature. */
-function tempGrid(z, i, key, title) {
-  const [lo, hi] = homeRange(z);
-  let out = fr(`<b>${esc(title)}</b>`, `<span class="muted">${esc(T('ui.setAll'))}</span><input type="number" step="0.5" data-act="fillrow" data-room="${i}" data-key="${key}">`);
-  out += `<div class="grid24">${Array.from({ length: 24 }, (_, hr) => `<div class="hcell"><span>${String(hr).padStart(2, '0')}</span><input type="number" step="0.5" class="tcell" data-room="${i}" data-bind="zones.${i}.setpoints.${key}.${hr}" data-type="number" value="${z.setpoints[key][hr]}" style="background:${tempColor(z.setpoints[key][hr], lo, hi)}"></div>`).join('')}</div>`;
-  return out;
+const WEEK_DAYS = [1, 2, 3, 4, 5, 6, 0]; // Monday first, 0 = Sunday
+const dayShort = (d) => new Date(2024, 0, 7 + Number(d)).toLocaleDateString(loc(), { weekday: 'short' });
+function homeRange(z) { const all = z.setpoints.calendars.flatMap((c) => c.temps); return [Math.min(...all), Math.max(...all)]; }
+/** What a calendar is called: its days ("Mon–Fri", "Sat–Sun", "Mon, Wed"). */
+function daysLabel(days) {
+  const list = WEEK_DAYS.filter((d) => days.includes(d)); if (!list.length) return T('ui.cal.noDays');
+  const runs = []; // runs of days next to each other in the week
+  list.forEach((d) => { const last = runs[runs.length - 1]; if (last && WEEK_DAYS.indexOf(d) === WEEK_DAYS.indexOf(last[last.length - 1]) + 1) last.push(d); else runs.push([d]); });
+  return runs.map((r) => (r.length > 1 ? `${dayShort(r[0])}–${dayShort(r[r.length - 1])}` : dayShort(r[0]))).join(', ');
+}
+/** One Home calendar: the days it applies to (tick boxes), and the temperature of each hour (coloured, two rows of 12). */
+function tempGrid(z, i, k) {
+  const c = z.setpoints.calendars[k]; const [lo, hi] = homeRange(z); const many = z.setpoints.calendars.length > 1; const bind = `zones.${i}.setpoints.calendars.${k}`;
+  let out = `<div class="calhead"><b>${esc(T('ui.cal.home', { name: daysLabel(c.days) }))}</b>${many ? `<button class="icon" data-act="rmcal" data-room="${i}" data-cal="${k}" title="${esc(T('ui.cal.remove'))}" aria-label="${esc(T('ui.cal.remove'))}">${TRASH}</button>` : ''}</div>`;
+  out += `<div class="days">${WEEK_DAYS.map((d) => `<label><input type="checkbox" data-act="calday" data-room="${i}" data-cal="${k}" data-day="${d}" ${c.days.includes(d) ? 'checked' : ''}>${esc(dayShort(d))}</label>`).join('')}</div>`;
+  if (!c.days.length) out += `<div class="muted">${esc(T('ui.cal.unused'))}</div>`;
+  out += fr(`<span class="muted">${esc(T('ui.setAll'))}</span>`, `<input type="number" step="0.5" data-act="fillrow" data-room="${i}" data-cal="${k}">`);
+  out += `<div class="grid24">${Array.from({ length: 24 }, (_, hr) => `<div class="hcell"><span>${String(hr).padStart(2, '0')}</span><input type="number" step="0.5" class="tcell" data-room="${i}" data-bind="${bind}.temps.${hr}" data-type="number" value="${c.temps[hr]}" style="background:${tempColor(c.temps[hr], lo, hi)}"></div>`).join('')}</div>`;
+  return `<div class="cal">${out}</div>`;
+}
+/** Days that are in no calendar of the room: they use the first calendar. */
+function unassignedDays(z) {
+  const cals = z.setpoints.calendars; const free = WEEK_DAYS.filter((d) => !cals.some((c) => c.days.includes(d)));
+  return free.length ? `<div class="muted">${esc(T('ui.cal.unassigned', { days: daysLabel(free) }))}</div>` : '';
 }
 /** Recolours every hour cell of a room after one value changed (the scale is the room's own range). */
 function recolor(roomIndex) {
@@ -624,16 +641,18 @@ function roomCard(z, i) {
   h += `<h3>${esc(T('ui.thermostats'))}</h3>`;
   h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return frBox(`data-bind="${p}.thermostats.${k}.enabled" data-type="bool"`, `${esc(info ? devLabel(info) : T('ui.deviceGone'))}${info ? ` <span class="muted">${esc(T('ui.family.' + info.family))}</span>` : ''}`, t.enabled); }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.windowsDoors'))}</h3>`;
-  h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || ''; const sug = c.suggestedKind ? ` (${T('ui.suggested')}: ${T('ui.kind.' + c.suggestedKind)})` : '';
-    return fr(`${esc(devLabel(c))}<span class="muted">${esc(sug)}</span>`, `<select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`); }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
+  h += dd.contacts.map((c) => { const cur = (z.contacts.find((x) => x.deviceId === c.id) || {}).kind || '';
+    return fr(esc(devLabel(c)), `<select data-act="contact" data-room="${i}" data-id="${esc(c.id)}">${[['', T('ui.kind.none')], ['window', T('ui.kind.window')], ['exteriorDoor', T('ui.kind.exteriorDoor')], ['interiorDoor', T('ui.kind.interiorDoor')]].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`); }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   h += `<h3>${esc(T('ui.sensors'))}</h3>`;
   // the motion sensors only matter for the motion rule: only there are they listed, and only there is a stuck one pointed out
   if (z.rule.type === 'micro') h += dd.motion.map((m) => frBox(`data-act="toggleIn" data-path="${p}.motionDeviceIds" data-id="${esc(m.id)}"`, `${esc(T('ui.motion'))}: ${esc(m.name)}${m.stuckSince ? ` <span class="badge warn">⚠ ${esc(T('ui.motionStuck', { when: fmtWhen(m.stuckSince) }))}</span>` : ''}`, z.motionDeviceIds.includes(m.id))).join('') || `<div class="muted">${esc(T('ui.motion'))}: ${esc(T('ui.none'))}</div>`;
-  h += fr(esc(T('ui.tempSensor')), sel(p + '.tempSensorId', z.tempSensorId || '', [['', T('ui.useThermostat')], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr'));
+  // the thermostat of the room is listed by its own name, like the sensors
+  const thermostatNames = z.thermostats.filter((t) => t.enabled).map((t) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return info ? devLabel(info) : ''; }).filter(Boolean).join(', ') || T('ui.useThermostat');
+  h += fr(esc(T('ui.tempSensor')), sel(p + '.tempSensorId', z.tempSensorId || '', [['', thermostatNames], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr'));
   h += `<h3>${esc(T('ui.whenHeat'))}</h3>` + ruleEditor(z, i);
   h += `<h3>${esc(T('ui.comfort'))}</h3>`;
   h += ``;
-  h += tempGrid(z, i, 'home', T('ui.cal.weekdays')) + tempGrid(z, i, 'homeWeekend', T('ui.cal.weekend'));
+  h += z.setpoints.calendars.map((c, k) => tempGrid(z, i, k)).join('') + unassignedDays(z) + `<div class="row"><button data-act="addcal" data-room="${i}">${esc(T('ui.cal.add'))}</button></div>`;
   h += fr(`<b>${esc(T('ui.mode.away'))}</b>`, num(p + '.setpoints.away', z.setpoints.away, 'step="0.5" min="5" max="30"'), '°C') + fr(`<b>${esc(T('ui.mode.holiday'))}</b>`, num(p + '.setpoints.holiday', z.setpoints.holiday, 'step="0.5" min="5" max="30"'), '°C');
   if (!z.contacts.some((c) => c.kind !== 'interiorDoor')) h += ``;
   h += `<h3>${esc(T('ui.chart.room'))}</h3>${roomChart(z.id)}`;
@@ -643,7 +662,8 @@ function roomCard(z, i) {
     ${fr(esc(T('ui.shed.maxMinutes')), num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"'))}${fr(esc(T('ui.shed.maxDrop')), num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"'))}${fr(esc(T('ui.shed.nominal')), num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true))}${fr(esc(T('ui.shed.lag')), num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true))}`;
   h += `<h3>${esc(T('ui.limits'))}</h3>${fr(esc(T('ui.min')), num(p + '.minTemp', z.minTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.max')), num(p + '.maxTemp', z.maxTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.windowSetpoint')), num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true), '°C')}`;
   h += `<h3>${esc(T('ui.weather'))}</h3>${fr(esc(T('ui.weatherScale')), num(p + '.weather.scale', z.weather.scale, 'step="0.1" min="0" max="2"'))}`;
-  h += `<div class="row"><button class="danger ${S.armed === 'room' + i ? 'arm' : ''}" data-act="rmroom" data-room="${i}">${esc(S.armed === 'room' + i ? T('ui.confirmRemove') : T('ui.removeRoom'))}</button></div>`;
+  // a trash icon; the first tap turns it into "Tap again to confirm" (removing a room hands its thermostats back)
+  h += `<div class="row">${S.armed === 'room' + i ? `<button class="danger arm" data-act="rmroom" data-room="${i}">${esc(T('ui.confirmRemove'))}</button>` : `<button class="icon" data-act="rmroom" data-room="${i}" title="${esc(T('ui.removeRoom'))}" aria-label="${esc(T('ui.removeRoom'))}">${TRASH}</button>`}</div>`;
   return h + '</div>';
 }
 
@@ -651,10 +671,9 @@ function ruleEditor(z, i) {
   const p = `zones.${i}.rule`; const r = z.rule; const persons = S.config.persons;
   const typeSel = fr(esc(T('ui.rule.label')), `<select data-act="ruleType" data-room="${i}">${[['house', T('ui.rule.house')], ['people', T('ui.rule.people')], ['minPeople', T('ui.rule.minPeople')], ['micro', T('ui.rule.micro')], ['always', T('ui.rule.always')]].map(([v, l]) => `<option value="${v}" ${r.type === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`);
   const people = (path, ids) => persons.map((pp) => frBox(`data-act="toggleIn" data-path="${path}" data-id="${esc(pp.id)}"`, esc(pp.name), ids.includes(pp.id))).join('') || `<div class="muted">${esc(T('ui.addPeopleFirst'))}</div>`;
-  const otherwise = (o) => fr(esc(T('ui.otherwise')), sel(p + '.otherwise', o, [['follow', T('ui.follow')], ['away', T('ui.mode.away')], ['holiday', T('ui.mode.holiday')]]));
   let h = typeSel;
-  if (r.type === 'people') h += people(p + '.personIds', r.personIds) + fr(esc(T('ui.match')), sel(p + '.match', r.match, [['any', T('ui.matchAny')], ['all', T('ui.matchAll')]])) + otherwise(r.otherwise);
-  if (r.type === 'minPeople') h += fr(esc(T('ui.atLeast')), num(p + '.min', r.min, 'min="1" max="20"')) + fr(esc(T('ui.pool')), sel(p + '.pool', r.pool, [['all', T('ui.poolAll')], ['selected', T('ui.poolSelected')]])) + otherwise(r.otherwise) + (r.pool === 'selected' ? people(p + '.personIds', r.personIds) : '');
+  if (r.type === 'people') h += people(p + '.personIds', r.personIds);
+  if (r.type === 'minPeople') h += fr(esc(T('ui.atLeast')), num(p + '.min', r.min, 'min="1" max="20"'));
   if (r.type === 'always') h += `<div class="muted">${esc(T('ui.rule.alwaysHelp'))}</div>`;
   if (r.type === 'micro') h += fr(esc(T('ui.hold')), num(p + '.holdMinutes', r.holdMinutes, 'min="1" max="240"'), 'min');
   return h;
@@ -786,8 +805,12 @@ document.addEventListener('change', (ev) => {
   if (act === 'contact') { const z = S.config.zones[el.dataset.room]; z.contacts = z.contacts.filter((c) => c.deviceId !== el.dataset.id); if (el.value) z.contacts.push({ deviceId: el.dataset.id, kind: el.value }); renderSaveBar(); }
   else if (act === 'toggleIn') { const arr = getAt(el.dataset.path); const i = arr.indexOf(el.dataset.id); if (el.checked && i < 0) arr.push(el.dataset.id); if (!el.checked && i >= 0) arr.splice(i, 1); renderSaveBar(); }
   else if (act === 'ruleType') { const z = S.config.zones[el.dataset.room]; const v = el.value;
-    z.rule = v === 'people' ? { type: 'people', personIds: [], match: 'any', otherwise: 'follow' } : v === 'minPeople' ? { type: 'minPeople', min: 2, pool: 'all', personIds: [], otherwise: 'follow' } : v === 'micro' ? { type: 'micro', holdMinutes: 20 } : v === 'always' ? { type: 'always' } : { type: 'house' }; renderView(); renderSaveBar(); }
-  else if (act === 'fillrow') { if (el.value === '') return; const z = S.config.zones[el.dataset.room]; z.setpoints[el.dataset.key] = z.setpoints[el.dataset.key].map(() => Number(el.value)); renderView(); renderSaveBar(); }
+    z.rule = v === 'people' ? { type: 'people', personIds: [] } : v === 'minPeople' ? { type: 'minPeople', min: 2 } : v === 'micro' ? { type: 'micro', holdMinutes: 20 } : v === 'always' ? { type: 'always' } : { type: 'house' }; renderView(); renderSaveBar(); }
+  else if (act === 'calday') { // a day is in one calendar only: ticking it takes it from the calendar that had it, unticking leaves it in none
+    const cals = S.config.zones[el.dataset.room].setpoints.calendars; const d = Number(el.dataset.day);
+    cals.forEach((c, k) => { c.days = c.days.filter((x) => x !== d); if (el.checked && k === Number(el.dataset.cal)) c.days = WEEK_DAYS.filter((x) => c.days.includes(x) || x === d); });
+    renderView(); renderSaveBar(); }
+  else if (act === 'fillrow') { if (el.value === '') return; const z = S.config.zones[el.dataset.room]; const c = z.setpoints.calendars[el.dataset.cal]; c.temps = c.temps.map(() => Number(el.value)); renderView(); renderSaveBar(); }
   else if (act === 'srcType') { const pp = S.config.persons[el.dataset.person]; pp.source = { type: el.value, id: el.value === 'manual' ? pp.id : '' }; renderView(); renderSaveBar(); }
 });
 
@@ -832,6 +855,8 @@ document.addEventListener('click', async (ev) => {
     if (act === 'addtier') { const t = S.config.capacity.tiers; const last = t[t.length - 1]; t.push({ fromKw: last && last.toKw !== null ? last.toKw : 0, toKw: null, priceNok: 0 }); renderView(); renderSaveBar(); return; }
     if (act === 'rmtier') { S.config.capacity.tiers.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
     if (act === 'resetlede') { S.config.capacity.tiers = JSON.parse(JSON.stringify(LEDE)); renderView(); renderSaveBar(); return; }
+    if (act === 'addcal') { const cals = S.config.zones[el.dataset.room].setpoints.calendars; cals.push({ id: 'c' + uid(), days: [], temps: [...cals[0].temps] }); renderView(); renderSaveBar(); return; }
+    if (act === 'rmcal') { S.config.zones[el.dataset.room].setpoints.calendars.splice(el.dataset.cal, 1); renderView(); renderSaveBar(); return; }
     if (act === 'addpoint') { S.config.climate.curve.push({ t: 5, offset: 0 }); renderView(); renderSaveBar(); return; }
     if (act === 'rmpoint') { S.config.climate.curve.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
   } catch (e) { fail(e); }
@@ -841,7 +866,7 @@ function newRoom(d) {
   const first = d.thermostats[0];
   const id = d.id;
   const home = Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19));
-  const sp = { home, homeWeekend: [...home], away: 17, holiday: 12 };
+  const sp = { calendars: [{ id: 'weekdays', days: [1, 2, 3, 4, 5], temps: home }, { id: 'weekend', days: [6, 0], temps: [...home] }], away: 17, holiday: 12 };
   const type = first ? first.suggestedType : 'hydronic';
   const dd = (S.disc.zoneDevices || {})[id] || { contacts: [], motion: [] };
   return { id, name: d.name, enabled: true, setpointsVersion: 2, heatingType: type, preset: type === 'electric' ? 'medium' : 'high', coastHours: null, heatUpHours: null,

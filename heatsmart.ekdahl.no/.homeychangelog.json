@@ -96,5 +96,45 @@
   },
   "0.9.1": {
     "en": "New sun-heating graphs show what each room has learned about the sun, and every graph can be enlarged and zoomed. The settings page is more compact, with one line per setting, the away delay now defaults to 15 minutes, and the log is more concise. The store description is shorter, and a typo in the Dutch title of the preheat flow card is fixed."
+  },
+  "0.10.0": {
+    "en": "Every room can now have any number of temperature calendars. Each calendar has the days of the week it applies to; rooms start with one for weekdays and one for the weekend, and you can add more, for example a separate Friday. Your existing weekday and weekend tables are moved over as they are.",
+    "no": "Hvert rom kan nå ha så mange temperaturkalendere du vil. Hver kalender har ukedagene den gjelder for; rommene starter med én for ukedager og én for helg, og du kan legge til flere, for eksempel en egen fredag. Dine eksisterende tabeller for ukedager og helg flyttes over som de er.",
+    "nl": "Elke kamer kan nu een willekeurig aantal temperatuurkalenders hebben. Elke kalender heeft de dagen van de week waarvoor hij geldt; kamers beginnen met één voor weekdagen en één voor het weekend, en je kunt er meer toevoegen, bijvoorbeeld een aparte vrijdag. Je bestaande tabellen voor weekdagen en weekend worden ongewijzigd overgenomen."
+  },
+  "0.10.1": {
+    "en": "The days of a temperature calendar are chosen with tick boxes and a day can be left out of every calendar (it then uses the first one). Calendars are removed with a trash icon and have no name. The room temperature choice now lists just the thermostat and the sensors by name.",
+    "no": "Dagene i en temperaturkalender velges med avkrysningsbokser, og en dag kan stå utenfor alle kalendere (den bruker da den første). Kalendere fjernes med et søppelkasse-ikon og har ikke navn. Valget av romtemperatur viser nå bare termostaten og sensorene med navn.",
+    "nl": "De dagen van een temperatuurkalender kies je met selectievakjes en een dag mag in geen enkele kalender staan (hij gebruikt dan de eerste). Kalenders verwijder je met een prullenbakicoon en hebben geen naam. De keuze voor kamertemperatuur toont nu alleen de thermostaat en de sensoren bij naam."
+  },
+  "0.10.2": {
+    "en": "The \"Otherwise\" choice for rooms that follow specific people is gone: when the people are not home, the room simply follows Away, or Holiday after a long absence. The room temperature choice shows the real name of the room thermostat.",
+    "no": "Valget «Ellers» for rom som følger bestemte personer er fjernet: når personene ikke er hjemme, følger rommet bare Borte, eller Ferie etter lang fravær. Valget av romtemperatur viser det faktiske navnet på romtermostaten.",
+    "nl": "De keuze \"Anders\" voor kamers die bepaalde personen volgen is verdwenen: als die personen niet thuis zijn, volgt de kamer gewoon Weg, of Vakantie na een lange afwezigheid. De keuze voor kamertemperatuur toont de echte naam van de kamerthermostaat."
+  },
+  "0.10.3": {
+    "en": "The window and door sensors in the room settings no longer show \"suggested\" after their names, which saves space.",
+    "no": "Vindus- og dørsensorene i romoppsettet viser ikke lenger «foreslått» etter navnet, noe som sparer plass.",
+    "nl": "De raam- en deursensoren in de kamerinstellingen tonen niet langer \"voorgesteld\" achter hun naam, wat ruimte bespaart."
+  },
+  "0.10.4": {
+    "en": "Removing a room is now a trash icon in the room settings (tap again to confirm).",
+    "no": "Å fjerne et rom er nå et søppelkasse-ikon i romoppsettet (trykk igjen for å bekrefte).",
+    "nl": "Een kamer verwijderen is nu een prullenbakicoon in de kamerinstellingen (tik nogmaals om te bevestigen)."
+  },
+  "0.10.5": {
+    "en": "The \"Match\" choice (any of them / all of them) for rooms that follow specific people is gone: the room is Home when at least one of them is home. Rooms that needed all of them now use \"at least N\" of the chosen people.",
+    "no": "Valget «Treff» (en av dem / alle) for rom som følger bestemte personer er fjernet: rommet er Hjemme når minst en av dem er hjemme. Rom som trengte alle bruker nå «minst N» av de valgte personene.",
+    "nl": "De keuze \"Voorwaarde\" (een van hen / allemaal) voor kamers die bepaalde personen volgen is verdwenen: de kamer is Thuis zodra minstens één van hen thuis is. Kamers die iedereen nodig hadden, gebruiken nu \"minstens N\" van de gekozen personen."
+  },
+  "0.10.6": {
+    "en": "Device lists show just \"5 min ago\" after a device name instead of \"last seen 5 min ago\", which is more compact.",
+    "no": "Enhetslistene viser bare «5 min siden» etter navnet i stedet for «sist sett 5 min siden», noe som er mer kompakt.",
+    "nl": "Apparaatlijsten tonen alleen \"5 min geleden\" achter de naam in plaats van \"laatst gezien 5 min geleden\", wat compacter is."
+  },
+  "0.10.7": {
+    "en": "The \"Match\" and \"Counted among\" choices for rooms that follow people are gone. \"At least N people\" counts all people, and a room that follows specific people is Home when at least one of them is home. Earlier rules that needed all of the chosen people, or counted only among them, now follow the chosen people.",
+    "no": "Valgene «Treff» og «Telt blant» for rom som følger personer er fjernet. «Minst N personer» teller alle personer, og et rom som følger bestemte personer er Hjemme når minst en av dem er hjemme. Tidligere regler som trengte alle de valgte, eller bare talte blant dem, følger nå de valgte personene.",
+    "nl": "De keuzes \"Voorwaarde\" en \"Geteld onder\" voor kamers die personen volgen zijn verdwenen. \"Minstens N personen\" telt alle personen en een kamer die bepaalde personen volgt is Thuis zodra minstens één van hen thuis is. Eerdere regels die alle gekozen personen nodig hadden, of alleen onder hen telden, volgen nu de gekozen personen."
   }
 }

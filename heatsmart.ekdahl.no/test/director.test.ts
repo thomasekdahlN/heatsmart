@@ -683,7 +683,7 @@ describe('Director', () => {
 
   it('does not mistake repeated events or rounding for a manual change', async () => {
     const { gw, director } = setup((c) => {
-      c.zones[0].setpoints.home = Array(24).fill(20.8); // not a multiple of the device step 0.5
+      c.zones[0].setpoints.calendars.forEach((cal) => { cal.temps = Array(24).fill(20.8); }); // not a multiple of the device step 0.5
     });
     await director.start();
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
@@ -1152,6 +1152,18 @@ describe('Director hand-back and limits', () => {
   });
 });
 
+
+describe('Director: Home calendars of earlier settings', () => {
+  it('moves the weekday and weekend tables on the Homey to calendars and saves them at once', () => {
+    const { director, store } = setup((c) => {
+      (c.zones[0] as any).setpoints = { home: Array(24).fill(20), homeWeekend: Array(24).fill(22), away: 17, holiday: 12 };
+    });
+    const saved = (store.data.config as Config).zones[0].setpoints as any;
+    expect(saved.home).toBeUndefined();
+    expect(saved.calendars.map((c: any) => [c.days, c.temps[5]])).toEqual([[[1, 2, 3, 4, 5], 20], [[6, 0], 22]]);
+    expect(director.getConfig().zones[0].setpoints.calendars).toHaveLength(2);
+  });
+});
 
 describe('Director: Always on (a room rule)', () => {
   const alwaysRoom = (c: Config) => {

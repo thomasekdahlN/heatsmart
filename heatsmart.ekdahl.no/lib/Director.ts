@@ -118,7 +118,10 @@ export class Director {
   private stopped = false;
 
   constructor(private readonly deps: DirectorDeps) {
-    this.cfg = new ConfigStore(deps.store, SETTINGS_KEYS.config, sanitizeConfig(deps.store.get(SETTINGS_KEYS.config) ?? defaultConfig()));
+    const stored = deps.store.get(SETTINGS_KEYS.config);
+    this.cfg = new ConfigStore(deps.store, SETTINGS_KEYS.config, sanitizeConfig(stored ?? defaultConfig()));
+    // settings saved in an older form (the two weekday/weekend tables) are saved again in the current one
+    if (stored != null && JSON.stringify(stored) !== JSON.stringify(this.cfg.get())) this.cfg.set(this.cfg.get());
     const raw = (deps.store.get(SETTINGS_KEYS.runtime) ?? {}) as Partial<PersistedRuntime>;
     this.rt = {
       persons: raw.persons ?? {},
