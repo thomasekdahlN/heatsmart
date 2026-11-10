@@ -537,6 +537,8 @@ function savingsCard(st) {
 }
 
 const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>';
+/** A broken chain: the room is unlinked from HeatSmart's heating control (its settings are kept), not deleted. */
+const UNLINK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-.12-7.07 5 5 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 .12 7.07 5 5 0 0 0 6.95 0l1.71-1.71"/><path d="M8 2v3"/><path d="M2 8h3"/><path d="M16 19v3"/><path d="M19 16h3"/></svg>';
 const LEDE = [[0, 5, 269], [5, 10, 459], [10, 15, 648], [15, 20, 838], [20, 25, 1028], [25, 50, 1596]].map(([a, b, c]) => ({ fromKw: a, toKw: b, priceNok: c }));
 function viewEnergy() {
   const c = S.config.capacity; const pr = S.config.price; const locale = loc();
@@ -662,8 +664,8 @@ function roomCard(z, i) {
     ${fr(esc(T('ui.shed.maxMinutes')), num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"'))}${fr(esc(T('ui.shed.maxDrop')), num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"'))}${fr(esc(T('ui.shed.nominal')), num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true))}${fr(esc(T('ui.shed.lag')), num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true))}`;
   h += `<h3>${esc(T('ui.limits'))}</h3>${fr(esc(T('ui.min')), num(p + '.minTemp', z.minTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.max')), num(p + '.maxTemp', z.maxTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.windowSetpoint')), num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true), '°C')}`;
   h += `<h3>${esc(T('ui.weather'))}</h3>${fr(esc(T('ui.weatherScale')), num(p + '.weather.scale', z.weather.scale, 'step="0.1" min="0" max="2"'))}`;
-  // a trash icon; the first tap turns it into "Tap again to confirm" (removing a room hands its thermostats back)
-  h += `<div class="row">${S.armed === 'room' + i ? `<button class="danger arm" data-act="rmroom" data-room="${i}">${esc(T('ui.confirmRemove'))}</button>` : `<button class="icon" data-act="rmroom" data-room="${i}" title="${esc(T('ui.removeRoom'))}" aria-label="${esc(T('ui.removeRoom'))}">${TRASH}</button>`}</div>`;
+  // an unlink icon (the room is not deleted, HeatSmart just stops controlling it); the first tap turns it into "Tap again to confirm" (removing a room hands its thermostats back)
+  h += `<div class="row">${S.armed === 'room' + i ? `<button class="danger arm" data-act="rmroom" data-room="${i}">${esc(T('ui.confirmRemove'))}</button>` : `<button class="icon neutral" data-act="rmroom" data-room="${i}" title="${esc(T('ui.removeRoom'))}" aria-label="${esc(T('ui.removeRoom'))}">${UNLINK}</button>`}</div>`;
   return h + '</div>';
 }
 

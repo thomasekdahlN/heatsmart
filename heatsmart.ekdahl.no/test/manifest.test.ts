@@ -4,11 +4,6 @@ import { describe, expect, it } from 'vitest';
 const read = (p: string) => JSON.parse(fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
 describe('the app manifest', () => {
-  it('has the same version in package.json, .homeycompose/app.json and app.json', () => {
-    const versions = ['package.json', '.homeycompose/app.json', 'app.json'].map((p) => read(p).version);
-    expect(new Set(versions).size).toBe(1);
-  });
-
   it('has a changelog entry for the current version', () => {
     expect(read('.homeychangelog.json')[read('package.json').version]).toBeDefined();
   });

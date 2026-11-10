@@ -217,6 +217,51 @@ describe('pipeline: the table is a time to be warm', () => {
   });
 });
 
+describe('pipeline: a preheat that has started is kept until its time', () => {
+  const wednesday = (h: number, mi = 0) => at(2026, 1, 14, h, mi);
+  const away = { mode: 'away' as const, since: 1, source: 'persons' as const };
+
+  it('does not switch off and on again when the room warms faster than the model says', () => {
+    const started = evaluateZone(ctx({ now: wednesday(4, 30), roomTemp: 18.5 }));
+    expect(started).toMatchObject({ state: 'preheat', target: 21 });
+    expect(started.preheatHold).toEqual({ kind: 'plan', until: wednesday(6), wanted: 21 });
+    // an hour later the room is nearly there: without the hold the lead time is 0 and the target falls back to the night's 19
+    const warm = { now: wednesday(5, 30), roomTemp: 20.9 };
+    expect(evaluateZone(ctx(warm))).toMatchObject({ state: 'home', target: 19 });
+    const kept = evaluateZone(ctx({ ...warm, preheatHold: started.preheatHold }));
+    expect(kept).toMatchObject({ state: 'preheat', target: 21 });
+    expect(kept.reasons.some((r) => r.code === 'preheat.plan' && r.params?.time === '06:00')).toBe(true);
+    expect(kept.preheatHold).toEqual(started.preheatHold);
+  });
+
+  it('is let go at the time, and when the table no longer steps up', () => {
+    const hold = { kind: 'plan' as const, until: wednesday(6), wanted: 21 };
+    expect(evaluateZone(ctx({ now: wednesday(6, 1), roomTemp: 21, preheatHold: hold })).preheatHold).toBeNull();
+    expect(evaluateZone(ctx({ now: wednesday(5, 30), roomTemp: 20.9, preheatHold: { ...hold, wanted: 23 } }))).toMatchObject({ state: 'home', target: 19 });
+  });
+
+  it('is let go by an open window and a temperature set by hand, and kept through the power limit', () => {
+    const hold = { kind: 'plan' as const, until: wednesday(6), wanted: 21 };
+    const base = { now: wednesday(5, 30), roomTemp: 20.9, preheatHold: hold };
+    expect(evaluateZone(ctx({ ...base, windowActive: true, windowSince: wednesday(5, 20) }))).toMatchObject({ state: 'window', preheatHold: null });
+    expect(evaluateZone(ctx({ ...base, manualTarget: { target: 20, until: wednesday(9) } }))).toMatchObject({ state: 'manual', preheatHold: null });
+    const shed = evaluateZone(ctx({ ...base, shed: { dropC: 1, projectedKw: 9, limitKw: 8 } }));
+    expect(shed.state).toBe('shed');
+    expect(shed.preheatHold).toEqual(hold);
+  });
+
+  it('keeps the preheat for an arrival until the arrival', () => {
+    const arrival = wednesday(12) + hours(5);
+    const started = evaluateZone(ctx({ house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 18 }));
+    expect(started).toMatchObject({ state: 'preheat', target: 21, preheatHold: { kind: 'arrival', until: arrival, wanted: 21 } });
+    const later = { now: wednesday(12) + hours(3), house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 20.9 };
+    expect(evaluateZone(ctx(later)).state).toBe('away');
+    expect(evaluateZone(ctx({ ...later, preheatHold: started.preheatHold }))).toMatchObject({ state: 'preheat', target: 21 });
+    // a different arrival time is a different plan
+    expect(evaluateZone(ctx({ ...later, nextArrivals: { kid: arrival + hours(2) }, preheatHold: started.preheatHold })).state).toBe('away');
+  });
+});
+
 describe('pipeline: the why list is compact', () => {
   const micro = { rule: { type: 'micro' as const, holdMinutes: 20 } };
   const now = at(2026, 1, 14, 12);

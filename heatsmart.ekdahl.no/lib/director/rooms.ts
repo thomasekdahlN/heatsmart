@@ -15,7 +15,7 @@ import { renderDecision, stateLabel } from '../Reasons';
 import { SolarService } from '../solar/SolarService';
 import { facingDegrees } from '../solar/sun';
 import { formatWhen } from '../time';
-import { Config, Decision, HouseState, Lang, OverrideMode, OverrideTarget, PersonState, Reason, ZoneConfig, ZoneModeChoice } from '../types';
+import { Config, Decision, HouseState, Lang, OverrideMode, OverrideTarget, PersonState, PreheatHold, Reason, ZoneConfig, ZoneModeChoice } from '../types';
 import { motionStuckSince } from './sensors';
 import { DirectorEvent, RoomSink, ZoneSnapshot } from './snapshots';
 
@@ -35,6 +35,8 @@ export interface ZoneRuntime {
   lastTarget: number | null;
   targetLoweredAt: number | null;
   targetRaisedAt: number | null;
+  /** a preheat that has started, kept until its time so it does not switch off and on again; not saved */
+  preheatHold: PreheatHold | null;
 }
 
 
@@ -177,6 +179,11 @@ export class RoomManager {
           // compare with what the device would have been given (rounded to its own step), not the raw target
           const wanted = roundToStep(decided.target, range.min ?? 5, range.max ?? 35, range.step ?? 0.5);
           if (Math.abs(value - wanted) > tolerance) {
+            // the thermostat went back to what it held before our write: it did not keep it, nobody turned the dial
+            if (this.writer.isRevert(deviceId, value, tolerance)) {
+              this.d.requestTick(3 * MIN);
+              return false;
+            }
             this.setTarget(zone.id, value);
             return true;
           }
@@ -299,6 +306,7 @@ export class RoomManager {
         lastTarget: null,
         targetLoweredAt: null,
         targetRaisedAt: null,
+        preheatHold: null,
       };
       this.zoneRt.set(zoneId, rt);
     }
@@ -431,8 +439,10 @@ export class RoomManager {
       price: shiftOn
         ? { level: priceLevel, nokPerKwh: this.d.price.nokPerKwh(now), coastMinutes: rt.coastSince === null ? 0 : (now - rt.coastSince) / MIN, maxOverheatC: priceCfg.maxOverheatC, coastDropC: priceCfg.coastDropC }
         : null,
+      preheatHold: rt.preheatHold,
       shed: this.d.getShed(zone.id),
     });
+    rt.preheatHold = decision.preheatHold ?? null;
     if (priceLevel === 'expensive' && rt.coastSince === null && decision.reasons.some((r) => r.code === 'price.expensive')) rt.coastSince = now;
 
     this.d.learning.sample(zone.id, {

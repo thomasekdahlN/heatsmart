@@ -8,6 +8,7 @@ import {
   PriceLevel,
   OverrideTarget,
   PersonState,
+  PreheatHold,
   Reason,
   ZoneConfig,
   ZoneState,
@@ -49,6 +50,8 @@ export interface EvalContext {
   solarKw?: SolarFn | null;
   /** spot-price situation; null when price shifting is off */
   price?: { level: PriceLevel | null; nokPerKwh: number | null; coastMinutes: number; maxOverheatC: number; coastDropC: number } | null;
+  /** the preheat that started earlier and is kept until its time (from the last decision); null/missing when none */
+  preheatHold?: PreheatHold | null;
   /** active capacity shed for this room */
   shed?: { dropC: number; projectedKw: number; limitKw: number } | null;
 }
@@ -173,13 +176,18 @@ export function evaluateZone(ctx: EvalContext): Decision {
   }
 
   // 3. preheat
+  let hold: PreheatHold | null = null;
   if (!chipActive && zoneMode !== 'home') {
     const arrival = relevantArrival(ctx);
     if (arrival !== null) {
       const homeTarget = sp('home', arrival); // the table that applies on the arrival day
       const current = ctx.roomTemp ?? target;
       const lead = preheatLeadMs(zone, current, homeTarget, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal, ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined);
-      if (lead > 0 && now >= arrival - lead) {
+      // once started, the preheat is kept until the arrival: the lead time shrinks as the room warms, and a room that warms
+      // faster than the model says would otherwise switch off and on again
+      const kept = ctx.preheatHold?.kind === 'arrival' && ctx.preheatHold.until === arrival && Math.abs(ctx.preheatHold.wanted - homeTarget) < 0.05;
+      if ((lead > 0 && now >= arrival - lead) || kept) {
+        hold = { kind: 'arrival', until: arrival, wanted: r1(homeTarget) };
         target = homeTarget;
         steps.push({ kind: 'set', value: r1(target), code: 'preheat', params: { time: formatWhen(arrival, ctx.now, tz) } });
         state = 'preheat';
@@ -203,7 +211,13 @@ export function evaluateZone(ctx: EvalContext): Decision {
       const lead = preheatLeadMs(zone, current, wanted, outdoorNow, ctx.thermal, ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined);
       if (lead > 0 && now >= boundary - lead) best = { at: boundary, wanted };
     }
+    // a preheat that has started is kept until the table steps up (see PreheatHold), as long as the table still asks for it
+    const kept = ctx.preheatHold;
+    if (!best && kept && kept.kind === 'plan' && kept.until > now && kept.wanted > target + 0.2 && homeSetpointAt(zone, kept.until, tz) >= kept.wanted - 0.05) {
+      best = { at: kept.until, wanted: kept.wanted };
+    }
     if (best) {
+      hold = { kind: 'plan', until: best.at, wanted: r1(best.wanted) };
       target = best.wanted;
       state = 'preheat';
       const time = formatWhen(best.at, ctx.now, tz);
@@ -317,5 +331,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
     reasons.push({ code: 'clamp.max', params: { max: zone.maxTemp } });
   }
 
-  return { target: r1(target), steps, state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline };
+  // an open window or a temperature set by hand ends the preheat; the power limit only pauses it
+  const keep = hold !== null && state !== 'window' && state !== 'manual' ? hold : null;
+  return { target: r1(target), steps, state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline, preheatHold: keep };
 }

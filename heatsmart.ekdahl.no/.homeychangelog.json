@@ -141,5 +141,26 @@
     "en": "Device lists show \"3 days ago\" in full instead of \"3 d ago\".",
     "no": "Enhetslistene viser «3 dager siden» skrevet ut i stedet for «3 d siden».",
     "nl": "Apparaatlijsten tonen \"3 dagen geleden\" voluit in plaats van \"3 d geleden\"."
+  },
+  "0.10.9": {
+    "en": "Removing a room from HeatSmart now has an unlink icon (a broken chain) instead of a trash can, since the room is not deleted, HeatSmart just stops controlling it.",
+    "no": "Å fjerne et rom fra HeatSmart har nå et frakoblings-ikon (en brutt lenke) i stedet for en søppelkasse, siden rommet ikke slettes, HeatSmart slutter bare å styre det.",
+    "nl": "Een kamer uit HeatSmart halen heeft nu een ontkoppel-icoon (een verbroken schakel) in plaats van een prullenbak, omdat de kamer niet wordt verwijderd, HeatSmart stuurt hem alleen niet meer aan."
+  },
+  "1.0.0": {
+    "en": "Every room can now have any number of temperature calendars, each with the days of the week it applies to (tick boxes; a day in no calendar uses the first one). Rooms start with a weekday and a weekend calendar, more can be added or removed, and your existing tables are moved over unchanged. The “Otherwise”, “Match” and “Counted among” choices for rooms that follow people are gone: a room that follows specific people is Home when at least one of them is home, “at least N people” counts all people, and otherwise the room is Away, or Holiday after a long absence. The room settings are tidier, with the real thermostat name in the room temperature list, no “suggested” or “last seen” text, “5 min ago” and “3 days ago” in device lists, and an unlink icon to remove a room from HeatSmart"
+  },
+  "1.0.1": {
+    "en": "A preheat that has started is now kept until the time it is for. Before, a room that warmed faster than expected could drop back to the lower temperature and start preheating again a minute later (for example 21 → 18 → 21 °C), sending the thermostat up and down.",
+    "no": "En forvarming som først er i gang, holdes nå til tidspunktet den gjelder. Før kunne et rom som ble varmt fortere enn ventet falle tilbake til den lavere temperaturen og starte forvarming igjen et minutt senere (for eksempel 21 → 18 → 21 °C), slik at termostaten gikk opp og ned.",
+    "nl": "Een voorverwarming die is begonnen, wordt nu aangehouden tot het tijdstip waarvoor ze is. Eerder kon een kamer die sneller opwarmde dan verwacht terugvallen naar de lagere temperatuur en een minuut later opnieuw voorverwarmen (bijvoorbeeld 21 → 18 → 21 °C), waardoor de thermostaat op en neer ging."
+  },
+  "1.1.0": {
+    "en": "A preheat that has started is now kept until the time it is for. Before, a room that warmed faster than expected could drop back to the lower temperature and start preheating again a minute later (for example 21 → 18 → 21 °C), sending the thermostat up and down."
+  },
+  "1.1.1": {
+    "en": "A thermostat that goes back to its old setpoint right after HeatSmart has set a new one is no longer taken for a change made by hand. Before, such a room could be held at the night temperature for hours, shown as \"Set by hand\" although nobody had touched it. HeatSmart now writes the temperature again after a couple of minutes.",
+    "no": "En termostat som går tilbake til forrige verdi rett etter at HeatSmart har satt en ny, regnes ikke lenger som en endring gjort for hånd. Før kunne et slikt rom bli holdt på nattetemperatur i flere timer og vises som «Satt for hånd» selv om ingen hadde rørt det. Nå skriver HeatSmart temperaturen på nytt etter et par minutter.",
+    "nl": "Een thermostaat die direct nadat HeatSmart een nieuwe waarde heeft ingesteld terugvalt op de oude waarde, geldt niet langer als een met de hand gemaakte wijziging. Eerder kon zo'n kamer uren op de nachttemperatuur blijven staan, getoond als \"Met de hand ingesteld\" terwijl niemand eraan had gezeten. HeatSmart schrijft de temperatuur nu na een paar minuten opnieuw."
   }
 }

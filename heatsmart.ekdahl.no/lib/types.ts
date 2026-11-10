@@ -290,6 +290,19 @@ export interface CalcStep {
   params?: Record<string, string | number>;
 }
 
+/**
+ * A preheat that has started and is kept until its time, so it cannot switch off and on again as the room warms (the lead
+ * time shrinks faster than the clock when the room warms faster than the model says). Held in memory per room.
+ */
+export interface PreheatHold {
+  /** 'plan': the Home table steps up at `until`; 'arrival': someone arrives at `until` */
+  kind: 'plan' | 'arrival';
+  /** when the room has to be warm (ms) */
+  until: number;
+  /** the temperature to be at then */
+  wanted: number;
+}
+
 export interface Decision {
   /** the temperature as a sum: plan, weather, price, power limit ... the result is `target` */
   steps: CalcStep[];
@@ -303,6 +316,8 @@ export interface Decision {
   unshedTarget: number;
   /** index into reasons of the decisive one (headline) */
   headline: number;
+  /** the preheat to keep until its time, or null; the caller gives it back as `preheatHold` in the next round */
+  preheatHold?: PreheatHold | null;
 }
 
 export interface OverrideMode {

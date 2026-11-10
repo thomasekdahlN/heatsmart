@@ -366,6 +366,30 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('a thermostat that goes back to its old setpoint after our write is not a change by hand: the write is repeated', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    const writes = gw.writes.length;
+    gw.emit('t1', 'target_temperature', 18); // the thermostat falls back to what it held before (it was 18 when we took over)
+    await vi.advanceTimersByTimeAsync(10 * 60000);
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    expect(gw.writes.length).toBe(writes + 1);
+    director.stop();
+  });
+
+  it('a thermostat that keeps going back is taken for a change by hand after a few tries', async () => {
+    const { gw, director } = setup();
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('t1', 'target_temperature', 18);
+      await vi.advanceTimersByTimeAsync(4 * 60000);
+    }
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'manual', target: 18 });
+    director.stop();
+  });
+
   it('room chips override the mode and auto clears them', async () => {
     const { gw, director } = setup();
     await director.start();

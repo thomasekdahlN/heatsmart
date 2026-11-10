@@ -1,4 +1,5 @@
 import fs from 'fs';
+import v8 from 'v8';
 import Homey from 'homey';
 import { HeatSmartAppRef } from './lib/appTypes';
 import { ClimateService } from './lib/climate/ClimateService';
@@ -123,6 +124,8 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     });
     this.registerFlowCards(this.director);
     await this.createTokens();
+    this.logMemory();
+    this.homey.setInterval(() => this.logMemory(), 60 * 60000);
     // return quickly: the settings page and devices must be reachable while the first evaluation runs
     try {
       await this.director.start(true);
@@ -154,6 +157,17 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       }
     }
     this.homey.setInterval(() => this.updateTokens(), 30000);
+  }
+
+  /** One line an hour in the app log (process.memoryUsage() is not readable on Homey): shows whether the app grows before Homey stops it for lack of memory. */
+  private logMemory(): void {
+    try {
+      const h = v8.getHeapStatistics();
+      const mb = (n: number) => (n / 1048576).toFixed(1);
+      this.log(`[mem] heap ${mb(h.used_heap_size)} of ${mb(h.heap_size_limit)} MB, external ${mb(h.external_memory)} MB`);
+    } catch {
+      /* diagnostics only */
+    }
   }
 
   private updateTokens(): void {

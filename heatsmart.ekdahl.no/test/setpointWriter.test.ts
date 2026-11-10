@@ -78,4 +78,42 @@ describe('SetpointWriter write economy', () => {
     advance(6 * 60000);
     expect(writer.isEcho('t1', 19)).toBe(false); // long after, the same value is a real change
   });
+
+  it('takes a report of the value it held before our write for a thermostat that did not keep it, for 20 minutes', async () => {
+    const { gw, writer, zone, advance } = setup(18);
+    await writer.apply(zone, 21, true);
+    gw.devices.get('t1')!.values.target_temperature = 21;
+    advance(7 * 60000);
+    expect(writer.isRevert('t1', 18)).toBe(true);
+    expect(writer.isRevert('t1', 23)).toBe(false); // a value it never held is somebody turning the dial
+    // the write is repeated although the same value was written a moment ago (the 2 hour wait does not apply)
+    gw.devices.get('t1')!.values.target_temperature = 18;
+    advance(3 * 60000);
+    await writer.apply(zone, 21, false);
+    expect(gw.writes.map((w) => w.value)).toEqual([21, 21]);
+  });
+
+  it('a report long after the write, or one that is not a real change, is not a revert', async () => {
+    const { gw, writer, zone, advance } = setup(18);
+    await writer.apply(zone, 21, true);
+    gw.devices.get('t1')!.values.target_temperature = 21;
+    advance(25 * 60000);
+    expect(writer.isRevert('t1', 18)).toBe(false);
+    const small = setup(20);
+    await small.writer.apply(small.zone, 20.5, true);
+    expect(small.writer.isRevert('t1', 20)).toBe(false); // half a degree is a rounding, not a plan
+  });
+
+  it('gives up after three reverts in an hour', async () => {
+    const { gw, writer, zone, advance } = setup(18);
+    for (let i = 0; i < 3; i++) {
+      await writer.apply(zone, 21, true);
+      advance(60000);
+      expect(writer.isRevert('t1', 18)).toBe(true);
+      gw.devices.get('t1')!.values.target_temperature = 18;
+    }
+    await writer.apply(zone, 21, true);
+    advance(60000);
+    expect(writer.isRevert('t1', 18)).toBe(false);
+  });
 });
