@@ -162,5 +162,8 @@
     "en": "A thermostat that goes back to its old setpoint right after HeatSmart has set a new one is no longer taken for a change made by hand. Before, such a room could be held at the night temperature for hours, shown as \"Set by hand\" although nobody had touched it. HeatSmart now writes the temperature again after a couple of minutes.",
     "no": "En termostat som går tilbake til forrige verdi rett etter at HeatSmart har satt en ny, regnes ikke lenger som en endring gjort for hånd. Før kunne et slikt rom bli holdt på nattetemperatur i flere timer og vises som «Satt for hånd» selv om ingen hadde rørt det. Nå skriver HeatSmart temperaturen på nytt etter et par minutter.",
     "nl": "Een thermostaat die direct nadat HeatSmart een nieuwe waarde heeft ingesteld terugvalt op de oude waarde, geldt niet langer als een met de hand gemaakte wijziging. Eerder kon zo'n kamer uren op de nachttemperatuur blijven staan, getoond als \"Met de hand ingesteld\" terwijl niemand eraan had gezeten. HeatSmart schrijft de temperatuur nu na een paar minuten opnieuw."
+  },
+  "1.1.2": {
+    "en": "A thermostat that goes back to its old setpoint right after HeatSmart has set a new one is no longer taken for a change made by hand. Before, such a room could be held at the night temperature for hours, shown as \"Set by hand\" although nobody had touched it. HeatSmart now writes the temperature again after a couple of minutes."
   }
 }
