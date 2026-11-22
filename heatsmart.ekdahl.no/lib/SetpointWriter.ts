@@ -24,6 +24,11 @@ const BIG_CHANGE = 1;
 /** A thermostat that wakes up only now and then (battery, Zigbee, Z-Wave) can report a write minutes later, after the next one went out. */
 const ECHO_WINDOW_MS = 5 * 60000;
 /**
+ * A write that failed or timed out has often reached the thermostat all the same (a Z-Wave or Zigbee command that is queued
+ * until a battery thermostat wakes up, or a slow mesh): its report can come much later. It is taken for our own this long.
+ */
+const PENDING_WINDOW_MS = 60 * 60000;
+/**
  * A thermostat that takes a new setpoint, reports it and then goes back to the old one (the command did not reach it, or it
  * ran its own program) is not somebody turning the dial: a report of the value it had before our write is this long taken for
  * that. Then the write is repeated, at most REVERT_RETRIES times an hour; after that the report counts as a change by hand.
@@ -45,8 +50,8 @@ export function echoTolerance(step: number | undefined): number {
 /** Writes target temperatures to the real thermostats: rounding, hysteresis, rate limiting, restore. */
 export class SetpointWriter {
   private failedUntil = new Map<string, number>();
-  /** every value written in the last ECHO_WINDOW_MS per device (memory only): any of them may come back as a late report */
-  private recent = new Map<string, Array<{ value: number; at: number }>>();
+  /** every value written lately per device and until when its report counts as ours (memory only) */
+  private recent = new Map<string, Array<{ value: number; until: number }>>();
   /** the last change we made per device and what the thermostat held before it (memory only) */
   private lastChange = new Map<string, { value: number; before: number | null; at: number }>();
   /** when a write that was undone may be repeated, and when it was last repeated (memory only) */
@@ -106,10 +111,12 @@ export class SetpointWriter {
         this.rt.lastWrite[ref.deviceId] = { value: target, at: this.now() };
         this.lastChange.set(ref.deviceId, { value: target, before: typeof current === 'number' ? current : null, at: this.now() });
         this.retryAt.delete(ref.deviceId);
-        this.remember(ref.deviceId, target);
+        this.remember(ref.deviceId, target, ECHO_WINDOW_MS);
         result.wrote++;
       } catch (err) {
         this.failedUntil.set(ref.deviceId, this.now() + 5 * 60000); // do not hammer an unreachable thermostat
+        // it may have arrived all the same: its late report is ours, not a change outside HeatSmart
+        this.remember(ref.deviceId, target, PENDING_WINDOW_MS);
         this.log(`[setpoint] write to ${dev.name} failed: ${(err as Error).message}`);
         result.skipped.push({ deviceId: ref.deviceId, reason: 'error' });
       }
@@ -117,10 +124,10 @@ export class SetpointWriter {
     return result;
   }
 
-  private remember(deviceId: string, value: number): void {
+  private remember(deviceId: string, value: number, windowMs: number): void {
     const now = this.now();
-    const kept = (this.recent.get(deviceId) ?? []).filter((w) => now - w.at < ECHO_WINDOW_MS);
-    kept.push({ value, at: now });
+    const kept = (this.recent.get(deviceId) ?? []).filter((w) => w.until > now);
+    kept.push({ value, until: now + windowMs });
     this.recent.set(deviceId, kept);
   }
 
@@ -130,7 +137,7 @@ export class SetpointWriter {
    */
   isEcho(deviceId: string, value: number, tolerance = echoTolerance(0.5)): boolean {
     const now = this.now();
-    if ((this.recent.get(deviceId) ?? []).some((w) => Math.abs(w.value - value) < tolerance && now - w.at < ECHO_WINDOW_MS)) return true;
+    if ((this.recent.get(deviceId) ?? []).some((w) => Math.abs(w.value - value) < tolerance && w.until > now)) return true;
     const last = this.rt.lastWrite[deviceId]; // written before the app (re)started: only memory of the very last one
     return !!last && Math.abs(last.value - value) < tolerance && now - last.at < ECHO_WINDOW_MS;
   }

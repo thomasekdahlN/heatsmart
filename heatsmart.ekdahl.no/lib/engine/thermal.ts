@@ -66,3 +66,25 @@ export function preheatLeadMs(zone: ZoneConfig, roomTemp: number, wantedTemp: nu
   const capped = Math.min(12, hours === null ? 12 : hours);
   return Math.round(capped * 3600000 * 1.1) + 15 * 60000;
 }
+
+/**
+ * How long a room may take to get back from the short away level when nobody has said when they are coming home (work,
+ * school: back the same day, at a time that varies). With a known arrival the preheat starts early instead and no limit is needed.
+ */
+export const RECOVERY_HOURS = 4;
+
+/**
+ * The deepest setback (°C below the wanted temperature, in steps of 0.5) the room can recover from within `hours` at full
+ * heating with this outdoor temperature. A slow room (a water floor) gets a shallow one, a quick room (electric) a deep one.
+ * With the outdoor temperature unknown 5 °C is assumed.
+ */
+export function maxSetbackC(zone: ZoneConfig, wanted: number, outdoor: number | null, thermal?: ThermalParams, hours = RECOVERY_HOURS): number {
+  const m = thermal ?? zoneThermal(zone);
+  let best = 0;
+  for (let d = 0.5; d <= 15; d += 0.5) {
+    const h = hoursToReach(m, wanted - d, wanted, outdoor ?? 5);
+    if (h === null || h > hours) break;
+    best = d;
+  }
+  return best;
+}

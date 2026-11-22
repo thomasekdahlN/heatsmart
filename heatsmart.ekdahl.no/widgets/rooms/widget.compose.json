@@ -1,0 +1,10 @@
+{
+  "name": { "en": "HeatSmart - Rooms", "no": "HeatSmart - Rom", "nl": "HeatSmart - Kamers" },
+  "height": 360,
+  "transparent": false,
+  "settings": [],
+  "api": {
+    "getRooms": { "method": "GET", "path": "/" },
+    "setRoomMode": { "method": "POST", "path": "/mode" }
+  }
+}

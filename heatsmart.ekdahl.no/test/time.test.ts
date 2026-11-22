@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isoWeek, localParts, parseHHMM, zonedToUtc } from '../lib/time';
+import { formatWhen, isoWeek, localParts, parseHHMM, zonedToUtc } from '../lib/time';
+import { at } from './helpers/ctx';
 
 describe('time', () => {
   it('converts UTC to Oslo wall clock (winter and summer)', () => {
@@ -25,5 +26,16 @@ describe('time', () => {
     expect(parseHHMM('07:30')).toBe(450);
     expect(parseHHMM('25:00')).toBeNull();
     expect(parseHHMM('x')).toBeNull();
+  });
+});
+
+describe('formatWhen', () => {
+  const now = at(2026, 1, 14, 19, 30);
+  it('shows only the time within a day of now, also when it is tomorrow', () => {
+    expect(formatWhen(at(2026, 1, 15, 6, 0), now, 'Europe/Oslo')).toBe('06:00');
+    expect(formatWhen(at(2026, 1, 14, 21, 0), now, 'Europe/Oslo')).toBe('21:00');
+  });
+  it('shows the date for a time more than a day away', () => {
+    expect(formatWhen(at(2026, 1, 17, 8, 0), now, 'Europe/Oslo')).toBe('17.01 08:00');
   });
 });

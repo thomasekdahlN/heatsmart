@@ -1,0 +1,9 @@
+{
+  "title": { "en": "An arrival is expected", "no": "En ankomst er ventet", "nl": "Er wordt een aankomst verwacht" },
+  "titleFormatted": { "en": "An arrival !{{is|is not}} expected", "no": "En ankomst !{{er|er ikke}} ventet", "nl": "Er !{{wordt|wordt geen}} aankomst verwacht" },
+  "hint": {
+    "en": "True when a time has been given with \"I am home\" and it is still ahead.",
+    "no": "Sann når et tidspunkt er satt med «Jeg er hjemme» og det fortsatt ligger fram i tid.",
+    "nl": "Waar wanneer met \"Ik ben thuis\" een tijdstip is opgegeven dat nog moet komen."
+  }
+}

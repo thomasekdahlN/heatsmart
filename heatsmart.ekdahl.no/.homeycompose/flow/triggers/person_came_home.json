@@ -1,0 +1,33 @@
+{
+  "title": {
+    "en": "Someone came home",
+    "no": "Noen kom hjem",
+    "nl": "Iemand is thuisgekomen"
+  },
+  "tokens": [
+    {
+      "name": "person",
+      "type": "string",
+      "title": {
+        "en": "Person",
+        "no": "Person",
+        "nl": "Persoon"
+      },
+      "example": {
+        "en": "Pat",
+        "no": "Pat",
+        "nl": "Pat"
+      }
+    },
+    {
+      "name": "people_home",
+      "type": "number",
+      "title": {
+        "en": "People home now",
+        "no": "Hjemme nå",
+        "nl": "Nu thuis"
+      },
+      "example": 1
+    }
+  ]
+}

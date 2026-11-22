@@ -32,6 +32,7 @@ function setup(over: (cfg: Config, gw: FakeGateway) => void = () => {}, store = 
   over(cfg, gw);
   store.data.config = cfg;
   const events: DirectorEvent[] = [];
+  const notes: string[] = [];
   const climate = new ClimateService({
     gateway: gw,
     getConfig: () => director.getConfig().climate,
@@ -52,8 +53,9 @@ function setup(over: (cfg: Config, gw: FakeGateway) => void = () => {}, store = 
     getLang: () => 'en',
     log: () => {},
     emit: (e) => events.push(e),
+    notify: (text) => notes.push(text),
   });
-  return { gw, director, store, events };
+  return { gw, director, store, events, notes };
 }
 
 beforeEach(() => {
@@ -71,7 +73,7 @@ describe('Director', () => {
     director.stop();
   });
 
-  it('follows people: away after the delay, holiday after 12 h', async () => {
+  it('follows people: away after the delay, trip after 12 h, holiday after 36 h', async () => {
     const { gw, director } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
     });
@@ -81,10 +83,216 @@ describe('Director', () => {
     gw.emit('dev-p', 'presence', false);
     await vi.advanceTimersByTimeAsync(31 * 60000);
     expect(director.getStatus().house.mode).toBe('away');
-    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(20);
     await vi.advanceTimersByTimeAsync(12 * 3600000);
+    expect(director.getStatus().house.mode).toBe('trip');
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17); // half past midnight: the night temperature 19 minus 2
+    await vi.advanceTimersByTimeAsync(24 * 3600000);
     expect(director.getStatus().house.mode).toBe('holiday');
-    expect(gw.getDevice('t1')!.values.target_temperature).toBe(12);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(15); // 19 minus 4
+    director.stop();
+  });
+
+  it('an expected arrival makes every room preheat for it, and ends when someone comes home', async () => {
+    const { gw, director, store } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: true } });
+    await director.start();
+    gw.emit('dev-p', 'presence', false);
+    await vi.advanceTimersByTimeAsync(31 * 60000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 20 });
+    // days away: the room stays at its level until the preheat has to begin
+    director.setExpectedArrival(Date.now() + 20 * 3600000);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().house.expectedArrival).toBe(director.getExpectedArrival());
+    expect(director.getSnapshot('living')?.state).toBe('holiday'); // on holiday at once, with the date known
+    // close to the arrival the room heats to the Home temperature
+    director.setExpectedArrival(Date.now() + 20 * 60000);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'preheat', target: 21 });
+    // it is kept with the rest of the state
+    await vi.advanceTimersByTimeAsync(60000);
+    expect((store.data.runtime as { expectedArrival: number | null }).expectedArrival).toBe(director.getExpectedArrival());
+    // somebody comes home: the arrival is over
+    gw.emit('dev-p', 'presence', true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getExpectedArrival()).toBeNull();
+    expect(director.getSnapshot('living')?.state).toBe('home');
+    director.stop();
+  });
+
+  it('an expected arrival warms the rooms that follow the house, and the rooms of the person named; not the other rooms', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.persons = [
+        { id: 'dad', name: 'Dad', source: { type: 'device', id: 'dev-dad' }, countsForHouse: true, schedule: [], exceptions: [] },
+        { id: 'kid', name: 'Kid', source: { type: 'device', id: 'dev-kid' }, countsForHouse: true, schedule: [], exceptions: [] },
+      ];
+      const room = (id: string, rule: ZoneConfig['rule']): ZoneConfig => ({ ...defaultZone(id, id), thermostats: [{ deviceId: `t-${id}`, enabled: true }], rule });
+      c.zones = [room('house', { type: 'house' }), room('dad', { type: 'people', personIds: ['dad'] }), room('kid', { type: 'people', personIds: ['kid'] }), room('two', { type: 'minPeople', min: 2 }), room('motion', { type: 'micro', holdMinutes: 20 })];
+      for (const z of c.zones) g.addThermostat(`t-${z.id}`, 'living', 18, 20);
+      g.addDevice({ id: 'dev-dad', capabilities: ['presence'], values: { presence: false } });
+      g.addDevice({ id: 'dev-kid', capabilities: ['presence'], values: { presence: false } });
+    });
+    await director.start();
+    await vi.advanceTimersByTimeAsync(40 * 60000);
+    const states = () => Object.fromEntries(['house', 'dad', 'kid', 'two', 'motion'].map((id) => [id, director.getSnapshot(id)?.state]));
+    expect(states()).toEqual({ house: 'away', dad: 'away', kid: 'away', two: 'away', motion: 'away' });
+    // nobody named: the rooms that follow the house
+    expect(director.setExpectedArrival(Date.now() + 20 * 60000)).toBe(true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(states()).toEqual({ house: 'preheat', dad: 'holiday', kid: 'holiday', two: 'holiday', motion: 'holiday' });
+    // Dad is coming: his room too, not the kid's
+    director.setExpectedArrival(Date.now() + 20 * 60000, 'dad');
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(states()).toEqual({ house: 'preheat', dad: 'preheat', kid: 'away', two: 'away', motion: 'away' });
+    expect(director.getExpectedArrivalPerson()).toBe('dad');
+    // somebody who is not in the settings cannot be coming
+    expect(director.setExpectedArrival(Date.now() + 3600000, 'nobody')).toBe(false);
+    director.stop();
+    void gw;
+  });
+
+  it('the widgets show the house, who is home and the arrival, and every active room', async () => {
+    const { director } = setup((c, g) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+      const off: ZoneConfig = { ...defaultZone('off', 'Off room'), enabled: false, thermostats: [{ deviceId: 't-off', enabled: true }] };
+      g.addZone('off', 'Off room');
+      g.addThermostat('t-off', 'off', 18, 20);
+      const second: ZoneConfig = { ...defaultZone('bath', 'Bath'), thermostats: [{ deviceId: 't-bath', enabled: true }] };
+      g.addZone('bath', 'Bath');
+      g.addThermostat('t-bath', 'bath', 18, 20);
+      c.zones.push(off, second);
+    });
+    await director.start();
+    const { arrivalWidget, houseWidget, roomsWidget } = await import('../lib/widgets');
+    const tz = 'Europe/Oslo';
+    let h = houseWidget(director, 'en', Date.now());
+    expect(h).toMatchObject({ mode: 'home', forced: false, persons: [{ id: 'p', name: 'Pat', home: true }] });
+    let a = arrivalWidget(director, 'en', tz, Date.now());
+    expect(a).toMatchObject({ arrival: { at: null, text: '', personId: null }, persons: [{ id: 'p', name: 'Pat' }] });
+    const snap = director.getStatus().house;
+    expect(snap).toMatchObject({ peopleHome: 1, houseLevel: 0 });
+    expect(typeof director['houseSnapshot']().savingsTodayKwh).toBe('number');
+    expect(a.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(a.locale).toBe('en-GB');
+    expect(h.strings['ui.lastSeen']).toBe('last seen {ago}');
+    expect(h.strings['ui.agoDay']).toBeTruthy();
+    expect(h.strings['ui.modeLegend']).toBeUndefined(); // the widget carries no explanations
+    expect(h.strings['ui.mode.trip']).toBe('Trip');
+    expect(h.strings['ui.arrival.title']).toBeUndefined(); // the arrival has its own widget
+    expect(a.strings['ui.arrival.title']).toBe('Coming home');
+    director.setHouseMode('away');
+    director.setExpectedArrival(Date.now() + 26 * 3600000, 'p');
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    h = houseWidget(director, 'en', Date.now());
+    a = arrivalWidget(director, 'en', tz, Date.now());
+    expect(h).toMatchObject({ mode: 'away', forced: true });
+    expect(a.arrival).toMatchObject({ personId: 'p' });
+    expect(a.arrival.text).toMatch(/Thu|Fri/);
+    const r = roomsWidget(director, 'en');
+    expect(r.rooms.map((x) => x.name)).toEqual(['Bath', 'Living room']); // sorted, and a room that is switched off is not listed
+    expect(r.rooms[0]).toMatchObject({ choice: 'auto', mode: 'away' });
+    expect(r.strings['ui.widget.noRooms']).toBeTruthy();
+    director.stop();
+  });
+
+  it('tells the flows who came home or left, when a time was given, and when a room starts to preheat; the timeline hears of the first preheat', async () => {
+    const { gw, director, events, notes } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: true } });
+    await director.start();
+    gw.emit('dev-p', 'presence', false);
+    await vi.advanceTimersByTimeAsync(31 * 60000);
+    expect(events.filter((e) => e.type === 'personHomeChanged')).toEqual([{ type: 'personHomeChanged', person: 'Pat', home: false, peopleHome: 0 }]);
+    director.setExpectedArrival(Date.now() + 20 * 3600000, 'p');
+    const set = events.find((e) => e.type === 'arrivalSet');
+    expect(set).toMatchObject({ type: 'arrivalSet', personId: 'p', person: 'Pat' });
+    expect(notes).toEqual([]);
+    director.setExpectedArrival(Date.now() + 20 * 60000);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    const pre = events.filter((e) => e.type === 'preheatStarted');
+    expect(pre).toHaveLength(1);
+    expect(pre[0]).toMatchObject({ zone: 'Living room', target: 21 });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/Preheating for your arrival .*Living room/);
+    gw.emit('dev-p', 'presence', true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(events.filter((e) => e.type === 'personHomeChanged').pop()).toEqual({ type: 'personHomeChanged', person: 'Pat', home: true, peopleHome: 1 });
+    director.stop();
+  });
+
+  it('a thermostat that stays unavailable is a problem: the alarm comes on after 15 minutes and one message is sent', async () => {
+    const { gw, director, notes } = setup();
+    await director.start();
+    expect(director['houseSnapshot']().problem).toBe(false);
+    gw.getDevice('t1')!.available = false;
+    await vi.advanceTimersByTimeAsync(10 * 60000);
+    expect(director['houseSnapshot']().problem).toBe(false);
+    expect(notes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(8 * 60000);
+    expect(director['houseSnapshot']().problem).toBe(true);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/^Living room: The thermostat is not responding/);
+    await vi.advanceTimersByTimeAsync(60 * 60000);
+    expect(notes).toHaveLength(1); // not again
+    gw.getDevice('t1')!.available = true;
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director['houseSnapshot']().problem).toBe(false);
+    director.stop();
+  });
+
+  it('the messages can be switched off in the settings', async () => {
+    const { gw, director, notes } = setup((c) => {
+      c.notifications.devices = false;
+    });
+    await director.start();
+    gw.getDevice('t1')!.available = false;
+    await vi.advanceTimersByTimeAsync(20 * 60000);
+    expect(notes).toEqual([]);
+    expect(director['houseSnapshot']().problem).toBe(true); // the alarm does not depend on it
+    director.stop();
+  });
+
+  it('giving an arrival date puts the rooms on Holiday at once, says why, and ends with the arrival', async () => {
+    const { gw, director } = setup((c) => {
+      c.persons = [{ id: 'p', name: 'Pat', source: { type: 'device', id: 'dev-p' }, countsForHouse: true, schedule: [], exceptions: [] }];
+    });
+    gw.addDevice({ id: 'dev-p', capabilities: ['presence'], values: { presence: true } });
+    await director.start();
+    gw.emit('dev-p', 'presence', false);
+    await vi.advanceTimersByTimeAsync(31 * 60000);
+    // away for half an hour: the Away level, 20 °C
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 20 });
+    const before = director.getLog().length;
+    // home in three days: Holiday now (17 °C), without waiting 36 hours
+    director.setExpectedArrival(Date.now() + 3 * 86400000);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getStatus().house.mode).toBe('holiday');
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'holiday', target: 17 });
+    expect(director.getStatus().house.reason).toMatch(/^Home again \d\d\.\d\d \d\d:\d\d: Holiday until then/);
+    const log = director.getLog();
+    expect(log.length).toBe(before + 1);
+    expect(log[0].text).toMatch(/^Living room: 20°C → 17°C\. Home again \d\d\.\d\d \d\d:\d\d: Holiday until then/);
+    // forgetting the date puts the room back on its level
+    director.setExpectedArrival(null);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 20 });
+    director.stop();
+  });
+
+  it('an expected arrival is forgotten two hours after its time, or when cleared', async () => {
+    const { director } = setup();
+    await director.start();
+    director.setExpectedArrival(Date.now() + 3600000);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    expect(director.getExpectedArrival()).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(3 * 3600000 + 60000);
+    expect(director.getExpectedArrival()).toBeNull();
+    director.setExpectedArrival(Date.now() + 3600000);
+    director.setExpectedArrival(null);
+    expect(director.getExpectedArrival()).toBeNull();
     director.stop();
   });
 
@@ -103,6 +311,8 @@ describe('Director', () => {
     await vi.advanceTimersByTimeAsync(2 * 60000);
     expect(director.getStatus().house.mode).toBe('away');
     await vi.advanceTimersByTimeAsync(12 * 3600000);
+    expect(director.getStatus().house.mode).toBe('trip');
+    await vi.advanceTimersByTimeAsync(24 * 3600000);
     expect(director.getStatus().house.mode).toBe('holiday');
     director.stop();
   });
@@ -121,7 +331,7 @@ describe('Director', () => {
     expect(director.getStatus().house.mode).toBe('away');
     gw.emit('pir', 'alarm_motion', true);
     await vi.advanceTimersByTimeAsync(2 * 60000);
-    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 17 });
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 20 });
     // somebody is home again: a sensor that has been "on" for hours is stuck, not a person
     gw.emit('dev-p', 'presence', true);
     await vi.advanceTimersByTimeAsync(2 * 60000);
@@ -395,7 +605,7 @@ describe('Director', () => {
     await director.start();
     director.setZoneMode('living', 'away');
     await vi.advanceTimersByTimeAsync(1000);
-    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(20);
     expect(director.getSnapshot('living')?.modeChoice).toBe('away');
     director.setZoneMode('living', 'auto');
     await vi.advanceTimersByTimeAsync(1000);
@@ -441,7 +651,10 @@ describe('Director', () => {
   it('removing a zone restores the original setpoints', async () => {
     const { gw, director } = setup();
     await director.start();
-    await director.removeZone('living');
+    const cfg = JSON.parse(JSON.stringify(director.getConfig()));
+    cfg.zones = [];
+    await director.saveConfig(cfg);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(18);
     expect(director.getConfig().zones).toHaveLength(0);
     director.stop();
@@ -486,25 +699,6 @@ describe('Director', () => {
     second.director.stop();
   });
 
-  it('ensureZone creates a sensible default zone from the Homey zone', async () => {
-    const { gw, director } = setup((c) => (c.zones = []));
-    gw.addZone('bath', 'Big bathroom');
-    gw.addDevice({
-      id: 'th-bath',
-      name: 'Termostat stort bad',
-      zoneId: 'bath',
-      class: 'thermostat',
-      capabilities: ['target_temperature', 'measure_temperature', 'measure_power', 'measure_voltage', 'thermofloor_mode', 'measure_temperature.floor'],
-      values: { target_temperature: 20, measure_temperature: 21, measure_power: 0 },
-    });
-    gw.addDevice({ id: 'win', name: 'Vindu bad', zoneId: 'bath', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
-    gw.addDevice({ id: 'door', name: 'Innerdør bad', zoneId: 'bath', capabilities: ['alarm_contact'], values: { alarm_contact: false } });
-    const zone = await director.ensureZone('bath');
-    expect(zone).toMatchObject({ name: 'Big bathroom', heatingType: 'electric' });
-    expect(zone!.thermostats).toHaveLength(1);
-    expect(zone!.contacts).toEqual([{ deviceId: 'win', kind: 'window' }]);
-  });
-
   it('sheds rooms when the meter shows a power peak and restores them afterwards', async () => {
     const { gw, director, events } = setup((c, g) => {
       c.capacity.enabled = true;
@@ -531,7 +725,7 @@ describe('Director', () => {
     expect(director.getSnapshot('living')?.state).toBe('home');
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
     // the log says that the end of the power limit is the reason for the way back up, not just who is home
-    expect(director.getLog().some((e) => /^Living room: 19°C → 21°C\. Power limit over$/.test(e.text))).toBe(true);
+    expect(director.getLog().some((e) => /^Living room: 19°C → 21°C\. Back under the power limit$/.test(e.text))).toBe(true);
     expect(director.getLog().some((e) => /21°C → 19°C\. Lowered to stay under the power limit/.test(e.text))).toBe(true);
     director.stop();
   });
@@ -555,7 +749,7 @@ describe('Director', () => {
     }
     expect(gw.getDevice('wh')!.values.onoff).toBe(false);
     const off = director.getLog().find((e) => e.text.includes('Hot water tank: switched off'));
-    expect(off?.text).toMatch(/The house draws 9 kW, expected hour average .* kW, limit 5 kW/);
+    expect(off?.text).toMatch(/switched off to stay under the power limit\. The house draws 9 kW, hour average expected .* kW \(limit 5 kW\)/);
     const why = director.getStatus().waterHeaters[0].lines;
     expect(why[0]).toMatch(/Off since .*: the house was drawing 9 kW/);
     expect(why[1]).toMatch(/Back on at .* at the latest \(at most 240 min off\)/);
@@ -565,7 +759,7 @@ describe('Director', () => {
       await vi.advanceTimersByTimeAsync(30000);
     }
     expect(gw.getDevice('wh')!.values.onoff).toBe(true);
-    expect(director.getLog().some((e) => /Hot water tank: switched on again after \d+ min off\. On since/.test(e.text))).toBe(true);
+    expect(director.getLog().some((e) => /Hot water tank: switched on again after \d+ min\. The hour average is now expected/.test(e.text))).toBe(true);
     const after = director.getStatus().waterHeaters[0].lines;
     expect(after[0]).toMatch(/^On since .*: the expected hour average fell/);
     expect(after[1]).toMatch(/It was off for \d+ min, so it stays on until/);
@@ -701,7 +895,7 @@ describe('Director', () => {
     await vi.advanceTimersByTimeAsync(31 * 60000);
     const log = director.getLog();
     expect(log).toHaveLength(1);
-    expect(log[0].text).toMatch(/^Living room: 21°C → 17°C\. Nobody is home/);
+    expect(log[0].text).toMatch(/^Living room: 21°C → 20°C\. Nobody is home/);
     director.stop();
   });
 
@@ -851,7 +1045,6 @@ describe('Director', () => {
     await director.start();
     expect(director.getConfig().zones.map((z) => z.id)).toEqual(['living']);
     expect(director.getStatus().zones.map((z) => z.id)).toEqual(['living']);
-    expect(await director.ensureZone('floor')).toBeNull();
     const cfg = JSON.parse(JSON.stringify(director.getConfig()));
     cfg.zones.push({ ...defaultZone('floor', 'Floor'), thermostats: [] });
     const saved = await director.saveConfig(cfg);
@@ -890,7 +1083,6 @@ describe('Director', () => {
     const found = director.discover().zones;
     expect(found.find((z) => z.id === 'den')).toBeUndefined();
     expect(found.find((z) => z.id === 'living')?.thermostats.map((t) => t.id)).toEqual(['t1']);
-    expect(await director.ensureZone('den')).toBeNull();
     void gw;
     director.stop();
   });
@@ -928,7 +1120,7 @@ describe('Director robustness', () => {
     await vi.advanceTimersByTimeAsync(6 * 60000);
     director.setHouseMode('away');
     await vi.advanceTimersByTimeAsync(5000);
-    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(20);
     director.stop();
   });
 
@@ -939,7 +1131,7 @@ describe('Director robustness', () => {
     await vi.advanceTimersByTimeAsync(6 * 60000);
     director.setHouseMode('away');
     await vi.advanceTimersByTimeAsync(60000);
-    expect(gw.getDevice('t1')!.values.target_temperature).toBe(17);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(20);
     director.stop();
   });
 
@@ -980,7 +1172,7 @@ describe('Director robustness', () => {
     await director.stop();
     expect(gw.getDevice('wh')!.values.onoff).toBe(true);
     expect(director.getStatus().waterHeaters[0].offByUs).toBe(false);
-    expect(director.getLog().some((e) => /Hot water tank: switched on again after \d+ min off\. .*stopped/.test(e.text))).toBe(true);
+    expect(director.getLog().some((e) => /Hot water tank: switched on again after \d+ min\. HeatSmart was stopped/.test(e.text))).toBe(true);
   });
 
   it('leaves a tank alone that someone else switched off when it stops', async () => {
@@ -1120,21 +1312,16 @@ describe('Director hand-back and limits', () => {
   });
 
   it('keeps a power limit set by a flow when a settings page that was opened earlier saves', async () => {
-    const { gw, director, store } = setup();
+    const { director, store } = setup();
     await director.start();
     const month = new Date(Date.now()).getUTCMonth();
     const opened = JSON.parse(JSON.stringify(director.getConfig())); // what the page was given
     const edited = JSON.parse(JSON.stringify(opened));
     edited.zones[0].name = 'Stue';
     director.setMonthLimit(6); // a flow, while the page is open
-    gw.addZone('kitchen', 'Kitchen');
-    gw.addThermostat('t9', 'kitchen', 19, 20);
-    await director.refreshDevices();
-    await director.ensureZone('kitchen'); // a room device is added in Homey, so the app adds the room
     const saved = await director.saveConfig(edited, opened);
     expect(saved.zones.find((z) => z.id === 'living')?.name).toBe('Stue'); // the page's own change
     expect(saved.capacity.limitsKw[month]).toBe(6); // the flow's change survives
-    expect(saved.zones.some((z) => z.id === 'kitchen')).toBe(true); // so does the room the app added
     expect((store.data.config as Config).capacity.limitsKw[month]).toBe(6);
     // restoring a file (no base) replaces everything
     const restored = await director.saveConfig(opened);
@@ -1230,7 +1417,7 @@ describe('Director: Always on (a room rule)', () => {
     next.zones[0].rule = { type: 'house' };
     await director.saveConfig(next);
     await vi.advanceTimersByTimeAsync(60000);
-    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 17 });
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 20 });
     await director.stop();
   });
 

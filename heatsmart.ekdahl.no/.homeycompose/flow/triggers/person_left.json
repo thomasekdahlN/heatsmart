@@ -1,0 +1,38 @@
+{
+  "title": {
+    "en": "Someone left",
+    "no": "Noen dro",
+    "nl": "Iemand is vertrokken"
+  },
+  "tokens": [
+    {
+      "name": "person",
+      "type": "string",
+      "title": {
+        "en": "Person",
+        "no": "Person",
+        "nl": "Persoon"
+      },
+      "example": {
+        "en": "Pat",
+        "no": "Pat",
+        "nl": "Pat"
+      }
+    },
+    {
+      "name": "people_home",
+      "type": "number",
+      "title": {
+        "en": "People home now",
+        "no": "Hjemme nå",
+        "nl": "Nu thuis"
+      },
+      "example": 1
+    }
+  ],
+  "hint": {
+    "en": "The token People home is 0 when the last one left.",
+    "no": "Token «Hjemme nå» er 0 når den siste dro.",
+    "nl": "De token Nu thuis is 0 wanneer de laatste vertrok."
+  }
+}

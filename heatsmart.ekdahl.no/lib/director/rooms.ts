@@ -8,16 +8,17 @@ import { seedModel, zoneThermal } from '../engine/thermal';
 import { newWindowRuntime, updateWindow, WindowRuntime } from '../engine/window';
 import { EventLog } from '../EventLog';
 import { DeviceGateway, DeviceInfo } from '../gateway/DeviceGateway';
-import { t } from '../i18n';
+import { formatNumber as fmtNum, t } from '../i18n';
 import { LEARN_DAYS_NEEDED, LearningService } from '../learning/LearningService';
 import { PriceService } from '../price/PriceService';
-import { renderDecision, stateLabel } from '../Reasons';
+import { Problem } from '../notify';
+import { renderDecision, renderLogReason, renderReason, stateLabel } from '../Reasons';
 import { SolarService } from '../solar/SolarService';
 import { facingDegrees } from '../solar/sun';
 import { formatWhen } from '../time';
 import { Config, Decision, HouseState, Lang, OverrideMode, OverrideTarget, PersonState, PreheatHold, Reason, ZoneConfig, ZoneModeChoice } from '../types';
 import { motionStuckSince } from './sensors';
-import { DirectorEvent, RoomSink, ZoneSnapshot } from './snapshots';
+import { DirectorEvent, ZoneSnapshot } from './snapshots';
 
 const MIN = 60000;
 const HOUR = 3600000;
@@ -81,7 +82,8 @@ export class RoomManager {
   private lastKey = new Map<string, string>();
   private lastLoggedTarget = new Map<string, number>();
   private lastDecision = new Map<string, Decision>();
-  private roomSinks = new Map<string, RoomSink>();
+  /** the decision behind the last log line, to say what changed since */
+  private lastLoggedDecision = new Map<string, Decision>();
   private pendingWrites: Array<Promise<unknown>> = [];
   /** last thermostat setpoint we have seen per device, to ignore repeated/initial events */
   private targetSeen = new Map<string, number>();
@@ -95,6 +97,13 @@ export class RoomManager {
   /** Call before the rooms are evaluated in a round. */
   beginRound(): void {
     this.pendingWrites = [];
+    this.problems = [];
+  }
+
+  /** What is wrong in the rooms that were evaluated this round: a thermostat that does not answer, a stuck sensor, a window open for hours. */
+  private problems: Problem[] = [];
+  getProblems(): Problem[] {
+    return this.problems;
   }
 
   /** Waits for the writes the round started (they run in parallel, so a slow thermostat does not hold up the others). */
@@ -193,17 +202,7 @@ export class RoomManager {
     return false;
   }
 
-  // ───────────────────────── room devices and what they show ─────────────────────────
-
-  registerDevice(zoneId: string, sink: RoomSink): void {
-    this.roomSinks.set(zoneId, sink);
-    const snap = this.snapshots.get(zoneId);
-    if (snap) sink.update(snap);
-  }
-
-  unregisterDevice(zoneId: string): void {
-    this.roomSinks.delete(zoneId);
-  }
+  // ───────────────────────── what each room shows ─────────────────────────
 
   snapshot(zoneId: string): ZoneSnapshot | undefined {
     return this.snapshots.get(zoneId);
@@ -233,6 +232,7 @@ export class RoomManager {
       this.zoneRt.delete(id);
       this.lastKey.delete(id);
       this.lastLoggedTarget.delete(id);
+      this.lastLoggedDecision.delete(id);
       this.lastDecision.delete(id);
     }
   }
@@ -317,7 +317,7 @@ export class RoomManager {
   // ───────────────────────── evaluation ─────────────────────────
 
   /** Returns ms until a pending debounce transition, or null. */
-  async evaluate(zone: ZoneConfig, now: number, arrivals: Record<string, number | null>): Promise<number | null> {
+  async evaluate(zone: ZoneConfig, now: number, arrivals: Record<string, number | null>, expectedArrival: number | null = null, arrivalHold: number | null = null): Promise<number | null> {
     const lang = this.d.getLang();
     const tz = this.d.getTimezone();
     const gw = this.d.gateway;
@@ -413,6 +413,10 @@ export class RoomManager {
     const priceLevel = shiftOn ? this.d.price.level(now) : null;
     if (priceLevel !== 'expensive') rt.coastSince = null;
     if (outdoor.sensorStale && this.d.getConfig().climate.outdoorDeviceId) warnings.push({ code: 'warn.outdoorStale' });
+    for (const w of warnings) {
+      const kind = w.code === 'warn.windowLong' ? 'window' : ['warn.thermostatUnavailable', 'warn.deviceUnavailable', 'warn.motionStuck'].includes(w.code) ? 'device' : null;
+      if (kind) this.problems.push({ key: `${zone.id}|${w.code}|${String(w.params?.name ?? w.params?.names ?? '')}`, kind, text: `${zone.name}: ${renderReason(lang, w)}` });
+    }
 
     const decision = evaluateZone({
       now,
@@ -422,7 +426,8 @@ export class RoomManager {
       house: this.d.getHouse(),
       persons: this.d.getPersons(),
       nextArrivals: arrivals,
-      arrivalOverride: rt.arrivalOverride,
+      // the room's own expected arrival, else the one given for the house (passed in only to the rooms it concerns): the nearest that is still ahead
+      arrivalOverride: [rt.arrivalOverride, expectedArrival].filter((v): v is number => v !== null && v > now).sort((a, b) => a - b)[0] ?? rt.arrivalOverride,
       motion: { active: motionActive, lastAt: rt.lastMotionAt },
       roomTemp,
       roomTempAgeHours: tempAge,
@@ -439,6 +444,7 @@ export class RoomManager {
       price: shiftOn
         ? { level: priceLevel, nokPerKwh: this.d.price.nokPerKwh(now), coastMinutes: rt.coastSince === null ? 0 : (now - rt.coastSince) / MIN, maxOverheatC: priceCfg.maxOverheatC, coastDropC: priceCfg.coastDropC }
         : null,
+      arrivalHold,
       preheatHold: rt.preheatHold,
       shed: this.d.getShed(zone.id),
     });
@@ -465,14 +471,23 @@ export class RoomManager {
       // (the power limit, an open window, boost, a manual value) that is the reason for the change, then the plan follows
       const endedKey = before && before.state !== decision.state && ['shed', 'window', 'boost', 'manual'].includes(before.state) ? `log.ended.${before.state}` : null;
       // when something that held the room back has ended, that is the whole reason (back on the plan): short, the log is long
-      const why = endedKey ? t(lang, endedKey) : rendered.headline;
-      this.d.eventLog.add('temperature', `${zone.name}: ${previous}°C → ${decision.target}°C. ${why}`);
+      // otherwise what changed since the last line: a new person home, the comfort temperature of the new hour, the weather
+      const why = endedKey ? t(lang, endedKey) : renderLogReason(lang, this.lastLoggedDecision.get(zone.id), decision);
+      this.d.eventLog.add('temperature', `${zone.name}: ${fmtNum(lang, previous)}°C → ${fmtNum(lang, decision.target)}°C. ${why}`);
       this.lastLoggedTarget.set(zone.id, decision.target);
-    } else if (previous === undefined) this.lastLoggedTarget.set(zone.id, decision.target);
+      this.lastLoggedDecision.set(zone.id, decision);
+    } else if (previous === undefined) {
+      this.lastLoggedTarget.set(zone.id, decision.target);
+      this.lastLoggedDecision.set(zone.id, decision);
+    }
     if (changed) {
       const first = this.lastKey.has(zone.id) === false;
       this.lastKey.set(zone.id, key);
       if (!first) this.d.emit?.({ type: 'zoneStateChanged', zoneId: zone.id, zone: zone.name, state: decision.state, target: decision.target, reason: rendered.short });
+      if (!first && decision.state === 'preheat' && before?.state !== 'preheat') {
+        const pre = decision.reasons.find((r) => r.code === 'preheat' || r.code === 'preheat.plan');
+        this.d.emit?.({ type: 'preheatStarted', zoneId: zone.id, zone: zone.name, target: decision.target, time: String(pre?.params?.time ?? '') });
+      }
     }
     this.lastDecision.set(zone.id, decision);
 
@@ -535,11 +550,6 @@ export class RoomManager {
 
   private publish(zone: ZoneConfig, snapshot: ZoneSnapshot): void {
     this.snapshots.set(zone.id, snapshot);
-    try {
-      this.roomSinks.get(zone.id)?.update(snapshot);
-    } catch (err) {
-      this.d.log(`[director] room device update failed: ${(err as Error).message}`);
-    }
   }
 
 

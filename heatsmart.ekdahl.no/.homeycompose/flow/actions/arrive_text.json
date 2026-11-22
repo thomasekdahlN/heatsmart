@@ -1,0 +1,38 @@
+{
+  "title": {
+    "en": "Set the time I am home from text",
+    "no": "Sett tidspunktet jeg er hjemme fra tekst",
+    "nl": "Stel het tijdstip in waarop ik thuis ben vanuit tekst"
+  },
+  "titleFormatted": {
+    "en": "I am home [[when]] [[person]]",
+    "no": "Jeg er hjemme [[when]] [[person]]",
+    "nl": "Ik ben thuis [[when]] [[person]]"
+  },
+  "hint": {
+    "en": "Reads text such as 18:00, fri 18:00, tomorrow 7:00, 20.12 18:00, 2026-12-20 18:00 or in 3 days. Drop a token here, for example the answer from Ask a question or the start time of a calendar event. A date without a time means 12:00. Without a person the rooms that follow the house preheat; name who is coming and the rooms of that person do too. Rooms for at least N people and motion rooms are left out.",
+    "no": "Leser tekst som 18:00, fre 18:00, i morgen 7:00, 20.12 18:00, 2026-12-20 18:00 eller om 3 dager. Slipp en token her, for eksempel svaret fra Still et spørsmål eller starttidspunktet til en kalenderhendelse. En dato uten klokkeslett betyr kl. 12:00. Uten person forvarmes rommene som følger huset; oppgi hvem som kommer, så forvarmes den personens rom også. Rom for minst N personer og bevegelsesrom holdes utenfor.",
+    "nl": "Leest tekst zoals 18:00, vr 18:00, morgen 7:00, 20.12 18:00, 2026-12-20 18:00 of over 3 dagen. Sleep hier een token in, bijvoorbeeld het antwoord van Stel een vraag of de starttijd van een agenda-item. Een datum zonder tijd betekent 12:00. Zonder persoon worden de kamers voorverwarmd die het huis volgen; geef op wie er komt, dan ook de kamers van die persoon. Kamers voor minstens N personen en bewegingskamers blijven erbuiten."
+  },
+  "args": [
+    {
+      "type": "text",
+      "name": "when",
+      "placeholder": {
+        "en": "Fri 18:00",
+        "no": "Fre 18:00",
+        "nl": "Vr 18:00"
+      }
+    },
+    {
+      "type": "autocomplete",
+      "name": "person",
+      "required": false,
+      "placeholder": {
+        "en": "Who (optional)",
+        "no": "Hvem (valgfritt)",
+        "nl": "Wie (optioneel)"
+      }
+    }
+  ]
+}

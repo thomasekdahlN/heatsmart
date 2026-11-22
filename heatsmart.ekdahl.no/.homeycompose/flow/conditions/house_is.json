@@ -8,6 +8,7 @@
       "values": [
         { "id": "home", "label": { "en": "home", "no": "hjemme", "nl": "thuis" } },
         { "id": "away", "label": { "en": "away", "no": "borte", "nl": "weg" } },
+        { "id": "trip", "label": { "en": "trip", "no": "reise", "nl": "reis" } },
         { "id": "holiday", "label": { "en": "on holiday", "no": "på ferie", "nl": "op vakantie" } }
       ]
     }

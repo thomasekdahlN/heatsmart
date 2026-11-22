@@ -294,7 +294,7 @@ describe('pipeline: price and shed stages', () => {
 
   it('does not shift price in away or holiday', () => {
     const c = ctx({ price: price('cheap'), house: { mode: 'away', since: 1, source: 'persons' } }, {});
-    expect(evaluateZone(c).target).toBe(17);
+    expect(evaluateZone(c).target).toBe(20);
   });
 
   it('capacity shed lowers the target and is explained', () => {

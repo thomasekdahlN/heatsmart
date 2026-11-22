@@ -2,6 +2,7 @@ import fs from 'fs';
 import v8 from 'v8';
 import Homey from 'homey';
 import { HeatSmartAppRef } from './lib/appTypes';
+import { arrivalFromBody, parseArrival } from './lib/arrival';
 import { ClimateService } from './lib/climate/ClimateService';
 import { httpsJson } from './lib/climate/met';
 import { defaultPrice, SETTINGS_KEYS } from './lib/config';
@@ -13,6 +14,7 @@ import { PriceService } from './lib/price/PriceService';
 import { SolarService } from './lib/solar/SolarService';
 import { localeOf, normalizeLang, t } from './lib/i18n';
 import { Lang, Mode, ZoneModeChoice } from './lib/types';
+import { arrivalWidget, ArrivalWidget, HOUSE_CHOICES, houseWidget, HouseWidget, ROOM_CHOICES, roomsWidget, RoomsWidget } from './lib/widgets';
 import { addDays, localParts, parseHHMM, zonedToUtc } from './lib/time';
 
 /** Room choice in flow actions that means every enabled room. */
@@ -56,6 +58,47 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
 
   getLang(): Lang {
     return normalizeLang(this.homey.i18n.getLanguage());
+  }
+
+  // ───────────────────────── dashboard widgets (widgets/house and widgets/rooms call these) ─────────────────────────
+
+  /** What the "House" widget shows. */
+  async widgetHouse(): Promise<HouseWidget> {
+    return houseWidget(await this.getDirector(), this.getLang(), Date.now());
+  }
+
+  /** What the "Coming home" widget shows. */
+  async widgetArrival(): Promise<ArrivalWidget> {
+    return arrivalWidget(await this.getDirector(), this.getLang(), this.timezone(), Date.now());
+  }
+
+  /** The "House" widget chooses a house mode: `{ mode: "auto" | "home" | "away" | "trip" | "holiday" }`. */
+  async widgetSetHouseMode(body: unknown): Promise<{ ok: true }> {
+    const mode = (body as { mode?: string } | null)?.mode;
+    if (!HOUSE_CHOICES.includes(mode as (typeof HOUSE_CHOICES)[number])) throw new Error(t(this.getLang(), 'api.invalidMode'));
+    (await this.getDirector()).setHouseMode(mode as 'auto' | Mode);
+    return { ok: true };
+  }
+
+  /** The "Coming home" widget sets or clears the arrival: `{ when: "2026-12-20T18:00", person: "p1" }` (person is optional) or `{ when: null }`. */
+  async widgetSetArrival(body: unknown): Promise<{ ok: true }> {
+    const r = arrivalFromBody(body, Date.now(), this.timezone());
+    if ('invalid' in r) throw new Error(t(this.getLang(), 'flow.invalidArrival', { text: r.invalid }));
+    if (!(await this.getDirector()).setExpectedArrival(r.at, r.personId)) throw new Error(t(this.getLang(), 'api.unknownPerson'));
+    return { ok: true };
+  }
+
+  /** What the "Rooms" widget shows. */
+  async widgetRooms(): Promise<RoomsWidget> {
+    return roomsWidget(await this.getDirector(), this.getLang());
+  }
+
+  /** The "Rooms" widget chooses a mode for a room: `{ zoneId, mode }`. */
+  async widgetSetRoomMode(body: unknown): Promise<{ ok: true }> {
+    const b = body as { zoneId?: string; mode?: string } | null;
+    if (!ROOM_CHOICES.includes(b?.mode as (typeof ROOM_CHOICES)[number])) throw new Error(t(this.getLang(), 'api.invalidMode'));
+    if (!(await this.getDirector()).setZoneMode(String(b?.zoneId), b?.mode as ZoneModeChoice)) throw new Error(t(this.getLang(), 'api.unknownZone'));
+    return { ok: true };
   }
 
   async onInit(): Promise<void> {
@@ -121,6 +164,7 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       getLang: () => this.getLang(),
       log: (m) => this.log(m),
       emit: (e) => this.onDirectorEvent(e),
+      notify: (text) => this.homey.notifications.createNotification({ excerpt: text }).catch((err: Error) => this.error('[notify]', err.message)),
     });
     this.registerFlowCards(this.director);
     await this.createTokens();
@@ -203,6 +247,21 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
           const msg = t(this.getLang(), 'solar.log.down', { error: e.error ?? '–' });
           this.homey.notifications.createNotification({ excerpt: msg }).catch((err: Error) => this.error('[notify] solar', err.message));
         }
+      } else if (e.type === 'preheatStarted') {
+        this.homey.flow
+          .getTriggerCard('preheat_started')
+          .trigger({ zone: e.zone, target: e.target, time: e.time }, { zoneId: e.zoneId })
+          .catch((err: Error) => this.error('[flow] preheat_started', err.message));
+      } else if (e.type === 'arrivalSet') {
+        this.homey.flow
+          .getTriggerCard('arrival_set')
+          .trigger({ time: e.text, person: e.person ?? '', hours: Math.round(((e.at - Date.now()) / 3600000) * 10) / 10 })
+          .catch((err: Error) => this.error('[flow] arrival_set', err.message));
+      } else if (e.type === 'personHomeChanged') {
+        this.homey.flow
+          .getTriggerCard(e.home ? 'person_came_home' : 'person_left')
+          .trigger({ person: e.person, people_home: e.peopleHome })
+          .catch((err: Error) => this.error('[flow] person', err.message));
       } else {
         this.homey.flow
           .getTriggerCard('zone_state_changed')
@@ -244,6 +303,11 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
 
     guard('zone_state_changed', () => {
       const card = this.homey.flow.getTriggerCard('zone_state_changed');
+      card.registerRunListener(async (args: any, state: any) => !args.zone || args.zone.id === state.zoneId);
+      card.registerArgumentAutocompleteListener('zone', zoneAutocomplete);
+    });
+    guard('preheat_started', () => {
+      const card = this.homey.flow.getTriggerCard('preheat_started');
       card.registerRunListener(async (args: any, state: any) => !args.zone || args.zone.id === state.zoneId);
       card.registerArgumentAutocompleteListener('zone', zoneAutocomplete);
     });
@@ -302,6 +366,40 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
         return director.setArrival(args.zone.id, at);
       });
       card.registerArgumentAutocompleteListener('zone', zoneAutocomplete);
+    });
+    // who is coming: a person of the settings, or nobody named (the house)
+    const everyPersonAutocomplete = async (query: string): Promise<AutocompleteItem[]> =>
+      director
+        .getConfig()
+        .persons.filter((p) => p.name.toLowerCase().includes((query ?? '').toLowerCase()))
+        .map((p) => ({ id: p.id, name: p.name }));
+    const setArrivalFrom = (text: string, person: any): boolean => {
+      const at = parseArrival(text, Date.now(), this.timezone());
+      if (at === null) throw new Error(t(this.getLang(), 'flow.invalidArrival', { text }));
+      if (!director.setExpectedArrival(at, person && typeof person.id === 'string' ? person.id : null)) throw new Error(t(this.getLang(), 'api.unknownPerson'));
+      return true;
+    };
+    guard('arrive_at', () => {
+      const card = this.homey.flow.getActionCard('arrive_at');
+      card.registerRunListener(async (args: any) => setArrivalFrom(`${String(args.date ?? '')} ${String(args.time ?? '')}`.trim(), args.person));
+      card.registerArgumentAutocompleteListener('person', everyPersonAutocomplete);
+    });
+    guard('arrive_text', () => {
+      const card = this.homey.flow.getActionCard('arrive_text');
+      card.registerRunListener(async (args: any) => setArrivalFrom(String(args.when ?? '').trim(), args.person));
+      card.registerArgumentAutocompleteListener('person', everyPersonAutocomplete);
+    });
+    guard('arrive_clear', () => {
+      this.homey.flow.getActionCard('arrive_clear').registerRunListener(async () => {
+        director.setExpectedArrival(null);
+        return true;
+      });
+    });
+    guard('arrival_expected', () => {
+      this.homey.flow.getConditionCard('arrival_expected').registerRunListener(async () => {
+        const at = director.getExpectedArrival();
+        return at !== null && at > Date.now();
+      });
     });
     guard('capacity_shedding_active', () => {
       this.homey.flow.getConditionCard('capacity_shedding_active').registerRunListener(async () => director.getCapacity().shedRooms.length > 0);

@@ -104,6 +104,17 @@ describe('using the sun', () => {
     expect(evaluateZone(ctx({ now, roomTemp: 20.5, thermal: sunny, solarKw: () => 1.0, modeOverride: { mode: 'boost', until: now + HOUR } })).state).toBe('boost');
     expect(evaluateZone(ctx({ now, roomTemp: 20.5, thermal: sunny, solarKw: () => 1.0, house: { mode: 'away', since: 1, source: 'persons' } })).state).toBe('away');
   });
+
+  it('a room that is already warm after sunset is not "sun on the way"', () => {
+    const evening = at(2026, 11, 12, 19, 30);
+    const dark = (ms: number) => (ms < evening + 12 * HOUR ? 0 : 0.5); // the sun is down for the next hours
+    const d = evaluateZone(ctx({ now: evening, roomTemp: 22.5, thermal: sunny, solarKw: dark }));
+    expect(d.steps.map((s) => s.code)).not.toContain('sun');
+    expect(d.reasons.some((r) => r.code === 'sun.coast')).toBe(false);
+    // a weak sun on a warm room lowers the target only by what the sun adds, not by how warm the room already is
+    const weak = evaluateZone(ctx({ now, roomTemp: 22.5, thermal: sunny, solarKw: () => 0.05 }));
+    expect(21 - weak.target).toBeLessThanOrEqual(0.3);
+  });
 });
 
 describe('the sun forecast service', () => {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { defaultCalendars } from '../lib/config';
+import { defaultCalendars, defaultSetpoints } from '../lib/config';
 import { evaluateZone } from '../lib/engine/pipeline';
 import { renderDecision, renderReason } from '../lib/Reasons';
-import { at, ctx, person } from './helpers/ctx';
+import { formatWhen } from '../lib/time';
+import { at, ctx, person, TZ } from './helpers/ctx';
 
 const hours = (v: number) => v * 3600000;
 
@@ -17,15 +18,25 @@ describe('pipeline: base and presence', () => {
   });
 
   it('follows the house into away and holiday', () => {
-    expect(evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'persons' } }))).toMatchObject({ target: 17, state: 'away' });
-    expect(evaluateZone(ctx({ house: { mode: 'holiday', since: 1, source: 'persons' } }))).toMatchObject({ target: 12, state: 'holiday' });
+    expect(evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'persons' } }))).toMatchObject({ target: 20, state: 'away' });
+    expect(evaluateZone(ctx({ house: { mode: 'holiday', since: 1, source: 'persons' } }))).toMatchObject({ target: 17, state: 'holiday' });
   });
 
   it('person-bound room is held at holiday while the child is away long enough', () => {
     const zone = { rule: { type: 'people' as const, personIds: ['kid'] } };
     const d = evaluateZone(ctx({ persons: [person('dad'), person('kid', 'holiday')] }, zone));
-    expect(d).toMatchObject({ state: 'holiday', target: 12 });
+    expect(d).toMatchObject({ state: 'holiday', target: 17 });
     expect(d.reasons[0].code).toBe('rule.people.notHome');
+  });
+
+  it('a room for several people names only who made it change, not who has been away all along', () => {
+    const zone = { rule: { type: 'people' as const, personIds: ['Thomas', 'Hanne'] } };
+    const now = at(2026, 1, 14, 12, 0);
+    const d = evaluateZone(ctx({ now, persons: [person('Thomas', 'away', now - 10 * 60000), person('Hanne', 'holiday', now - 3 * 86400000)] }, zone));
+    expect(d.state).toBe('away');
+    expect(d.reasons[0].params?.names).toBe('Thomas');
+    const both = evaluateZone(ctx({ now, persons: [person('Thomas', 'away', now - 10 * 60000), person('Hanne', 'away', now - 5 * 3600000)] }, zone));
+    expect(both.reasons[0].params?.names).toBe('Thomas'); // Hanne left hours ago; Thomas leaving is what changed it
   });
 
   it('person-bound room heats when the person is home even if others are not', () => {
@@ -75,11 +86,11 @@ describe('pipeline: base and presence', () => {
     expect(evaluateZone(ctx({ house: { mode: 'home', since: 1, source: 'persons' }, motion: { active: false, lastAt: null } }, zone)).state).toBe('away');
     // motion never overrides an empty house: it is a false trigger and the room follows the house
     const empty = evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'persons' }, motion: { active: true, lastAt: now } }, zone));
-    expect(empty).toMatchObject({ state: 'away', target: 17 });
+    expect(empty).toMatchObject({ state: 'away', target: 20 });
     expect(empty.reasons[0].code).toBe('rule.micro.nobody');
     // holiday wins over motion
     const holiday = evaluateZone(ctx({ house: { mode: 'holiday', since: 1, source: 'persons' }, motion: { active: true, lastAt: now } }, zone));
-    expect(holiday).toMatchObject({ state: 'holiday', target: 12 });
+    expect(holiday).toMatchObject({ state: 'holiday', target: 17 });
     expect(holiday.reasons[0].code).toBe('rule.micro.holiday');
   });
 });
@@ -88,7 +99,7 @@ describe('pipeline: overrides', () => {
   const now = at(2026, 1, 14, 12);
   it('chip override replaces the zone mode', () => {
     const d = evaluateZone(ctx({ modeOverride: { mode: 'away', until: now + hours(1) } }));
-    expect(d).toMatchObject({ state: 'away', target: 17 });
+    expect(d).toMatchObject({ state: 'away', target: 20 });
     expect(d.reasons[d.headline].code).toBe('override.mode');
   });
   it('expired override is ignored', () => {
@@ -152,10 +163,14 @@ describe('pipeline: weather', () => {
     c.config = { ...c.config, climate: { ...c.config.climate, curve } };
     expect(evaluateZone(c).target).toBe(21);
   });
-  it('does not touch holiday', () => {
-    const c = ctx({ outdoor: { temp: 15, avg7: null, stale: false }, house: { mode: 'holiday', since: 1, source: 'persons' } });
-    c.config = { ...c.config, climate: { ...c.config.climate, curve } };
-    expect(evaluateZone(c).target).toBe(12);
+  it('does not touch the away levels', () => {
+    for (const [mode, target] of [['away', 20], ['trip', 19], ['holiday', 17]] as const) {
+      const c = ctx({ outdoor: { temp: 15, avg7: null, stale: false }, house: { mode, since: 1, source: 'persons' } });
+      c.config = { ...c.config, climate: { ...c.config.climate, curve } };
+      expect(evaluateZone(c).target).toBe(target);
+      c.outdoor = { temp: -15, avg7: null, stale: false };
+      expect(evaluateZone(c).target).toBe(target);
+    }
   });
 });
 
@@ -172,6 +187,27 @@ describe('pipeline: preheat', () => {
     const arrival = now + hours(30);
     const d = evaluateZone(ctx({ house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 18 }));
     expect(d.state).toBe('away');
+  });
+  it('says when the preheat starts while the room waits, and not once it has started or when the room is warm already', () => {
+    const arrival = now + hours(30);
+    const waiting = evaluateZone(ctx({ house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 18 }));
+    const w = waiting.reasons.find((r) => r.code === 'preheat.waiting');
+    expect(w).toBeTruthy();
+    // the time it names is when the room does start: a quarter of an hour later it preheats, half an hour earlier it still waits
+    const [hh, mm] = String(w?.params?.from).split(':').map(Number);
+    const startMs = at(2026, 1, 15, hh, mm);
+    const run = (nowMs: number) => evaluateZone(ctx({ now: nowMs, house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 18 }));
+    expect(run(startMs + 15 * 60000).state).toBe('preheat');
+    expect(run(startMs - 30 * 60000).state).toBe('away');
+    expect(w?.params?.time).toBe(formatWhen(arrival, now, TZ));
+    expect(renderDecision('no', waiting).short).toMatch(/Forvarmer fra kl\. .* til ankomst kl\./);
+    expect(renderDecision('en', waiting).full.join(' ')).toMatch(/Preheating starts at/);
+    // started: the preheat reason replaces it
+    const started = evaluateZone(ctx({ house: away, persons: [person('kid', 'away')], nextArrivals: { kid: now + hours(5) }, roomTemp: 18 }));
+    expect(started.reasons.some((r) => r.code === 'preheat.waiting')).toBe(false);
+    // a room that is warm already has nothing to wait for
+    const warm = evaluateZone(ctx({ house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 21 }));
+    expect(warm.reasons.some((r) => r.code === 'preheat.waiting')).toBe(false);
   });
   it('flow-provided arrival works without a schedule', () => {
     const d = evaluateZone(ctx({ house: away, persons: [person('kid', 'away')], arrivalOverride: now + hours(1), roomTemp: 17 }));
@@ -199,7 +235,7 @@ describe('pipeline: the table is a time to be warm', () => {
     expect(early).toMatchObject({ state: 'preheat', target: 21 });
     expect(early.reasons.some((r) => r.code === 'preheat.plan' && r.params?.time === '06:00')).toBe(true);
     expect(early.steps.map((s) => s.code)).toEqual(['base', 'preheat.plan']);
-    expect(renderDecision('no', early).short).toContain('Forvarmer for å være varm kl. 06:00');
+    expect(renderDecision('no', early).short).toContain('Forvarmer til komforttemperaturen kl. 06:00');
   });
   it('does not start earlier than needed, and not when the room is already warm', () => {
     expect(evaluateZone(ctx({ now: wednesday(0, 30), roomTemp: 19 }))).toMatchObject({ state: 'home', target: 19 });
@@ -274,15 +310,16 @@ describe('pipeline: the why list is compact', () => {
     expect(renderDecision('no', motion).full).toEqual([]); // no "Bevegelse i rommet" at the bottom
     expect(renderDecision('en', motion).calc[0]).toBe('Motion plan at 12:00: 21°C');
     const idle = evaluateZone(ctx({ motion: { active: false, lastAt: null } }, micro));
-    expect(renderDecision('no', idle).calc[0]).toBe('Borte-plan, ingen bevegelse kl. 12: 17°C');
+    expect(renderDecision('no', idle).calc.slice(0, 2)).toEqual(['Hjemme-plan kl. 12: 21°C', 'Borte, ingen bevegelse, senker: −1°']);
+    expect(renderDecision('no', idle).calc[2]).toBe('Resultat: 20°C');
     expect(renderDecision('no', idle).full).toEqual([]);
   });
   it('keeps what the plan does not say: who, a manual house mode, a mode set on the room', () => {
     const people = { rule: { type: 'people' as const, personIds: ['kid'] } };
     expect(renderDecision('no', evaluateZone(ctx({ persons: [person('kid')] }, people))).full).toEqual(['kid er hjemme']);
-    expect(renderDecision('no', evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'forced' } }))).full).toEqual(['Satt manuelt til Borte']);
+    expect(renderDecision('no', evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'forced' } }))).full).toEqual(['Huset satt manuelt til Borte']);
     expect(renderDecision('no', evaluateZone(ctx({ modeOverride: { mode: 'away', until: now + 3600000 } }))).full.length).toBe(1);
-    expect(renderDecision('no', evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'persons' }, motion: { active: true, lastAt: now } }, micro))).full).toEqual(['Ingen er hjemme, bevegelse ignoreres']);
+    expect(renderDecision('no', evaluateZone(ctx({ house: { mode: 'away', since: 1, source: 'persons' }, motion: { active: true, lastAt: now } }, micro))).full).toEqual(['Ingen er hjemme (bevegelse ignoreres)']);
   });
   it('does not repeat what the sum already says: window, preheating, manual value, power limit', () => {
     const win = renderDecision('no', evaluateZone(ctx({ windowActive: true, windowKind: 'contact', windowSince: now - 600000 })));
@@ -295,7 +332,7 @@ describe('pipeline: the why list is compact', () => {
 describe('pipeline: weekdays and weekends', () => {
   const weekendZone = () => {
     const weekend = Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 24 ? 22 : 18));
-    return { setpoints: { calendars: defaultCalendars(Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19)), weekend), away: 17, holiday: 12 } };
+    return { setpoints: { calendars: defaultCalendars(Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19)), weekend), away: -4, trip: -6, holiday: -9 } };
   };
   it('uses the weekday table Monday to Friday and the weekend table on Saturday and Sunday', () => {
     expect(evaluateZone(ctx({ now: at(2026, 1, 14, 12) }, weekendZone())).target).toBe(21); // Wednesday
@@ -347,7 +384,7 @@ describe('pipeline: Always on (a room rule)', () => {
   });
 
   it('uses the weekday table on weekdays and the weekend table on Saturday and Sunday', () => {
-    const setpoints = { calendars: defaultCalendars(Array(24).fill(21), Array(24).fill(23)), away: 17, holiday: 12 };
+    const setpoints = { calendars: defaultCalendars(Array(24).fill(21), Array(24).fill(23)), away: -4, trip: -6, holiday: -9 };
     const zone = { ...rule, setpoints };
     expect(evaluateZone(ctx({ house: away }, zone)).target).toBe(21);
     expect(evaluateZone(ctx({ house: away, now: saturday }, zone)).target).toBe(23);
@@ -359,7 +396,7 @@ describe('pipeline: Always on (a room rule)', () => {
     const d = evaluateZone(ctx({ house: away }, rule));
     expect(d.reasons[0].code).toBe('rule.always');
     const r = renderDecision('en', d);
-    expect(r.short).toBe('Always on: the Home calendar of the day, whoever is home');
+    expect(r.short).toBe('Always on: the comfort temperature, whoever is home');
     expect(r.calc[0]).toBe('Always-on plan at 12:00: 21°C');
     expect(renderDecision('no', d).short).toMatch(/^Alltid på/);
   });
@@ -403,7 +440,96 @@ describe('pipeline: Always on (a room rule)', () => {
 
   it('gives way to a mode chosen on the room for its hours, then returns', () => {
     const until = at(2026, 1, 14, 14, 0);
-    expect(evaluateZone(ctx({ house: away, modeOverride: { mode: 'away', until }, now: at(2026, 1, 14, 13, 0) }, rule))).toMatchObject({ state: 'away', target: 17 });
+    expect(evaluateZone(ctx({ house: away, modeOverride: { mode: 'away', until }, now: at(2026, 1, 14, 13, 0) }, rule))).toMatchObject({ state: 'away', target: 20 });
     expect(evaluateZone(ctx({ house: away, modeOverride: { mode: 'away', until }, now: at(2026, 1, 14, 14, 30) }, rule))).toMatchObject({ state: 'always', target: 21 });
+  });
+});
+
+describe('pipeline: the three away levels', () => {
+  const level = (mode: 'away' | 'trip' | 'holiday') => ({ mode, since: 1, source: 'persons' as const });
+  const night = at(2026, 1, 14, 2, 0);
+
+  it('lowers the Home calendar of the hour by the level: away -1, trip -2, holiday -4', () => {
+    expect(evaluateZone(ctx({ house: level('away') }))).toMatchObject({ target: 20, state: 'away' });
+    expect(evaluateZone(ctx({ house: level('trip') }))).toMatchObject({ target: 19, state: 'trip' });
+    expect(evaluateZone(ctx({ house: level('holiday') }))).toMatchObject({ target: 17, state: 'holiday' });
+  });
+
+  it('follows the calendar, so the night stays lower than the day also when nobody is home', () => {
+    expect(evaluateZone(ctx({ house: level('trip'), now: night })).target).toBe(17);
+    expect(evaluateZone(ctx({ house: level('holiday'), now: night })).target).toBe(15);
+  });
+
+  it('shows the sum: the Home plan, what the level takes off, the result', () => {
+    const d = evaluateZone(ctx({ house: level('trip') }));
+    expect(d.steps).toEqual([
+      { kind: 'set', value: 21, code: 'base', params: { mode: 'home', hour: 12 } },
+      { kind: 'add', value: -2, code: 'setback', params: { mode: 'trip' } },
+    ]);
+    expect(renderDecision('en', d).calc).toEqual(['Home plan at 12:00: 21°C', 'Trip lowers: −2°', 'Result: 19°C']);
+    expect(renderDecision('en', d).formula).toBe('Plan 21° − 2° (lowered) = 19°C');
+  });
+
+  it('a level of 0 keeps the Home temperature', () => {
+    const d = evaluateZone(ctx({ house: level('trip') }, { setpoints: { ...defaultSetpoints(), trip: 0 } }));
+    expect(d).toMatchObject({ target: 21, state: 'trip' });
+  });
+
+  it('holds a room set to Trip on the room for its hours', () => {
+    expect(evaluateZone(ctx({ modeOverride: { mode: 'trip', until: at(2026, 1, 14, 14, 0) } }))).toMatchObject({ target: 19, state: 'trip' });
+  });
+
+  it('a motion room with nobody home follows the house level', () => {
+    const micro = { rule: { type: 'micro' as const, holdMinutes: 20 } };
+    expect(evaluateZone(ctx({ house: level('trip'), motion: { active: true, lastAt: at(2026, 1, 14, 12, 0) } }, micro))).toMatchObject({ state: 'trip', target: 19 });
+  });
+
+  it('says that an arrival date holds the room at Holiday, in place of who is away', () => {
+    const arrival = at(2026, 1, 17, 18, 0);
+    const d = evaluateZone(ctx({ house: level('holiday'), arrivalHold: arrival }));
+    expect(d).toMatchObject({ state: 'holiday', target: 17 });
+    expect(d.reasons[0]).toEqual({ code: 'rule.arrival', params: { time: '17.01 18:00' } });
+    expect(renderDecision('en', d).short).toBe('Home again 17.01 18:00: Holiday until then');
+    expect(renderDecision('no', d).short).toBe('Hjemme igjen 17.01 18:00: Ferie til da');
+    // not when the room is not at Holiday, or the date has passed
+    expect(evaluateZone(ctx({ house: level('away'), arrivalHold: arrival })).reasons[0].code).toBe('rule.house');
+    expect(evaluateZone(ctx({ house: level('holiday'), arrivalHold: at(2026, 1, 13, 18, 0) })).reasons[0].code).toBe('rule.house');
+  });
+
+  describe('the time a room needs to get warm again', () => {
+    const deep = { setpoints: { ...defaultSetpoints(), away: -4, trip: -4 } };
+
+    it('limits Away for a slow room (a water floor) when nobody has said when they are back', () => {
+      const d = evaluateZone(ctx({ house: level('away'), outdoor: { temp: 0, avg7: null, stale: false } }, deep));
+      expect(d.target).toBe(19.5); // within 4 h the floor recovers 1.5 °C, not 4
+      expect(d.reasons.find((r) => r.code === 'setback.limited')?.params).toMatchObject({ mode: 'away', wanted: 4, offset: 1.5 });
+      expect(renderDecision('en', d).full.join(' ')).toContain('Away: this room warms up too slowly');
+    });
+
+    it('lets a quick room (electric) go as deep as it is set', () => {
+      const d = evaluateZone(ctx({ house: level('away'), outdoor: { temp: 0, avg7: null, stale: false } }, { ...deep, heatingType: 'electric', preset: 'low' }));
+      expect(d.target).toBe(17);
+      expect(d.reasons.some((r) => r.code === 'setback.limited')).toBe(false);
+    });
+
+    it('does not limit Away when the arrival is known: the preheat has the room ready', () => {
+      const arrival = at(2026, 1, 15, 18, 0); // tomorrow evening: far enough for the preheat not to have started
+      const d = evaluateZone(ctx({ house: level('away'), persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 17 }, deep));
+      expect(d.reasons.some((r) => r.code === 'setback.limited')).toBe(false);
+      expect(d.target).toBe(17);
+    });
+
+    it('does not limit a level chosen on the room, nor Trip and Holiday', () => {
+      expect(evaluateZone(ctx({ modeOverride: { mode: 'away', until: at(2026, 1, 14, 14, 0) } }, deep)).target).toBe(17);
+      expect(evaluateZone(ctx({ house: level('trip') }, deep)).target).toBe(17);
+      expect(evaluateZone(ctx({ house: level('holiday') }, deep)).target).toBe(17);
+    });
+
+    it('preheats for the arrival from any level', () => {
+      const arrival = at(2026, 1, 14, 14, 0);
+      const d = evaluateZone(ctx({ house: level('holiday'), persons: [person('kid', 'holiday')], nextArrivals: { kid: arrival }, roomTemp: 17 }));
+      expect(d.state).toBe('preheat');
+      expect(d.target).toBe(21);
+    });
   });
 });

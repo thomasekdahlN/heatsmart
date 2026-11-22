@@ -11,6 +11,7 @@ export interface PersonRuntime {
 
 export interface PresenceTimers {
   awayDelayHours: number;
+  tripAfterHours: number;
   holidayAfterHours: number;
 }
 
@@ -26,7 +27,8 @@ const HOUR = 3600000;
 /**
  * Person state from raw presence + timers:
  * present → home; absent < awayDelay → still home (jitter guard);
- * absent ≥ awayDelay → away; absent ≥ holidayAfter → holiday. Unknown source → home (safe).
+ * absent ≥ awayDelay → away (a few hours); absent ≥ tripAfter → trip (a day or two); absent ≥ holidayAfter → holiday.
+ * Unknown source → home (safe).
  */
 export function computePersonState(person: PersonConfig, rt: PersonRuntime | undefined, timers: PresenceTimers, now: number): PersonState {
   const base = { id: person.id, name: person.name, countsForHouse: person.countsForHouse };
@@ -34,15 +36,17 @@ export function computePersonState(person: PersonConfig, rt: PersonRuntime | und
   if (rt.present) return { ...base, state: 'home', since: rt.since, present: true, leftAt: null };
   const absentMs = now - rt.since;
   const awayMs = timers.awayDelayHours * HOUR;
-  const holidayMs = timers.holidayAfterHours * HOUR;
-  // away and holiday count from the moment the person left; during the short grace period the person is still
+  const tripMs = timers.tripAfterHours * HOUR;
+  const holidayMs = Math.max(tripMs, timers.holidayAfterHours * HOUR);
+  // away, trip and holiday count from the moment the person left; during the short grace period the person is still
   // "home", and that has lasted since the last arrival (never since the departure)
   if (absentMs >= holidayMs) return { ...base, state: 'holiday', since: rt.since, present: false, leftAt: rt.since };
+  if (absentMs >= tripMs) return { ...base, state: 'trip', since: rt.since, present: false, leftAt: rt.since };
   if (absentMs >= awayMs) return { ...base, state: 'away', since: rt.since, present: false, leftAt: rt.since };
   return { ...base, state: 'home', since: rt.arrivedAt ?? 0, present: false, leftAt: rt.since };
 }
 
-const RANK: Record<Mode, number> = { home: 0, away: 1, holiday: 2 };
+const RANK: Record<Mode, number> = { home: 0, away: 1, trip: 2, holiday: 3 };
 
 /** The most-present of the given states. */
 export function mostPresent(states: Mode[]): Mode {

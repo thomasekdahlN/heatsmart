@@ -1,0 +1,37 @@
+{
+  "title": {
+    "en": "Set the time I am home",
+    "no": "Sett tidspunktet jeg er hjemme",
+    "nl": "Stel het tijdstip in waarop ik thuis ben"
+  },
+  "titleFormatted": {
+    "en": "I am home on [[date]] at [[time]] [[person]]",
+    "no": "Jeg er hjemme [[date]] kl. [[time]] [[person]]",
+    "nl": "Ik ben thuis op [[date]] om [[time]] [[person]]"
+  },
+  "hint": {
+    "en": "Every room that is set back preheats so that it is warm at that time. Forgotten when someone comes home, or 2 hours after the time. Without a person the rooms that follow the house preheat; name who is coming and the rooms of that person do too. Rooms for at least N people and motion rooms are left out.",
+    "no": "Alle rom som er senket forvarmes så de er varme til det tidspunktet. Glemmes når noen kommer hjem, eller 2 timer etter tidspunktet. Uten person forvarmes rommene som følger huset; oppgi hvem som kommer, så forvarmes den personens rom også. Rom for minst N personer og bevegelsesrom holdes utenfor.",
+    "nl": "Elke kamer die is teruggezet, wordt voorverwarmd zodat ze op dat moment warm is. Vergeten zodra iemand thuiskomt, of 2 uur na het tijdstip. Zonder persoon worden de kamers voorverwarmd die het huis volgen; geef op wie er komt, dan ook de kamers van die persoon. Kamers voor minstens N personen en bewegingskamers blijven erbuiten."
+  },
+  "args": [
+    {
+      "type": "date",
+      "name": "date"
+    },
+    {
+      "type": "time",
+      "name": "time"
+    },
+    {
+      "type": "autocomplete",
+      "name": "person",
+      "required": false,
+      "placeholder": {
+        "en": "Who (optional)",
+        "no": "Hvem (valgfritt)",
+        "nl": "Wie (optioneel)"
+      }
+    }
+  ]
+}

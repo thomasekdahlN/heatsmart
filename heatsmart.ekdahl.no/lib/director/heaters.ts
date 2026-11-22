@@ -132,7 +132,9 @@ export class HeaterController {
     rt.onLimitKw = cap.limitKw;
     rt.offByUs = false;
     rt.offSince = null;
-    const reason = explainHeater(h, rt, { now, tz: this.d.getTimezone(), lang, on: true, available: true, name: this.name() })[0];
+    // the log line has its own time, so the reason is said without "on since"
+    const f = (n: number | null) => (n === null ? '–' : formatNumber(lang, n));
+    const reason = t(lang, `heater.log.why.${rt.onReason}`, { avg: f(cap.projectedKw), limit: f(cap.limitKw), max: h.maxOffMinutes });
     this.d.eventLog.add('heater', t(lang, 'heater.log.on', { name: this.name(), min: Math.round(offMs / MIN), reason }));
     return true;
   }

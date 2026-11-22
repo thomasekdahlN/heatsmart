@@ -1,0 +1,116 @@
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      #app { min-width: 0; }
+      .muted { color: var(--homey-text-color-light); font-size: var(--homey-font-size-small); }
+      /* nothing has a fixed width: with a large text size the temperature and the list move under the name instead of being cut */
+      .room { display: flex; flex-wrap: wrap; gap: var(--homey-su-1) var(--homey-su-3); align-items: center; justify-content: space-between; padding: var(--homey-su-2) 0; border-bottom: 1px solid var(--homey-line-light, var(--homey-line)); }
+      .left { flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; }
+      .right { flex: 0 1 auto; max-width: 100%; text-align: right; margin-left: auto; }
+      .room:last-child { border-bottom: 0; }
+      .name { font-weight: var(--homey-font-weight-bold); }
+      .temps { font-size: var(--homey-font-size-large); white-space: nowrap; }
+      .temps .arrow { color: var(--homey-text-color-light); }
+      .state { font-size: var(--homey-font-size-small); }
+      .state b { color: #f2704b; }
+      select { font: inherit; font-size: var(--homey-font-size-small); color: var(--homey-text-color); background: transparent; border: 1px solid var(--homey-line); border-radius: var(--homey-border-radius-small); padding: var(--homey-su-1) var(--homey-su-2); max-width: 100%; }
+      .error { color: var(--homey-text-color-danger, #d33); font-size: var(--homey-font-size-small); }
+    </style>
+  </head>
+
+  <body class="homey-widget">
+    <div id="app">
+      <div id="list"></div>
+      <div class="error" id="error"></div>
+    </div>
+
+    <script type="text/javascript">
+      var H;
+      var state = null;
+      var busy = false;
+      var $ = function (id) { return document.getElementById(id); };
+      var str = function (key) { return (state && state.strings[key]) || ''; };
+      var fail = function (e) { $('error').textContent = (e && e.message) || String(e); fit(); };
+      var deg = function (v) { return v === null || v === undefined ? '–' : (Math.round(v * 10) / 10).toString().replace(/\.0$/, '') + '°'; };
+
+      function render() {
+        var list = $('list');
+        list.innerHTML = '';
+        if (!state.rooms.length) {
+          var none = document.createElement('div');
+          none.className = 'muted';
+          none.textContent = str('ui.widget.noRooms');
+          list.appendChild(none);
+        }
+        state.rooms.forEach(function (r) {
+          var row = document.createElement('div');
+          row.className = 'room';
+          var left = document.createElement('div');
+          left.className = 'left';
+          var name = document.createElement('div');
+          name.className = 'name';
+          name.textContent = r.name;
+          var why = document.createElement('div');
+          why.className = 'muted';
+          why.textContent = r.reason;
+          left.appendChild(name);
+          left.appendChild(why);
+          var right = document.createElement('div');
+          right.className = 'right';
+          var temps = document.createElement('div');
+          temps.className = 'temps';
+          temps.innerHTML = deg(r.temp) + ' <span class="arrow">→</span> ' + deg(r.target);
+          var sel = document.createElement('select');
+          sel.setAttribute('aria-label', r.name);
+          ['auto', 'home', 'away', 'trip', 'holiday', 'boost'].forEach(function (m) {
+            var o = document.createElement('option');
+            o.value = m;
+            // with Auto the label says what the room is doing now: "Auto · Away"
+            o.textContent = m === 'auto' && r.choice === 'auto' ? str('ui.mode.auto') + ' · ' + r.stateLabel : str('ui.mode.' + m);
+            sel.appendChild(o);
+          });
+          sel.value = r.choice;
+          sel.addEventListener('change', function () { set(r.id, sel.value); });
+          right.appendChild(temps);
+          right.appendChild(sel);
+          row.appendChild(left);
+          row.appendChild(right);
+          list.appendChild(row);
+        });
+        fit();
+      }
+
+      // the widget is as tall as its content, whatever the text size or the width of the screen
+      function fit() {
+        try {
+          var cs = getComputedStyle(document.body);
+          var h = Math.ceil($('app').getBoundingClientRect().height + parseFloat(cs.paddingTop || 0) + parseFloat(cs.paddingBottom || 0));
+          if (h > 0) H.setHeight(h);
+        } catch (e) { /* the height in the manifest stays */ }
+      }
+
+      function load() {
+        // do not redraw under a finger that is choosing in a list
+        if (busy || (document.activeElement && document.activeElement.tagName === 'SELECT')) return Promise.resolve();
+        return H.api('GET', '/', {}).then(function (s) { state = s; render(); }).catch(fail);
+      }
+
+      function set(zoneId, mode) {
+        $('error').textContent = '';
+        busy = true;
+        return H.api('POST', '/mode', { zoneId: zoneId, mode: mode })
+          .then(function () { return new Promise(function (r) { setTimeout(r, 1200); }); })
+          .catch(fail)
+          .then(function () { busy = false; return load(); });
+      }
+
+      function onHomeyReady(Homey) {
+        H = Homey;
+        load().then(function () { Homey.ready(); });
+        setInterval(load, 30000);
+        window.addEventListener('resize', fit);
+      }
+    </script>
+  </body>
+</html>

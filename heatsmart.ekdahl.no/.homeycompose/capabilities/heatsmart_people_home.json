@@ -1,0 +1,13 @@
+{
+  "type": "number",
+  "title": {
+    "en": "People home",
+    "no": "Hjemme nå",
+    "nl": "Thuis nu"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true,
+  "decimals": 0
+}

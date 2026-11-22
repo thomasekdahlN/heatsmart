@@ -59,6 +59,9 @@ export function renderDecision(lang: Lang, d: Decision): RenderedDecision {
   if (d.reasons[0]) parts.push(renderReason(lang, d.reasons[0]));
   const head = d.reasons[d.headline];
   if (head && d.headline > 0 && EXTRA.has(head.code)) parts.push(renderReason(lang, head));
+  // a room that waits for its preheat says when it starts
+  const waiting = d.reasons.find((r) => r.code === 'preheat.waiting');
+  if (waiting) parts.push(renderReason(lang, waiting));
   // what the sum already says is not repeated in the list of reasons: the plan (named after who decided it), the
   // weather, price, window, preheating, power limit, manual value and the limits
   const inSum = new Set(['base', 'weather.offset', 'clamp.min', 'clamp.max', 'preheat', 'preheat.plan', 'sun.coast', 'price.cheap', 'price.expensive', 'window.open', 'window.drop', 'shed.capacity', 'manual.target', 'override.boost']);
@@ -66,6 +69,62 @@ export function renderDecision(lang: Lang, d: Decision): RenderedDecision {
   const implied = (r: Reason) => (r.code === 'rule.house' && r.params?.source !== 'forced') || /^rule\.micro\.(active|recent|idle|never|holiday)$/.test(r.code);
   const full = d.reasons.filter((r, i) => !inSum.has(r.code) && !(i === 0 && implied(r))).map((r) => renderReason(lang, r));
   return { short: parts.join(' · '), headline: d.reasons[d.headline] ? renderReason(lang, d.reasons[d.headline]) : '', full, warnings, ...renderCalc(lang, d.steps, d.target) };
+}
+
+/** Steps whose change is explained by their own reason in the log. */
+const STEP_REASON: Record<string, string> = { sun: 'sun.coast', 'price.cheap': 'price.cheap', 'price.expensive': 'price.expensive', shed: 'shed.capacity' };
+
+/**
+ * Why the set temperature changed, for the log: what is different from the decision that was logged last. The decisive
+ * reason is only the cause when it is new; when it is the same as last time (someone is still home, the room is still
+ * set to Home), what moved the temperature is something else: the comfort temperature of the new hour, the weather, the
+ * sun, the price or the power limit, and that is what the log says.
+ */
+export function renderLogReason(lang: Lang, prev: Decision | undefined, cur: Decision): string {
+  const head = cur.reasons[cur.headline];
+  if (!head) return '';
+  // a value changed outside HeatSmart (dial, Homey app or flow: the event does not say which) and how long it holds
+  if (head.code === 'manual.target') return t(lang, 'log.manual', { until: String(head.params?.until ?? '–') });
+  const headText = renderReason(lang, head);
+  const prevHead = prev?.reasons[prev.headline];
+  if (!prev || !prevHead || renderReason(lang, prevHead) !== headText) return headText;
+  // the same decisive reason as last time: find the part of the sum that moved the most
+  const base = (d: Decision) => d.reasons.find((r) => r.code === 'base');
+  const added = (d: Decision, code: string) => d.steps.filter((s) => s.kind === 'add' && s.code === code).reduce((a, s) => a + s.value, 0);
+  const weather = (d: Decision) => added(d, 'weather.cold') + added(d, 'weather.mild');
+  const candidates: { delta: number; text: () => string }[] = [];
+  const b = base(cur);
+  const pb = base(prev);
+  if (b && pb) {
+    const mode = String(b.params?.mode);
+    const target = Number(b.params?.target);
+    // the plan's temperature is only shown when it is what the room is set to; with the weather or the sun on top the
+    // log line already shows the set temperature, and a second, different number beside it only confuses
+    const same = Math.abs(target - cur.target) < 0.05;
+    const vars = { mode: t(lang, `state.${mode}`), target: num(lang, target) };
+    const key = mode === 'home' ? 'log.comfort' : 'log.plan';
+    candidates.push({ delta: target - Number(pb.params?.target), text: () => t(lang, same ? key : `${key}.only`, vars) });
+  }
+  candidates.push({
+    delta: weather(cur) - weather(prev),
+    text: () => {
+      const step = cur.steps.find((s) => s.code === 'weather.cold' || s.code === 'weather.mild') ?? prev.steps.find((s) => s.code === 'weather.cold' || s.code === 'weather.mild');
+      const temp = step?.params?.temp;
+      // the weather offset grows with the cold: more heat is "cold outside", less heat is "mild outside"
+      return temp === undefined ? headText : t(lang, weather(cur) > weather(prev) ? 'log.weather.cold' : 'log.weather.mild', { temp: num(lang, Number(temp)) });
+    },
+  });
+  for (const [code, reasonCode] of Object.entries(STEP_REASON)) {
+    candidates.push({
+      delta: added(cur, code) - added(prev, code),
+      text: () => {
+        const r = cur.reasons.find((x) => x.code === reasonCode);
+        return r ? renderReason(lang, r) : t(lang, `log.ended.${code === 'shed' ? 'shed' : code === 'sun' ? 'sun' : 'price'}`);
+      },
+    });
+  }
+  const best = candidates.filter((c) => Math.abs(c.delta) >= 0.05).sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta))[0];
+  return best ? best.text() : headText;
 }
 
 const MINUS = '\u2212';

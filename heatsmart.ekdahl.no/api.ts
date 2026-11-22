@@ -1,4 +1,5 @@
 import { HeatSmartAppRef } from './lib/appTypes';
+import { arrivalFromBody } from './lib/arrival';
 import { helpFor } from './lib/help';
 import { t, uiStrings } from './lib/i18n';
 
@@ -30,9 +31,16 @@ module.exports = {
   },
   async setHouseMode({ homey, body }: { homey: any; body: { mode?: string; hours?: number } }) {
     const mode = body?.mode;
-    if (mode !== 'auto' && mode !== 'home' && mode !== 'away' && mode !== 'holiday') throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.invalidMode'));
+    if (mode !== 'auto' && mode !== 'home' && mode !== 'away' && mode !== 'trip' && mode !== 'holiday') throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.invalidMode'));
     (await director(homey)).setHouseMode(mode, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
     return { ok: true };
+  },
+  async setArrival({ homey, body }: { homey: any; body: { when?: string | null; person?: string | null } }) {
+    const lang = (homey.app as HeatSmartAppRef).getLang();
+    const r = arrivalFromBody(body, Date.now(), homey.clock.getTimezone());
+    if ('invalid' in r) throw new Error(t(lang, 'flow.invalidArrival', { text: r.invalid }));
+    if (!(await director(homey)).setExpectedArrival(r.at, r.personId)) throw new Error(t(lang, 'api.unknownPerson'));
+    return { ok: true, at: r.at };
   },
   async getStays({ homey, body }: { homey: any; body: { person?: unknown } }) {
     return (await director(homey)).previewStays(body?.person);
@@ -44,7 +52,7 @@ module.exports = {
   },
   async setZoneMode({ homey, body }: { homey: any; body: { zoneId?: string; mode?: string; hours?: number } }) {
     const mode = body?.mode;
-    if (!['auto', 'home', 'away', 'holiday', 'boost'].includes(mode ?? '')) throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.invalidMode'));
+    if (!['auto', 'home', 'away', 'trip', 'holiday', 'boost'].includes(mode ?? '')) throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.invalidMode'));
     const ok = (await director(homey)).setZoneMode(String(body.zoneId), mode as never, typeof body.hours === 'number' && body.hours > 0 ? body.hours : undefined);
     if (!ok) throw new Error(t((homey.app as HeatSmartAppRef).getLang(), 'api.unknownZone'));
     return { ok: true };

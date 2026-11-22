@@ -100,8 +100,17 @@ export function defaultCalendars(weekdays: number[] = defaultHomeTemps(), weeken
   ];
 }
 
+/**
+ * The three away levels, in degrees below the Home calendar of the hour. Away (work, school: back the same day) is shallow
+ * because a room that has cooled takes hours to come back, a floor most of all; a trip (a day or two) can go deeper because
+ * the arrival is usually known and the preheat has time; holiday is deep but stays well above frost and damp.
+ */
+export const DEFAULT_AWAY_OFFSETS = { away: -1, trip: -2, holiday: -4 } as const;
+/** Deepest setback that can be set. */
+export const MAX_AWAY_OFFSET = 15;
+
 export function defaultSetpoints(): Setpoints {
-  return { calendars: defaultCalendars(), away: 17, holiday: 12 };
+  return { calendars: defaultCalendars(), ...DEFAULT_AWAY_OFFSETS };
 }
 
 export function defaultClimate(): ClimateConfig {
@@ -124,9 +133,10 @@ export function defaultConfig(): Config {
     persons: [],
     zones: [],
     waterHeaters: [defaultWaterHeater('w1')],
-    presence: { defaultsVersion: 2, awayDelayHours: 0.25, holidayAfterHours: 12, forcedHomeHours: 6 },
+    presence: { defaultsVersion: 3, awayDelayHours: 0.25, tripAfterHours: 12, holidayAfterHours: 36, forcedHomeHours: 6 },
     climate: defaultClimate(),
     windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
+    notifications: { devices: true, windows: true, shed: true, preheat: true },
     manualOverrideHours: 4,
     modeOverrideHours: 4,
     boostHours: 4,
@@ -172,7 +182,7 @@ export function defaultZone(id: string, name: string, heatingType: HeatingType =
     motionDeviceIds: [],
     tempSensorId: null,
     rule: { type: 'house' },
-    setpointsVersion: 2,
+    setpointsVersion: 3,
     setpoints: defaultSetpoints(),
     minTemp: 10,
     maxTemp: 26,
@@ -291,10 +301,26 @@ function sanitizeCalendars(raw: unknown[], fallback: number[]): TempCalendar[] {
   return out;
 }
 
+/** The average Home temperature over a week (every day counts the same; a day in no calendar uses the first calendar). */
+export function averageHomeTemp(calendars: TempCalendar[]): number {
+  let sum = 0;
+  for (const day of WEEK_DAYS) {
+    const c = calendars.find((x) => x.days.includes(day)) ?? calendars[0];
+    sum += c.temps.reduce((a, b) => a + b, 0) / c.temps.length;
+  }
+  return sum / WEEK_DAYS.length;
+}
+
+const roundHalf = (n: number) => Math.round(n * 2) / 2;
+
+/** A setback in degrees below the Home calendar: 0 or negative. A positive number is read as the same number below. */
+function offsetValue(raw: unknown, fallback: number): number {
+  const v = num(raw, fallback, -MAX_AWAY_OFFSET, MAX_AWAY_OFFSET);
+  return v > 0 ? -v : v;
+}
+
 function sanitizeSetpoints(s: any, version?: number): Setpoints {
   const d = defaultSetpoints();
-  // untouched earlier defaults (away 18, holiday 14) become the current ones (17 and 12) once
-  const migrate = !(version !== undefined && version >= 2);
   let calendars: TempCalendar[];
   if (Array.isArray(s?.calendars) && s.calendars.length) calendars = sanitizeCalendars(s.calendars, d.calendars[0].temps);
   else {
@@ -302,7 +328,22 @@ function sanitizeSetpoints(s: any, version?: number): Setpoints {
     const weekdays = sanitizeTemps(s?.home, d.calendars[0].temps);
     calendars = defaultCalendars(weekdays, sanitizeTemps(s?.homeWeekend, weekdays));
   }
-  return { calendars, away: singleValue(s?.away, d.away, 18, migrate), holiday: singleValue(s?.holiday, d.holiday, 14, migrate) };
+  const legacy = !(version !== undefined && version >= 3) && (s?.away !== undefined || s?.holiday !== undefined);
+  if (!legacy) return { calendars, away: offsetValue(s?.away, d.away), trip: offsetValue(s?.trip, d.trip), holiday: offsetValue(s?.holiday, d.holiday) };
+  // Away and holiday used to be absolute temperatures (earlier still, 24 hourly ones). They become degrees below the Home
+  // calendar, measured against its weekly average, so the room is held at about the same temperatures as before. Untouched
+  // earlier defaults (away 18, holiday 14, later 17 and 12) are converted like any other value. The trip level is new: it
+  // gets the middle of the two.
+  const migrate = !(version !== undefined && version >= 2);
+  const reference = averageHomeTemp(calendars);
+  const away = Math.min(0, roundHalf(singleValue(s?.away, 17, 18, migrate) - reference));
+  const holiday = Math.min(0, roundHalf(singleValue(s?.holiday, 12, 14, migrate) - reference));
+  return {
+    calendars,
+    away: offsetValue(away, d.away),
+    trip: offsetValue(Math.min(0, roundHalf((away + holiday) / 2)), d.trip),
+    holiday: offsetValue(holiday, d.holiday),
+  };
 }
 
 export function sanitizeZone(z: any): ZoneConfig {
@@ -331,7 +372,7 @@ export function sanitizeZone(z: any): ZoneConfig {
     motionDeviceIds: strArray(z?.motionDeviceIds),
     tempSensorId: typeof z?.tempSensorId === 'string' && z.tempSensorId ? z.tempSensorId : null,
     rule: sanitizeRule(z?.rule),
-    setpointsVersion: 2,
+    setpointsVersion: 3,
     setpoints: sanitizeSetpoints(z?.setpoints, z?.setpointsVersion),
     minTemp,
     maxTemp,
@@ -432,6 +473,20 @@ function awayDelay(p: any, fallback: number): number {
   return !(p?.defaultsVersion >= 2) && v === 0.5 ? fallback : v;
 }
 
+/**
+ * When the second and third away level begin. Earlier there were two levels and "holiday after" (12 hours) began the second:
+ * that moment now begins the trip level, and holiday begins three times later (at least 36 hours), so a stay away over a
+ * night is a trip and only a longer one a holiday. Holiday never comes before the trip level.
+ */
+function awayLevels(p: any, d: Config['presence']): { tripAfterHours: number; holidayAfterHours: number } {
+  if (!(p?.defaultsVersion >= 3)) {
+    const old = num(p?.holidayAfterHours, 12, 1, 720);
+    return { tripAfterHours: old, holidayAfterHours: Math.min(720, Math.max(36, old * 3)) };
+  }
+  const trip = num(p?.tripAfterHours, d.tripAfterHours, 1, 720);
+  return { tripAfterHours: trip, holidayAfterHours: Math.max(trip, num(p?.holidayAfterHours, d.holidayAfterHours, 1, 720)) };
+}
+
 /** Validates and clamps any raw object into a complete Config. Never throws. */
 export function sanitizeConfig(raw: any): Config {
   const d = defaultConfig();
@@ -456,9 +511,9 @@ export function sanitizeConfig(raw: any): Config {
     // every house has a hot water tank: there is always one entry, shown straight away (it does nothing until a switch is picked)
     waterHeaters: tanks(raw?.waterHeaters),
     presence: {
-      defaultsVersion: 2,
+      defaultsVersion: 3,
       awayDelayHours: awayDelay(raw?.presence, d.presence.awayDelayHours),
-      holidayAfterHours: num(raw?.presence?.holidayAfterHours, d.presence.holidayAfterHours, 1, 720),
+      ...awayLevels(raw?.presence, d.presence),
       forcedHomeHours: num(raw?.presence?.forcedHomeHours, d.presence.forcedHomeHours, 0.5, 72),
     },
     climate: {
@@ -479,6 +534,12 @@ export function sanitizeConfig(raw: any): Config {
     price: sanitizePrice(raw?.price),
     savings: {
       copHydronic: num(raw?.savings?.copHydronic, d.savings.copHydronic, 1, 8),
+    },
+    notifications: {
+      devices: bool(raw?.notifications?.devices, true),
+      windows: bool(raw?.notifications?.windows, true),
+      shed: bool(raw?.notifications?.shed, true),
+      preheat: bool(raw?.notifications?.preheat, true),
     },
     onboarded: bool(raw?.onboarded, false),
   };

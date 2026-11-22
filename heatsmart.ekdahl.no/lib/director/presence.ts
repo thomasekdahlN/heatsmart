@@ -11,6 +11,10 @@ export interface PresenceRuntime {
   persons: Record<string, PersonRuntime>;
   manualPresence: Record<string, boolean>;
   forced: ForcedHouse | null;
+  /** when somebody has said they will be home (ms); the rooms preheat for it. Ends when somebody comes home, or 2 h after it. */
+  expectedArrival: number | null;
+  /** who is coming (a person id), or null when it is not said */
+  expectedArrivalPerson: string | null;
 }
 
 export interface PresenceDeps {
@@ -42,6 +46,20 @@ export class PresenceTracker {
     if (choice === 'auto') rt.forced = null;
     else if (choice === 'home') rt.forced = { mode: 'home', startedAt: now, until: now + (hours ?? this.d.getConfig().presence.forcedHomeHours) * HOUR };
     else rt.forced = { mode: choice, startedAt: now, until: hours ? now + hours * HOUR : null };
+  }
+
+  /** The time the people will be home (ms), or null to forget it. */
+  setExpectedArrival(at: number | null, personId: string | null = null): void {
+    this.d.runtime.expectedArrival = at;
+    this.d.runtime.expectedArrivalPerson = at === null ? null : personId;
+  }
+
+  get expectedArrivalPerson(): string | null {
+    return this.d.runtime.expectedArrivalPerson;
+  }
+
+  get expectedArrival(): number | null {
+    return this.d.runtime.expectedArrival;
   }
 
   setPersonPresent(personId: string, present: boolean): boolean {
@@ -101,6 +119,12 @@ export class PresenceTracker {
         rt.persons[p.id] = { present: raw.present, since, arrivedAt: raw.present === true ? now : prev.arrivedAt ?? null };
       }
       const st = computePersonState(p, rt.persons[p.id], config.presence, now);
+      // an arrival date has been given: whoever is away is on holiday from now until then, not after the levels have run their time
+      const exp = rt.expectedArrival;
+      if (exp !== null && exp > now && st.present === false && (st.state === 'away' || st.state === 'trip') && (rt.expectedArrivalPerson === null || rt.expectedArrivalPerson === p.id)) {
+        st.state = 'holiday';
+        st.byArrival = true;
+      }
       // without any reading the person cannot say anything about the house: leave them out and flag it
       if (rt.persons[p.id].present === null) {
         st.unresolved = true;
@@ -109,7 +133,17 @@ export class PresenceTracker {
       states.push(st);
     }
     for (const id of Object.keys(rt.persons)) if (!config.persons.some((p) => p.id === id)) delete rt.persons[id];
+    // somebody came home or left (a person seen for the first time is no change)
+    const before = this.personStates;
     this.personStates = states;
+    const homeNow = states.filter((x) => !x.unresolved && x.state === 'home').length;
+    for (const st of states) {
+      const old = before.find((x) => x.id === st.id);
+      if (!old || old.unresolved || st.unresolved) continue;
+      const was = old.state === 'home';
+      const is = st.state === 'home';
+      if (was !== is) this.d.emit({ type: 'personHomeChanged', person: st.name, home: is, peopleHome: homeNow });
+    }
   }
 
   private updateHouse(now: number): void {
@@ -117,6 +151,11 @@ export class PresenceTracker {
     const previous = this.houseState.mode;
     this.houseState = computeHouseState(this.personStates, rt.forced, now);
     if (rt.forced && rt.forced.until !== null && rt.forced.until <= now) rt.forced = null;
+    // an expected arrival is over when somebody has come home, or well after the time
+    if (rt.expectedArrival !== null && ((previous !== 'home' && this.houseState.mode === 'home') || now > rt.expectedArrival + 2 * HOUR)) {
+      rt.expectedArrival = null;
+      rt.expectedArrivalPerson = null;
+    }
     if (previous !== this.houseState.mode) {
       this.d.emit({ type: 'houseModeChanged', mode: this.houseState.mode, previous });
     }

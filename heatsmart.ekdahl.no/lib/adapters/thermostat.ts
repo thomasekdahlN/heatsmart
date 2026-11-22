@@ -25,7 +25,7 @@ export function suggestHeatingType(capabilities: string[]): HeatingType {
 }
 
 /**
- * HeatSmart's own room and house devices. They look like thermostats (class thermostat, target temperature), but they
+ * HeatSmart's own house device, and the room devices of earlier versions (they may still exist in Homey after an update). They look like thermostats (class thermostat, target temperature), but they
  * are the output of HeatSmart and must never be offered or used as an input.
  */
 export function isHeatSmartDevice(driverId: string | undefined, capabilities: string[]): boolean {

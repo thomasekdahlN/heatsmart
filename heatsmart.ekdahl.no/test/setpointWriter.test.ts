@@ -79,6 +79,18 @@ describe('SetpointWriter write economy', () => {
     expect(writer.isEcho('t1', 19)).toBe(false); // long after, the same value is a real change
   });
 
+  it('a write that timed out but reached the thermostat is ours when it reports it later, not a change outside HeatSmart', async () => {
+    const { gw, writer, zone, advance } = setup(19);
+    gw.failWrites = true; // the command times out, but a Z-Wave thermostat may get it when it wakes up
+    const r = await writer.apply(zone, 21, true);
+    expect(r.skipped[0].reason).toBe('error');
+    advance(40 * 60000);
+    expect(writer.isEcho('t1', 21)).toBe(true);
+    expect(writer.isEcho('t1', 23)).toBe(false); // a value it never sent is still a real change
+    advance(21 * 60000);
+    expect(writer.isEcho('t1', 21)).toBe(false); // after an hour the same value is a real change
+  });
+
   it('takes a report of the value it held before our write for a thermostat that did not keep it, for 20 minutes', async () => {
     const { gw, writer, zone, advance } = setup(18);
     await writer.apply(zone, 21, true);

@@ -44,6 +44,14 @@
           }
         },
         {
+          "id": "trip",
+          "label": {
+            "en": "trip",
+            "no": "reise",
+            "nl": "reis"
+          }
+        },
+        {
           "id": "holiday",
           "label": {
             "en": "holiday",

@@ -89,6 +89,8 @@ export function formatWhen(ms: number, now: number, tz: string): string {
   const b = localParts(now, tz);
   const two = (n: number) => String(n).padStart(2, '0');
   const time = `${two(a.hour)}:${two(a.minute)}`;
+  // within a day of now the time alone is clear: a time that has passed is tomorrow's, one still ahead is today's
+  if (Math.abs(ms - now) < 24 * 3600000) return time;
   return a.year === b.year && a.month === b.month && a.day === b.day ? time : `${two(a.day)}.${two(a.month)} ${time}`;
 }
 

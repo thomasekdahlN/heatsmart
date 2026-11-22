@@ -1,0 +1,10 @@
+{
+  "name": { "en": "HeatSmart - Coming home", "no": "HeatSmart - Ankomst", "nl": "HeatSmart - Thuiskomst" },
+  "height": 240,
+  "transparent": false,
+  "settings": [],
+  "api": {
+    "getArrival": { "method": "GET", "path": "/" },
+    "setArrival": { "method": "POST", "path": "/arrival" }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Estimated saving today",
+    "no": "Estimert besparelse i dag",
+    "nl": "Geschatte besparing vandaag"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true,
+  "decimals": 1,
+  "units": {
+    "en": "kWh",
+    "no": "kWh",
+    "nl": "kWh"
+  }
+}

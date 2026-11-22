@@ -9,6 +9,7 @@
       "values": [
         { "id": "home", "label": { "en": "home", "no": "hjemme", "nl": "thuis" } },
         { "id": "away", "label": { "en": "away", "no": "borte", "nl": "weg" } },
+        { "id": "trip", "label": { "en": "trip", "no": "reise", "nl": "reis" } },
         { "id": "holiday", "label": { "en": "holiday", "no": "ferie", "nl": "vakantie" } },
         { "id": "preheat", "label": { "en": "preheating", "no": "forvarmer", "nl": "voorverwarmen" } },
         { "id": "window", "label": { "en": "window open", "no": "vindu åpent", "nl": "raam open" } },

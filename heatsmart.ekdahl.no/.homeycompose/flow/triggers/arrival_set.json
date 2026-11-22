@@ -1,0 +1,47 @@
+{
+  "title": {
+    "en": "A time for coming home was set",
+    "no": "Et tidspunkt for hjemkomst ble satt",
+    "nl": "Een tijd voor thuiskomst is ingesteld"
+  },
+  "tokens": [
+    {
+      "name": "time",
+      "type": "string",
+      "title": {
+        "en": "Home at",
+        "no": "Hjemme",
+        "nl": "Thuis om"
+      },
+      "example": {
+        "en": "Fri 20 Dec, 18:00",
+        "no": "fre. 20. des., 18:00",
+        "nl": "vr 20 dec, 18:00"
+      }
+    },
+    {
+      "name": "person",
+      "type": "string",
+      "title": {
+        "en": "Who (empty: the house)",
+        "no": "Hvem (tomt: huset)",
+        "nl": "Wie (leeg: het huis)"
+      },
+      "example": {
+        "en": "Pat",
+        "no": "Pat",
+        "nl": "Pat"
+      }
+    },
+    {
+      "name": "hours",
+      "type": "number",
+      "title": {
+        "en": "Hours until then",
+        "no": "Timer til da",
+        "nl": "Uren tot dan"
+      },
+      "example": 26
+    }
+  ]
+}

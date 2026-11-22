@@ -15,9 +15,20 @@
     "heatsmart_reason",
     "heatsmart_projected_kw",
     "heatsmart_month_peak_kw",
-    "heatsmart_shed_count"
+    "heatsmart_shed_count",
+    "heatsmart_savings_today_kwh",
+    "heatsmart_people_home",
+    "heatsmart_house_level",
+    "alarm_generic"
   ],
   "capabilitiesOptions": {
+    "alarm_generic": {
+      "title": {
+        "en": "Problem",
+        "no": "Problem",
+        "nl": "Probleem"
+      }
+    },
     "heatsmart_state": {
       "title": {
         "en": "House",

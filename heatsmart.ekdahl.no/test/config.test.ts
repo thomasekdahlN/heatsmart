@@ -51,18 +51,45 @@ describe('config', () => {
     expect(sanitizeConfig({ price: { defaultsVersion: 2, otherChargesNok: 0 } }).price.otherChargesNok).toBe(0); // saved as 0 on purpose
   });
 
-  it('uses one temperature each for away (17) and holiday (12), and converts old hourly settings once', () => {
+  it('has three away levels, in degrees below the Home calendar: -1, -2 and -4', () => {
     const z = sanitizeConfig({ zones: [{ id: 'a' }] }).zones[0];
-    expect(z.setpoints.away).toBe(17);
-    expect(z.setpoints.holiday).toBe(12);
+    expect(z.setpoints).toMatchObject({ away: -1, trip: -2, holiday: -4 });
+    expect(z.setpointsVersion).toBe(3);
     expect(z.setpoints.calendars[0].temps).toHaveLength(24);
-    const hourly = (away: number, holiday: number, version?: number) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: version, setpoints: { home: Array(24).fill(21), away: Array(24).fill(away), holiday: Array(24).fill(holiday) } }] }).zones[0];
-    expect(hourly(18, 14).setpoints).toMatchObject({ away: 17, holiday: 12 }); // untouched old defaults
-    expect(hourly(16, 14).setpoints).toMatchObject({ away: 16, holiday: 12 }); // a deliberate choice is kept
-    expect(hourly(18, 14, 2).setpoints).toMatchObject({ away: 18, holiday: 14 }); // already migrated settings
-    const uneven = sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 2, setpoints: { home: Array(24).fill(21), away: [...Array(20).fill(16), ...Array(4).fill(19)], holiday: 13 } }] }).zones[0];
-    expect(uneven.setpoints.away).toBe(16); // the usual value of the old hourly list
-    expect(uneven.setpoints.holiday).toBe(13);
+    expect(sanitizeConfig({}).presence).toMatchObject({ defaultsVersion: 3, awayDelayHours: 0.25, tripAfterHours: 12, holidayAfterHours: 36 });
+  });
+
+  it('keeps the away levels once they are relative, and never lets one raise the temperature', () => {
+    const levels = (setpoints: object) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 3, setpoints }] }).zones[0].setpoints;
+    expect(levels({ away: -0.5, trip: -3, holiday: -6.5 })).toMatchObject({ away: -0.5, trip: -3, holiday: -6.5 });
+    expect(levels({ away: 2, trip: 99, holiday: 'x' })).toMatchObject({ away: -2, trip: -15, holiday: -4 }); // a plus is read as a minus, the rest is limited
+    expect(levels({ away: -1 })).toMatchObject({ away: -1, trip: -2, holiday: -4 }); // a missing level has its default
+  });
+
+  it('converts absolute away and holiday temperatures to degrees below the Home calendar, once', () => {
+    const old = (setpoints: object, version?: number) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: version, setpoints }] }).zones[0].setpoints;
+    // Home 21 all week: away 17 is -4, holiday 12 is -9, and the new trip level gets the middle
+    expect(old({ home: Array(24).fill(21), away: 17, holiday: 12 }, 2)).toMatchObject({ away: -4, trip: -6.5, holiday: -9 });
+    // measured against the weekly average of the calendars: 19 at night and 21 by day on weekdays and 22 at the weekend is 20.9 on average
+    const calendars = [{ id: 'weekdays', days: [1, 2, 3, 4, 5], temps: Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19)) }, { id: 'weekend', days: [6, 0], temps: Array(24).fill(22) }];
+    expect(old({ calendars, away: 18, holiday: 15 }, 2)).toMatchObject({ away: -3, trip: -4.5, holiday: -6 });
+    // a room that was kept warmer than the Home calendar while away cannot go above it
+    expect(old({ home: Array(24).fill(18), away: 20, holiday: 12 }, 2)).toMatchObject({ away: 0, holiday: -6 });
+    // old hourly lists and the first defaults (18 and 14) go through the same way: untouched defaults to 17 and 12 first
+    expect(old({ home: Array(24).fill(21), away: Array(24).fill(18), holiday: Array(24).fill(14) })).toMatchObject({ away: -4, holiday: -9 });
+    expect(old({ home: Array(24).fill(21), away: Array(24).fill(16), holiday: 13 }, 2)).toMatchObject({ away: -5, holiday: -8 });
+    // converting twice changes nothing: the saved settings carry version 3
+    const once = sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 2, setpoints: { home: Array(24).fill(21), away: 17, holiday: 12 } }] });
+    expect(sanitizeConfig(once).zones[0].setpoints).toEqual(once.zones[0].setpoints);
+  });
+
+  it('moves the old holiday time to the trip level and begins holiday later', () => {
+    const presence = (p: object) => sanitizeConfig({ presence: p }).presence;
+    expect(presence({ defaultsVersion: 2, holidayAfterHours: 12 })).toMatchObject({ tripAfterHours: 12, holidayAfterHours: 36, defaultsVersion: 3 });
+    expect(presence({ defaultsVersion: 2, holidayAfterHours: 24 })).toMatchObject({ tripAfterHours: 24, holidayAfterHours: 72 });
+    expect(presence({ holidayAfterHours: 6 })).toMatchObject({ tripAfterHours: 6, holidayAfterHours: 36 });
+    expect(presence({ defaultsVersion: 3, tripAfterHours: 8, holidayAfterHours: 48 })).toMatchObject({ tripAfterHours: 8, holidayAfterHours: 48 });
+    expect(presence({ defaultsVersion: 3, tripAfterHours: 30, holidayAfterHours: 10 })).toMatchObject({ tripAfterHours: 30, holidayAfterHours: 30 }); // holiday never before the trip level
   });
 
   it('counts manual changes in hours (4 h by default) and converts older settings that used minutes', () => {

@@ -15,31 +15,35 @@ import { discover } from './director/discovery';
 import { CsvFile, ExportService } from './director/exports';
 import { HeaterController } from './director/heaters';
 import { DeviceReconciler } from './director/reconcile';
+import { Notifier, Problem } from './notify';
 import { PresenceTracker } from './director/presence';
 import { RoomManager, SavedZone } from './director/rooms';
-import { DirectorEvent, HouseSink, HouseSnapshot, RoomSink, ZoneSnapshot } from './director/snapshots';
+import { DirectorEvent, HouseSink, HouseSnapshot, ZoneSnapshot } from './director/snapshots';
 import { Timers, withTimeout } from './director/timeout';
 import { DeviceGateway } from './gateway/DeviceGateway';
 import { t } from './i18n';
 import { renderReason } from './Reasons';
 import { ForcedHouse, PersonRuntime } from './presence/PresenceModel';
+import { arrivalAppliesTo, heldByArrival } from './arrival';
 import { computeStays, nextArrival } from './presence/schedule';
 import { SolarService, SolarStatus } from './solar/SolarService';
 import { HeaterRuntime } from './waterHeater';
-import { formatAgoCompact, isoWeek, localParts } from './time';
-import { Config, Lang, Mode, ZoneConfig, ZoneModeChoice } from './types';
+import { formatAgoCompact, formatWhen, isoWeek, localParts } from './time';
+import { Config, Lang, Mode, ZoneModeChoice } from './types';
 
 interface Store {
   get(key: string): unknown;
   set(key: string, value: unknown): void;
 }
 
-export type { DirectorEvent, HouseSink, HouseSnapshot, RoomSink, ZoneSnapshot, Timers };
+export type { DirectorEvent, HouseSink, HouseSnapshot, ZoneSnapshot, Timers };
 
 interface PersistedRuntime {
   persons: Record<string, PersonRuntime>;
   manualPresence: Record<string, boolean>;
   forced: ForcedHouse | null;
+  expectedArrival: number | null;
+  expectedArrivalPerson: string | null;
   zones: Record<string, SavedZone>;
   actuator: SetpointWriterRuntime;
   heaters: Record<string, HeaterRuntime>;
@@ -60,6 +64,8 @@ export interface DirectorDeps {
   getLang: () => Lang;
   log: (msg: string) => void;
   emit?: (e: DirectorEvent) => void;
+  /** a message for the Homey timeline (the notifications of the Homey app) */
+  notify?: (text: string) => void;
   now?: () => number;
 }
 
@@ -98,6 +104,8 @@ export class Director {
   private interval: any = null;
   private guardInterval: any = null;
   private guard: CapacityGuard;
+  private notifier: Notifier;
+  private problemList: Problem[] = [];
   private ledger: SavingsLedger;
   private lastSavingsAt = 0;
   private lastLedgerSave = 0;
@@ -127,6 +135,8 @@ export class Director {
       persons: raw.persons ?? {},
       manualPresence: raw.manualPresence ?? {},
       forced: raw.forced ?? null,
+      expectedArrival: typeof raw.expectedArrival === 'number' && Number.isFinite(raw.expectedArrival) ? raw.expectedArrival : null,
+      expectedArrivalPerson: typeof raw.expectedArrivalPerson === 'string' ? raw.expectedArrivalPerson : null,
       zones: raw.zones ?? {},
       // the saved key keeps its old name "actuator" so that stored original setpoints survive the rename
       actuator: { originals: raw.actuator?.originals ?? {}, lastWrite: raw.actuator?.lastWrite ?? {} },
@@ -145,7 +155,7 @@ export class Director {
         this.rooms.forget(ids);
       },
     });
-    this.presence = new PresenceTracker({ gateway: deps.gateway, getConfig: () => this.config, getTimezone: deps.getTimezone, runtime: this.rt, emit: (e) => deps.emit?.(e) });
+    this.presence = new PresenceTracker({ gateway: deps.gateway, getConfig: () => this.config, getTimezone: deps.getTimezone, runtime: this.rt, emit: (e) => this.emit(e) });
     this.rooms = new RoomManager({
       gateway: deps.gateway,
       climate: deps.climate,
@@ -162,7 +172,7 @@ export class Director {
       getLang: deps.getLang,
       getTimezone: deps.getTimezone,
       log: deps.log,
-      emit: (e) => deps.emit?.(e),
+      emit: (e) => this.emit(e),
       requestTick: (ms) => this.requestTick(ms),
     });
     this.heaters = new HeaterController({
@@ -194,9 +204,26 @@ export class Director {
         this.requestTick(0);
       },
       emit: (e) => {
-        deps.emit?.({ type: 'capacity', event: e });
+        this.emit({ type: 'capacity', event: e });
       },
     });
+    this.notifier = new Notifier({
+      send: (text) => this.deps.notify?.(text),
+      getSettings: () => this.config.notifications,
+      getLang: deps.getLang,
+      getTimezone: deps.getTimezone,
+    });
+  }
+
+  /** Every event goes through here: the notifier hears of the ones that may deserve a message, then the app gets it (flow triggers). */
+  private emit(e: DirectorEvent): void {
+    try {
+      if (e.type === 'capacity' && e.event.type === 'sheddingStarted') this.notifier.shedStarted(e.event.projectedKw, e.event.limitKw, this.now());
+      else if (e.type === 'preheatStarted') this.notifier.preheatStarted(e.zone, e.time, this.presence.expectedArrival !== null && this.presence.expectedArrival > this.now() ? this.presence.expectedArrival : null);
+    } catch (err) {
+      this.deps.log(`[director] notification failed: ${(err as Error).message}`);
+    }
+    this.deps.emit?.(e);
   }
 
   private now(): number {
@@ -319,17 +346,6 @@ export class Director {
     return this.config;
   }
 
-  /** Creates a default zone config for a Homey zone (called when a room device is added). */
-  async ensureZone(zoneId: string): Promise<ZoneConfig | null> {
-    const existing = this.config.zones.find((z) => z.id === zoneId);
-    if (existing) return existing;
-    const zone = this.reconciler.createZone(zoneId);
-    if (!zone) return null;
-    this.syncSubscriptions();
-    this.requestTick(200);
-    return zone;
-  }
-
   /** Refreshes the device/zone cache (used before showing pick-lists). */
   async refreshDevices(maxAgeMs = 0): Promise<void> {
     if (maxAgeMs > 0 && this.now() - this.lastRefresh < maxAgeMs) return;
@@ -380,30 +396,35 @@ export class Director {
     return this.rooms.setArrival(zoneId, at);
   }
 
-  // ───────────────────────── devices (wrapper sinks) ─────────────────────────
+  /** Flow action, widget and settings page: the people will be home at this time (ms), or null to forget it. The rooms that follow the house preheat for it, and the rooms of the person who is coming, when one is named (`arrivalAppliesTo`). Returns false for a person who does not exist. */
+  setExpectedArrival(at: number | null, personId: string | null = null): boolean {
+    // a person who is not in the settings cannot be coming
+    if (at !== null && personId !== null && !this.config.persons.some((p) => p.id === personId)) return false;
+    this.presence.setExpectedArrival(at, personId);
+    if (at !== null) {
+      const person = personId === null ? null : this.config.persons.find((p) => p.id === personId)?.name ?? null;
+      this.emit({ type: 'arrivalSet', at, personId, person, text: formatWhen(at, this.now(), this.deps.getTimezone()) });
+    }
+    this.requestTick(0);
+    return true;
+  }
 
-  registerRoomDevice(zoneId: string, sink: RoomSink): void {
-    this.rooms.registerDevice(zoneId, sink);
+  getExpectedArrivalPerson(): string | null {
+    return this.presence.expectedArrivalPerson;
   }
-  unregisterRoomDevice(zoneId: string): void {
-    this.rooms.unregisterDevice(zoneId);
+
+  getExpectedArrival(): number | null {
+    return this.presence.expectedArrival;
   }
+
+  // ───────────────────────── the house device ─────────────────────────
+
   registerHouseDevice(sink: HouseSink): void {
     this.houseSink = sink;
     sink.update(this.houseSnapshot());
   }
   unregisterHouseDevice(): void {
     this.houseSink = null;
-  }
-
-  /** Called when the user deletes a room device: hands the thermostats back. */
-  async removeZone(zoneId: string): Promise<void> {
-    const zone = this.config.zones.find((z) => z.id === zoneId);
-    if (!zone) return;
-    await this.rooms.release(zone);
-    this.cfg.update((c) => ({ ...c, zones: c.zones.filter((z) => z.id !== zoneId) }));
-    this.rooms.remove(zoneId);
-    this.syncSubscriptions();
   }
 
   // ───────────────────────── status ─────────────────────────
@@ -500,6 +521,12 @@ export class Director {
     return this.rooms.snapshot(zoneId);
   }
 
+  /** The house is on Holiday because an arrival date has been given. */
+  private houseHeldByArrival(): boolean {
+    const at = this.presence.expectedArrival;
+    return at !== null && at > this.now() && this.presence.house.mode === 'holiday' && this.presence.house.source === 'persons' && this.presence.persons.some((p) => p.countsForHouse && p.byArrival);
+  }
+
   private houseSnapshot(): HouseSnapshot {
     const lang = this.lang();
     return {
@@ -507,11 +534,17 @@ export class Director {
       since: this.presence.house.since,
       source: this.presence.house.source,
       forced: this.presence.house.source === 'forced',
-      reason: renderReason(lang, { code: 'rule.house', params: { mode: this.presence.house.mode, source: this.presence.house.source, since: this.presence.house.since > 0 ? formatAgoCompact(this.now() - this.presence.house.since, lang) : '–' } }, false),
+      reason: this.houseHeldByArrival() ? renderReason(lang, { code: 'rule.arrival', params: { time: formatWhen(this.presence.expectedArrival as number, this.now(), this.deps.getTimezone()) } }, false) : renderReason(lang, { code: 'rule.house', params: { mode: this.presence.house.mode, source: this.presence.house.source, since: this.presence.house.since > 0 ? formatAgoCompact(this.now() - this.presence.house.since, lang) : '–' } }, false),
       persons: this.presence.persons.map((p) => ({ id: p.id, name: p.name, state: p.state, since: p.since, present: p.present, leftAt: p.leftAt, unresolved: !!p.unresolved })),
       projectedKw: this.guard.getSnapshot().projectedKw,
       monthPeakKw: this.guard.getSnapshot().monthPeakWithCurrentKw,
       shedCount: this.guard.getSnapshot().shedRooms.length,
+      peopleHome: this.presence.persons.filter((p) => !p.unresolved && (p.present === true || p.state === 'home')).length,
+      houseLevel: { home: 0, away: 1, trip: 2, holiday: 3 }[this.presence.house.mode],
+      problem: this.notifier.deviceProblem(this.problemList, this.now()),
+      savingsTodayKwh: this.ledger.summary(this.now(), this.deps.getTimezone()).today.kwh,
+      expectedArrival: this.presence.expectedArrival,
+      expectedArrivalPerson: this.presence.expectedArrivalPerson,
     };
   }
 
@@ -553,7 +586,9 @@ export class Director {
       this.rooms.beginRound();
       for (const zone of this.config.zones) {
         if (this.stopped) break;
-        const p = await this.rooms.evaluate(zone, now, arrivals);
+        const expected = this.presence.expectedArrival;
+        const hold = expected !== null && expected > now && heldByArrival(zone.rule, this.presence.persons) ? expected : null;
+        const p = await this.rooms.evaluate(zone, now, arrivals, expected !== null && arrivalAppliesTo(zone.rule, this.presence.expectedArrivalPerson) ? expected : null, hold);
         if (p !== null && (pending === null || p < pending)) pending = p;
       }
       if (this.stopped) {
@@ -562,6 +597,8 @@ export class Director {
       }
       this.evaluated = true;
       await this.rooms.settleWrites();
+      this.problemList = this.rooms.getProblems();
+      this.notifier.problems(this.problemList, now);
       this.accumulateSavings(now);
       this.deps.learning.saveIfDue();
       if (now - this.lastLedgerSave > 10 * MIN) {

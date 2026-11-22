@@ -1,5 +1,4 @@
-import { defaultZone } from '../config';
-import { isHeatSmartDevice, isThermostatCandidate, suggestContactKind, suggestHeatingType } from '../adapters/thermostat';
+import { isHeatSmartDevice, isThermostatCandidate, suggestContactKind } from '../adapters/thermostat';
 import { DeviceGateway, DeviceInfo } from '../gateway/DeviceGateway';
 import { Config, ContactRef, ZoneConfig } from '../types';
 
@@ -134,30 +133,5 @@ export class DeviceReconciler {
     if (kept.length === config.zones.length) return;
     this.d.onZonesDropped(config.zones.filter((z) => !kept.includes(z)).map((z) => z.id));
     this.d.setConfig({ ...config, zones: kept });
-  }
-
-  /**
-   * A new room for a Homey zone that has a thermostat, with its sensors suggested from the names, added to the
-   * configuration. Null when the zone does not exist or has no thermostat.
-   */
-  createZone(zoneId: string): ZoneConfig | null {
-    const gw = this.d.gateway;
-    const info = gw.getZones().find((z) => z.id === zoneId);
-    if (!info) return null;
-    const tree = new Set(gw.zoneTree(zoneId));
-    const devs = gw.getDevices().filter((dev) => tree.has(dev.zoneId) && !isHeatSmartDevice(dev.driverId, dev.capabilities));
-    // a thermostat belongs to the Homey zone it is placed in, never to that zone's parents
-    const thermostats = devs.filter((dev) => dev.zoneId === zoneId && isThermostatCandidate(dev.class, dev.capabilities));
-    if (thermostats.length === 0) return null; // no thermostat, no room
-    const zone = defaultZone(zoneId, info.name, suggestHeatingType(thermostats[0].capabilities));
-    zone.thermostats = thermostats.map((dev) => ({ deviceId: dev.id, enabled: true }));
-    zone.contacts = devs
-      .filter((dev) => dev.capabilities.includes('alarm_contact'))
-      .map((dev) => ({ deviceId: dev.id, kind: suggestContactKind(dev.name) }))
-      .filter((c): c is { deviceId: string; kind: NonNullable<typeof c.kind> } => c.kind !== null && c.kind !== 'interiorDoor');
-    zone.motionDeviceIds = devs.filter((dev) => dev.capabilities.includes('alarm_motion')).map((dev) => dev.id);
-    const config = this.d.getConfig();
-    this.d.setConfig({ ...config, zones: [...config.zones, zone] });
-    return zone;
   }
 }

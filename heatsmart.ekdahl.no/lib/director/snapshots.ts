@@ -33,11 +33,19 @@ export interface HouseSnapshot {
   projectedKw: number | null;
   monthPeakKw: number;
   shedCount: number;
+  /** estimated electricity saved today by holding the rooms lower than Home (kWh) */
+  savingsTodayKwh: number;
+  /** a thermostat or a sensor has not been working for a while (the alarm of the house device) */
+  problem: boolean;
+  /** how many of the people are home right now, and the house mode as a number for Insights (0 home, 1 away, 2 trip, 3 holiday) */
+  peopleHome: number;
+  houseLevel: number;
+  /** when somebody has said they will be home (ms), or null */
+  expectedArrival: number | null;
+  /** who is coming (a person id), or null when it is not said */
+  expectedArrivalPerson: string | null;
 }
 
-export interface RoomSink {
-  update(s: ZoneSnapshot): void;
-}
 export interface HouseSink {
   update(h: HouseSnapshot): void;
 }
@@ -46,4 +54,10 @@ export type DirectorEvent =
   | { type: 'capacity'; event: CapacityEvent }
   | { type: 'houseModeChanged'; mode: Mode; previous: Mode }
   | { type: 'zoneStateChanged'; zoneId: string; zone: string; state: ZoneState; target: number; reason: string }
-  | { type: 'solar'; status: 'down' | 'up'; error: string | null };
+  | { type: 'solar'; status: 'down' | 'up'; error: string | null }
+  /** a room has begun to preheat; `time` is when it is to be warm (as text, in the Homey time zone) */
+  | { type: 'preheatStarted'; zoneId: string; zone: string; target: number; time: string }
+  /** somebody gave the time they will be home (`personId` null: the house); `at` in ms */
+  | { type: 'arrivalSet'; at: number; personId: string | null; person: string | null; text: string }
+  /** somebody came home or left; `peopleHome` is how many are home afterwards */
+  | { type: 'personHomeChanged'; person: string; home: boolean; peopleHome: number };

@@ -1,0 +1,15 @@
+{
+  "type": "number",
+  "title": {
+    "en": "House level (0 home, 1 away, 2 trip, 3 holiday)",
+    "no": "Husnivå (0 hjemme, 1 borte, 2 reise, 3 ferie)",
+    "nl": "Huisniveau (0 thuis, 1 weg, 2 reis, 3 vakantie)"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": null,
+  "insights": true,
+  "decimals": 0,
+  "min": 0,
+  "max": 3
+}

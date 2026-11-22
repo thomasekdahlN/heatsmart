@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "no.ekdahl.heatsmart",
-  "version": "1.1.2",
+  "version": "1.8.3",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -59,6 +59,10 @@
     "setHouseMode": {
       "method": "POST",
       "path": "/house-mode"
+    },
+    "setArrival": {
+      "method": "POST",
+      "path": "/arrival"
     },
     "getStays": {
       "method": "POST",
@@ -138,6 +142,54 @@
   },
   "flow": {
     "triggers": [
+      {
+        "title": {
+          "en": "A time for coming home was set",
+          "no": "Et tidspunkt for hjemkomst ble satt",
+          "nl": "Een tijd voor thuiskomst is ingesteld"
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Home at",
+              "no": "Hjemme",
+              "nl": "Thuis om"
+            },
+            "example": {
+              "en": "Fri 20 Dec, 18:00",
+              "no": "fre. 20. des., 18:00",
+              "nl": "vr 20 dec, 18:00"
+            }
+          },
+          {
+            "name": "person",
+            "type": "string",
+            "title": {
+              "en": "Who (empty: the house)",
+              "no": "Hvem (tomt: huset)",
+              "nl": "Wie (leeg: het huis)"
+            },
+            "example": {
+              "en": "Pat",
+              "no": "Pat",
+              "nl": "Pat"
+            }
+          },
+          {
+            "name": "hours",
+            "type": "number",
+            "title": {
+              "en": "Hours until then",
+              "no": "Timer til da",
+              "nl": "Uren tot dan"
+            },
+            "example": 26
+          }
+        ],
+        "id": "arrival_set"
+      },
       {
         "title": {
           "en": "Heating alone cannot keep under the power limit",
@@ -291,6 +343,144 @@
       },
       {
         "title": {
+          "en": "Someone came home",
+          "no": "Noen kom hjem",
+          "nl": "Iemand is thuisgekomen"
+        },
+        "tokens": [
+          {
+            "name": "person",
+            "type": "string",
+            "title": {
+              "en": "Person",
+              "no": "Person",
+              "nl": "Persoon"
+            },
+            "example": {
+              "en": "Pat",
+              "no": "Pat",
+              "nl": "Pat"
+            }
+          },
+          {
+            "name": "people_home",
+            "type": "number",
+            "title": {
+              "en": "People home now",
+              "no": "Hjemme nå",
+              "nl": "Nu thuis"
+            },
+            "example": 1
+          }
+        ],
+        "id": "person_came_home"
+      },
+      {
+        "title": {
+          "en": "Someone left",
+          "no": "Noen dro",
+          "nl": "Iemand is vertrokken"
+        },
+        "tokens": [
+          {
+            "name": "person",
+            "type": "string",
+            "title": {
+              "en": "Person",
+              "no": "Person",
+              "nl": "Persoon"
+            },
+            "example": {
+              "en": "Pat",
+              "no": "Pat",
+              "nl": "Pat"
+            }
+          },
+          {
+            "name": "people_home",
+            "type": "number",
+            "title": {
+              "en": "People home now",
+              "no": "Hjemme nå",
+              "nl": "Nu thuis"
+            },
+            "example": 1
+          }
+        ],
+        "hint": {
+          "en": "The token People home is 0 when the last one left.",
+          "no": "Token «Hjemme nå» er 0 når den siste dro.",
+          "nl": "De token Nu thuis is 0 wanneer de laatste vertrok."
+        },
+        "id": "person_left"
+      },
+      {
+        "title": {
+          "en": "A room starts to preheat",
+          "no": "Et rom begynner å forvarme",
+          "nl": "Een kamer begint voor te verwarmen"
+        },
+        "titleFormatted": {
+          "en": "[[zone]] starts to preheat",
+          "no": "[[zone]] begynner å forvarme",
+          "nl": "[[zone]] begint voor te verwarmen"
+        },
+        "args": [
+          {
+            "type": "autocomplete",
+            "name": "zone",
+            "required": false,
+            "placeholder": {
+              "en": "Any room",
+              "no": "Hvilket som helst rom",
+              "nl": "Elke kamer"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "name": "zone",
+            "type": "string",
+            "title": {
+              "en": "Room",
+              "no": "Rom",
+              "nl": "Kamer"
+            },
+            "example": {
+              "en": "Livingroom",
+              "no": "Stue",
+              "nl": "Woonkamer"
+            }
+          },
+          {
+            "name": "target",
+            "type": "number",
+            "title": {
+              "en": "Target temperature",
+              "no": "Måltemperatur",
+              "nl": "Doeltemperatuur"
+            },
+            "example": 21
+          },
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Warm at",
+              "no": "Varmt kl.",
+              "nl": "Warm om"
+            },
+            "example": {
+              "en": "18:00",
+              "no": "18:00",
+              "nl": "18:00"
+            }
+          }
+        ],
+        "id": "preheat_started"
+      },
+      {
+        "title": {
           "en": "A room changed state or target",
           "no": "Et rom endret status eller måltemperatur",
           "nl": "Een kamer veranderde van status of doel"
@@ -371,6 +561,24 @@
     "conditions": [
       {
         "title": {
+          "en": "An arrival is expected",
+          "no": "En ankomst er ventet",
+          "nl": "Er wordt een aankomst verwacht"
+        },
+        "titleFormatted": {
+          "en": "An arrival !{{is|is not}} expected",
+          "no": "En ankomst !{{er|er ikke}} ventet",
+          "nl": "Er !{{wordt|wordt geen}} aankomst verwacht"
+        },
+        "hint": {
+          "en": "True when a time has been given with \"I am home\" and it is still ahead.",
+          "no": "Sann når et tidspunkt er satt med «Jeg er hjemme» og det fortsatt ligger fram i tid.",
+          "nl": "Waar wanneer met \"Ik ben thuis\" een tijdstip is opgegeven dat nog moet komen."
+        },
+        "id": "arrival_expected"
+      },
+      {
+        "title": {
           "en": "Rooms are lowered to save power",
           "no": "Rom senkes for å spare effekt",
           "nl": "Kamers worden verlaagd om vermogen te besparen"
@@ -412,6 +620,14 @@
                   "en": "away",
                   "no": "borte",
                   "nl": "weg"
+                }
+              },
+              {
+                "id": "trip",
+                "label": {
+                  "en": "trip",
+                  "no": "reise",
+                  "nl": "reis"
                 }
               },
               {
@@ -470,6 +686,14 @@
                   "en": "away",
                   "no": "borte",
                   "nl": "weg"
+                }
+              },
+              {
+                "id": "trip",
+                "label": {
+                  "en": "trip",
+                  "no": "reise",
+                  "nl": "reis"
                 }
               },
               {
@@ -574,6 +798,14 @@
                   "en": "away",
                   "no": "borte",
                   "nl": "weg"
+                }
+              },
+              {
+                "id": "trip",
+                "label": {
+                  "en": "trip",
+                  "no": "reise",
+                  "nl": "reis"
                 }
               },
               {
@@ -684,6 +916,14 @@
                 }
               },
               {
+                "id": "trip",
+                "label": {
+                  "en": "trip",
+                  "no": "reise",
+                  "nl": "reis"
+                }
+              },
+              {
                 "id": "holiday",
                 "label": {
                   "en": "holiday",
@@ -706,6 +946,96 @@
       }
     ],
     "actions": [
+      {
+        "title": {
+          "en": "Set the time I am home",
+          "no": "Sett tidspunktet jeg er hjemme",
+          "nl": "Stel het tijdstip in waarop ik thuis ben"
+        },
+        "titleFormatted": {
+          "en": "I am home on [[date]] at [[time]] [[person]]",
+          "no": "Jeg er hjemme [[date]] kl. [[time]] [[person]]",
+          "nl": "Ik ben thuis op [[date]] om [[time]] [[person]]"
+        },
+        "hint": {
+          "en": "Every room that is set back preheats so that it is warm at that time. Forgotten when someone comes home, or 2 hours after the time. Without a person the rooms that follow the house preheat; name who is coming and the rooms of that person do too. Rooms for at least N people and motion rooms are left out.",
+          "no": "Alle rom som er senket forvarmes så de er varme til det tidspunktet. Glemmes når noen kommer hjem, eller 2 timer etter tidspunktet. Uten person forvarmes rommene som følger huset; oppgi hvem som kommer, så forvarmes den personens rom også. Rom for minst N personer og bevegelsesrom holdes utenfor.",
+          "nl": "Elke kamer die is teruggezet, wordt voorverwarmd zodat ze op dat moment warm is. Vergeten zodra iemand thuiskomt, of 2 uur na het tijdstip. Zonder persoon worden de kamers voorverwarmd die het huis volgen; geef op wie er komt, dan ook de kamers van die persoon. Kamers voor minstens N personen en bewegingskamers blijven erbuiten."
+        },
+        "args": [
+          {
+            "type": "date",
+            "name": "date"
+          },
+          {
+            "type": "time",
+            "name": "time"
+          },
+          {
+            "type": "autocomplete",
+            "name": "person",
+            "required": false,
+            "placeholder": {
+              "en": "Who (optional)",
+              "no": "Hvem (valgfritt)",
+              "nl": "Wie (optioneel)"
+            }
+          }
+        ],
+        "id": "arrive_at"
+      },
+      {
+        "title": {
+          "en": "Forget the expected arrival",
+          "no": "Glem den ventede ankomsten",
+          "nl": "Vergeet de verwachte aankomst"
+        },
+        "hint": {
+          "en": "Clears the time given with \"I am home\". The rooms then wait for the people to come home as usual.",
+          "no": "Fjerner tidspunktet satt med «Jeg er hjemme». Rommene venter da på at folk kommer hjem som vanlig.",
+          "nl": "Wist het tijdstip dat met \"Ik ben thuis\" is opgegeven. De kamers wachten dan zoals gewoonlijk tot de mensen thuiskomen."
+        },
+        "id": "arrive_clear"
+      },
+      {
+        "title": {
+          "en": "Set the time I am home from text",
+          "no": "Sett tidspunktet jeg er hjemme fra tekst",
+          "nl": "Stel het tijdstip in waarop ik thuis ben vanuit tekst"
+        },
+        "titleFormatted": {
+          "en": "I am home [[when]] [[person]]",
+          "no": "Jeg er hjemme [[when]] [[person]]",
+          "nl": "Ik ben thuis [[when]] [[person]]"
+        },
+        "hint": {
+          "en": "Reads text such as 18:00, fri 18:00, tomorrow 7:00, 20.12 18:00, 2026-12-20 18:00 or in 3 days. Drop a token here, for example the answer from Ask a question or the start time of a calendar event. A date without a time means 12:00. Without a person the rooms that follow the house preheat; name who is coming and the rooms of that person do too. Rooms for at least N people and motion rooms are left out.",
+          "no": "Leser tekst som 18:00, fre 18:00, i morgen 7:00, 20.12 18:00, 2026-12-20 18:00 eller om 3 dager. Slipp en token her, for eksempel svaret fra Still et spørsmål eller starttidspunktet til en kalenderhendelse. En dato uten klokkeslett betyr kl. 12:00. Uten person forvarmes rommene som følger huset; oppgi hvem som kommer, så forvarmes den personens rom også. Rom for minst N personer og bevegelsesrom holdes utenfor.",
+          "nl": "Leest tekst zoals 18:00, vr 18:00, morgen 7:00, 20.12 18:00, 2026-12-20 18:00 of over 3 dagen. Sleep hier een token in, bijvoorbeeld het antwoord van Stel een vraag of de starttijd van een agenda-item. Een datum zonder tijd betekent 12:00. Zonder persoon worden de kamers voorverwarmd die het huis volgen; geef op wie er komt, dan ook de kamers van die persoon. Kamers voor minstens N personen en bewegingskamers blijven erbuiten."
+        },
+        "args": [
+          {
+            "type": "text",
+            "name": "when",
+            "placeholder": {
+              "en": "Fri 18:00",
+              "no": "Fre 18:00",
+              "nl": "Vr 18:00"
+            }
+          },
+          {
+            "type": "autocomplete",
+            "name": "person",
+            "required": false,
+            "placeholder": {
+              "en": "Who (optional)",
+              "no": "Hvem (valgfritt)",
+              "nl": "Wie (optioneel)"
+            }
+          }
+        ],
+        "id": "arrive_text"
+      },
       {
         "title": {
           "en": "Preheat a room for an arrival",
@@ -783,9 +1113,9 @@
           "nl": "Stel het huis in op [[mode]] gedurende [[hours]] uur"
         },
         "hint": {
-          "en": "Auto lets HeatSmart decide from the people again. Hours 0 means the default duration. Home lasts for the default duration; away and holiday last until changed.",
-          "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Timer 0 betyr standard varighet. Hjemme varer standard tid; borte og ferie varer til de endres.",
-          "nl": "Auto laat HeatSmart weer beslissen op basis van de personen. Uren 0 betekent de standaardduur. Thuis duurt de standaardduur; weg en vakantie duren tot ze worden gewijzigd."
+          "en": "Auto lets HeatSmart decide from the people again. Hours 0 means the default duration. Home lasts for the default duration; away, trip and holiday last until changed.",
+          "no": "Auto lar HeatSmart avgjøre ut fra personene igjen. Timer 0 betyr standard varighet. Hjemme varer standard tid; borte, reise og ferie varer til de endres.",
+          "nl": "Auto laat HeatSmart weer beslissen op basis van de personen. Uren 0 betekent de standaardduur. Thuis duurt de standaardduur; weg, reis en vakantie duren tot ze worden gewijzigd."
         },
         "args": [
           {
@@ -814,6 +1144,14 @@
                   "en": "away",
                   "no": "borte",
                   "nl": "weg"
+                }
+              },
+              {
+                "id": "trip",
+                "label": {
+                  "en": "trip",
+                  "no": "reise",
+                  "nl": "reis"
                 }
               },
               {
@@ -942,6 +1280,14 @@
                 }
               },
               {
+                "id": "trip",
+                "label": {
+                  "en": "trip",
+                  "no": "reise",
+                  "nl": "reis"
+                }
+              },
+              {
                 "id": "holiday",
                 "label": {
                   "en": "holiday",
@@ -973,9 +1319,9 @@
           }
         ],
         "hint": {
-          "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Holiday/Boost last for the hours given. Hours 0 means the default set under Setup.",
-          "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Ferie/Boost varer i antall timer du oppgir. Timer 0 betyr standard fra Oppsett.",
-          "nl": "Kies een kamer, of Alle kamers. Auto laat de kamer weer haar aanwezigheidsregel volgen. Thuis/Weg/Vakantie/Boost duren het opgegeven aantal uren. Uren 0 betekent de standaardwaarde uit Instellingen."
+          "en": "Pick a room, or All rooms. Auto lets the room follow its presence rule again. Home/Away/Trip/Holiday/Boost last for the hours given. Hours 0 means the default set under Setup.",
+          "no": "Velg et rom, eller Alle rom. Auto lar rommet følge tilstedeværelsesregelen igjen. Hjemme/Borte/Reise/Ferie/Boost varer i antall timer du oppgir. Timer 0 betyr standard fra Oppsett.",
+          "nl": "Kies een kamer, of Alle kamers. Auto laat de kamer weer haar aanwezigheidsregel volgen. Thuis/Weg/Reis/Vakantie/Boost duren het opgegeven aantal uren. Uren 0 betekent de standaardwaarde uit Instellingen."
         },
         "id": "set_zone_mode"
       }
@@ -999,9 +1345,20 @@
         "heatsmart_reason",
         "heatsmart_projected_kw",
         "heatsmart_month_peak_kw",
-        "heatsmart_shed_count"
+        "heatsmart_shed_count",
+        "heatsmart_savings_today_kwh",
+        "heatsmart_people_home",
+        "heatsmart_house_level",
+        "alarm_generic"
       ],
       "capabilitiesOptions": {
+        "alarm_generic": {
+          "title": {
+            "en": "Problem",
+            "no": "Problem",
+            "nl": "Probleem"
+          }
+        },
         "heatsmart_state": {
           "title": {
             "en": "House",
@@ -1029,54 +1386,89 @@
         }
       ],
       "id": "house"
-    },
-    {
-      "name": {
-        "en": "Room",
-        "no": "Rom",
-        "nl": "Kamer"
-      },
-      "class": "thermostat",
-      "platforms": [
-        "local"
-      ],
-      "connectivity": [],
-      "capabilities": [
-        "target_temperature",
-        "measure_temperature",
-        "heatsmart_mode",
-        "heatsmart_state",
-        "heatsmart_reason"
-      ],
-      "capabilitiesOptions": {
-        "target_temperature": {
-          "min": 5,
-          "max": 30,
-          "step": 0.5
-        }
-      },
-      "images": {
-        "small": "/drivers/room/assets/images/small.png",
-        "large": "/drivers/room/assets/images/large.png",
-        "xlarge": "/drivers/room/assets/images/xlarge.png"
-      },
-      "pair": [
-        {
-          "id": "list_devices",
-          "template": "list_devices",
-          "navigation": {
-            "next": "add_devices"
-          }
-        },
-        {
-          "id": "add_devices",
-          "template": "add_devices"
-        }
-      ],
-      "id": "room"
     }
   ],
+  "widgets": {
+    "arrival": {
+      "name": {
+        "en": "HeatSmart - Coming home",
+        "no": "HeatSmart - Ankomst",
+        "nl": "HeatSmart - Thuiskomst"
+      },
+      "height": 240,
+      "transparent": false,
+      "settings": [],
+      "api": {
+        "getArrival": {
+          "method": "GET",
+          "path": "/"
+        },
+        "setArrival": {
+          "method": "POST",
+          "path": "/arrival"
+        }
+      },
+      "id": "arrival"
+    },
+    "house": {
+      "name": {
+        "en": "HeatSmart - House",
+        "no": "HeatSmart - Huset",
+        "nl": "HeatSmart - Huis"
+      },
+      "height": 200,
+      "transparent": false,
+      "settings": [],
+      "api": {
+        "getHouse": {
+          "method": "GET",
+          "path": "/"
+        },
+        "setHouseMode": {
+          "method": "POST",
+          "path": "/mode"
+        }
+      },
+      "id": "house"
+    },
+    "rooms": {
+      "name": {
+        "en": "HeatSmart - Rooms",
+        "no": "HeatSmart - Rom",
+        "nl": "HeatSmart - Kamers"
+      },
+      "height": 360,
+      "transparent": false,
+      "settings": [],
+      "api": {
+        "getRooms": {
+          "method": "GET",
+          "path": "/"
+        },
+        "setRoomMode": {
+          "method": "POST",
+          "path": "/mode"
+        }
+      },
+      "id": "rooms"
+    }
+  },
   "capabilities": {
+    "heatsmart_house_level": {
+      "type": "number",
+      "title": {
+        "en": "House level (0 home, 1 away, 2 trip, 3 holiday)",
+        "no": "Husnivå (0 hjemme, 1 borte, 2 reise, 3 ferie)",
+        "nl": "Huisniveau (0 thuis, 1 weg, 2 reis, 3 vakantie)"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": null,
+      "insights": true,
+      "decimals": 0,
+      "min": 0,
+      "max": 3
+    },
     "heatsmart_house_mode": {
       "type": "enum",
       "title": {
@@ -1114,49 +1506,11 @@
           }
         },
         {
-          "id": "holiday",
+          "id": "trip",
           "title": {
-            "en": "Holiday",
-            "no": "Ferie",
-            "nl": "Vakantie"
-          }
-        }
-      ]
-    },
-    "heatsmart_mode": {
-      "type": "enum",
-      "title": {
-        "en": "Mode",
-        "no": "Modus",
-        "nl": "Modus"
-      },
-      "getable": true,
-      "setable": true,
-      "uiComponent": "picker",
-      "insights": false,
-      "values": [
-        {
-          "id": "auto",
-          "title": {
-            "en": "Auto",
-            "no": "Auto",
-            "nl": "Auto"
-          }
-        },
-        {
-          "id": "home",
-          "title": {
-            "en": "Home",
-            "no": "Hjemme",
-            "nl": "Thuis"
-          }
-        },
-        {
-          "id": "away",
-          "title": {
-            "en": "Away",
-            "no": "Borte",
-            "nl": "Weg"
+            "en": "Trip",
+            "no": "Reise",
+            "nl": "Reis"
           }
         },
         {
@@ -1165,14 +1519,6 @@
             "en": "Holiday",
             "no": "Ferie",
             "nl": "Vakantie"
-          }
-        },
-        {
-          "id": "boost",
-          "title": {
-            "en": "Boost",
-            "no": "Boost",
-            "nl": "Boost"
           }
         }
       ]
@@ -1187,13 +1533,26 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": false,
+      "insights": true,
       "decimals": 2,
       "units": {
         "en": "kW",
         "no": "kW",
         "nl": "kW"
       }
+    },
+    "heatsmart_people_home": {
+      "type": "number",
+      "title": {
+        "en": "People home",
+        "no": "Hjemme nå",
+        "nl": "Thuis nu"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "decimals": 0
     },
     "heatsmart_projected_kw": {
       "type": "number",
@@ -1205,7 +1564,7 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": false,
+      "insights": true,
       "decimals": 2,
       "units": {
         "en": "kW",
@@ -1225,6 +1584,24 @@
       "uiComponent": "sensor",
       "insights": false
     },
+    "heatsmart_savings_today_kwh": {
+      "type": "number",
+      "title": {
+        "en": "Estimated saving today",
+        "no": "Estimert besparelse i dag",
+        "nl": "Geschatte besparing vandaag"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "decimals": 1,
+      "units": {
+        "en": "kWh",
+        "no": "kWh",
+        "nl": "kWh"
+      }
+    },
     "heatsmart_shed_count": {
       "type": "number",
       "title": {
@@ -1235,7 +1612,7 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": false,
+      "insights": true,
       "decimals": 0
     },
     "heatsmart_state": {

@@ -8,6 +8,6 @@
   "getable": true,
   "setable": false,
   "uiComponent": "sensor",
-  "insights": false,
+  "insights": true,
   "decimals": 0
 }

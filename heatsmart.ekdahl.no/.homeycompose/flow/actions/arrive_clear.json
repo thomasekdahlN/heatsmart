@@ -1,0 +1,8 @@
+{
+  "title": { "en": "Forget the expected arrival", "no": "Glem den ventede ankomsten", "nl": "Vergeet de verwachte aankomst" },
+  "hint": {
+    "en": "Clears the time given with \"I am home\". The rooms then wait for the people to come home as usual.",
+    "no": "Fjerner tidspunktet satt med «Jeg er hjemme». Rommene venter da på at folk kommer hjem som vanlig.",
+    "nl": "Wist het tijdstip dat met \"Ik ben thuis\" is opgegeven. De kamers wachten dan zoals gewoonlijk tot de mensen thuiskomen."
+  }
+}

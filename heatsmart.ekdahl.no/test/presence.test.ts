@@ -3,7 +3,7 @@ import { computeHouseState, computePersonState, parseLastSeen } from '../lib/pre
 import { personCfg, person } from './helpers/ctx';
 import { zonedToUtc } from '../lib/time';
 
-const timers = { awayDelayHours: 0.5, holidayAfterHours: 12 };
+const timers = { awayDelayHours: 0.5, tripAfterHours: 12, holidayAfterHours: 36 };
 const H = 3600000;
 const M = 60000;
 
@@ -18,8 +18,11 @@ describe('person state', () => {
   it('goes away after the delay, with since = away start', () => {
     expect(computePersonState(p, { present: false, since: 0 }, timers, 31 * M)).toMatchObject({ state: 'away', since: 0 });
   });
-  it('goes to holiday after 12 h', () => {
-    expect(computePersonState(p, { present: false, since: 0 }, timers, 13 * H)).toMatchObject({ state: 'holiday', since: 0 });
+  it('goes to trip after 12 h and to holiday after 36 h', () => {
+    expect(computePersonState(p, { present: false, since: 0 }, timers, 11 * H)).toMatchObject({ state: 'away', since: 0 });
+    expect(computePersonState(p, { present: false, since: 0 }, timers, 13 * H)).toMatchObject({ state: 'trip', since: 0 });
+    expect(computePersonState(p, { present: false, since: 0 }, timers, 35 * H)).toMatchObject({ state: 'trip', since: 0 });
+    expect(computePersonState(p, { present: false, since: 0 }, timers, 37 * H)).toMatchObject({ state: 'holiday', since: 0 });
   });
   it('during the grace period a person is home since the arrival, never since the departure', () => {
     const arrived = 8 * H;

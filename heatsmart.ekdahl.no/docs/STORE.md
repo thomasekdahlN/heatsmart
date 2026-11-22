@@ -41,7 +41,7 @@ Nothing is sent outside the Homey except the MET weather request (approximate co
 
 - HeatSmart only controls the rooms the user has added and enabled; a room can be switched off at any time, which restores its thermostat's original setpoint.
 - Writes are rounded to the device step and kept to a minimum for battery-powered thermostats: a change of state or a manual value is sent at once; a small drift of the wanted temperature waits until it is at least 0.4 °C away from the thermostat's value and 30 minutes have passed since the last write (changes of 1 °C or more never wait); a value the thermostat did not take is not repeated for 2 hours; an unreachable thermostat is left alone for 5 minutes.
-- Manual changes on a thermostat or on the room tile always win for a bounded time.
+- Manual changes on a thermostat always win for a bounded time.
 - A thermostat's original setpoint is restored when a room is disabled or removed, and when a single thermostat is switched off in a room or taken out of it. The app cannot tell an uninstall from a restart, so rooms should be removed before uninstalling; the Help says so.
 - The app writes only `target_temperature` (thermostats) and `onoff` (the hot water switch); the gateway refuses anything else, and a write to a device that does not answer is given up on after 15 s.
 - Learning keeps a sliding month of 5-minute readings per room (a few hundred kilobytes) plus four months of hourly summaries, all in the app's own storage on the Homey, and trusts its own model only after a month of data.
@@ -50,10 +50,10 @@ Nothing is sent outside the Homey except the MET weather request (approximate co
 
 ## Test notes
 
-1. Open the app settings and follow the setup guide, then add the HeatSmart house device and room devices.
+1. Open the app settings and follow the setup guide, then, if wanted, add the HeatSmart house device and the House, Coming home and Rooms widgets to a dashboard.
 2. Look at the Overview in the app settings to see what each room is set to and why.
 3. Flow ideas: see README.md.
 
 ## Images
 
-Drawn in `design/*.svg` and rendered with `node scripts/graphics.mjs`: app images 1000×700, 500×350 and 250×175; device images 1000, 500 and 75 pixels square on a transparent background (a house for the house device, a room with a wall thermostat for the room device, no text); icons are white SVG glyphs on the brand colour #F2704B, and each driver has its own icon, different from the app icon (guidelines 1.4 and 1.6).
+Drawn in `design/*.svg` and rendered with `node scripts/graphics.mjs`: app images 1000×700, 500×350 and 250×175; device images 1000, 500 and 75 pixels square on a transparent background (a house for the house device, no text); widget previews are drawn from `design/widget-*.html` with Chrome; icons are white SVG glyphs on the brand colour #F2704B, and each driver has its own icon, different from the app icon (guidelines 1.4 and 1.6).

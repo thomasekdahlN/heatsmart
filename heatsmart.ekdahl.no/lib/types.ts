@@ -1,6 +1,12 @@
 import type { Facing } from './solar/sun';
 export type Lang = 'en' | 'no' | 'nl';
-export type Mode = 'home' | 'away' | 'holiday';
+/**
+ * How long nobody has been home: `away` (a few hours: work, school), `trip` (a day or two: a weekend away, a night out) or
+ * `holiday` (longer than that).
+ */
+export type Mode = 'home' | 'away' | 'trip' | 'holiday';
+/** The modes that lower the temperature from the Home calendar. */
+export type AwayMode = Exclude<Mode, 'home'>;
 export type HeatingType = 'hydronic' | 'electric' | 'other';
 export type ThermalPreset = 'high' | 'medium' | 'low';
 export type PriceZone = 'NO1' | 'NO2' | 'NO3' | 'NO4' | 'NO5';
@@ -122,9 +128,14 @@ export interface TempCalendar {
   temps: number[];
 }
 
+/**
+ * A room's temperatures: the Home calendars, and for each of the three away levels how many degrees below the Home calendar
+ * (at that hour) the room is held (0 or negative, e.g. -2).
+ */
 export interface Setpoints {
   calendars: TempCalendar[];
   away: number;
+  trip: number;
   holiday: number;
 }
 
@@ -141,11 +152,11 @@ export interface ZoneConfig {
   /** the compass direction the room's windows face; 'none' = not chosen (the sun is then left out) */
   facing: Facing;
   rule: PresenceRule;
-  /** 2 = defaults were last applied with away 17 and holiday 12 */
+  /** 2 = the away levels were absolute temperatures (away 17, holiday 12); 3 = they are degrees below the Home calendar */
   setpointsVersion: number;
   /**
    * Home: any number of temperature calendars (a temperature for each hour, index = local hour); a day of the week is in at most
-   * one of them, and a day that is in none uses the first one. Away and holiday: one temperature for the whole period.
+   * one of them, and a day that is in none uses the first one. Away, trip and holiday: degrees below the Home calendar of that hour.
    */
   setpoints: Setpoints;
   minTemp: number;
@@ -191,10 +202,14 @@ export interface Config {
   persons: PersonConfig[];
   zones: ZoneConfig[];
   waterHeaters: WaterHeaterConfig[];
-  /** 2 = the away delay defaults to 0.25 h (a quarter of an hour) */
+  /**
+   * 2 = the away delay defaults to 0.25 h (a quarter of an hour); 3 = three away levels: away from the delay, trip after
+   * `tripAfterHours`, holiday after `holidayAfterHours`
+   */
   presence: {
     defaultsVersion: number;
     awayDelayHours: number;
+    tripAfterHours: number;
     holidayAfterHours: number;
     forcedHomeHours: number;
   };
@@ -210,8 +225,21 @@ export interface Config {
   price: PriceConfig;
   /** heat pump efficiency (COP) for water-floor heating; electric floors are 1 by definition */
   savings: { copHydronic: number };
+  /** which messages HeatSmart sends to the Homey timeline (the notifications of the Homey app) */
+  notifications: NotificationSettings;
   /** the setup wizard has been completed */
   onboarded: boolean;
+}
+
+export interface NotificationSettings {
+  /** a thermostat that does not answer, a sensor that looks stuck */
+  devices: boolean;
+  /** a window or door that has been open for hours */
+  windows: boolean;
+  /** the power guard has lowered rooms several times today */
+  shed: boolean;
+  /** the rooms have started to preheat for an arrival that was given */
+  preheat: boolean;
 }
 
 export interface PersonState {
@@ -227,6 +255,8 @@ export interface PersonState {
   countsForHouse: boolean;
   /** the source has never given a reading (no device or user picked, or it no longer exists): the person is left out */
   unresolved?: boolean;
+  /** away or on a trip, but counted as on holiday at once because an arrival date has been given (the period is known, so there is nothing to wait for) */
+  byArrival?: boolean;
 }
 
 export type HouseSource = 'persons' | 'forced' | 'none';
@@ -251,6 +281,7 @@ export type ReasonCode =
   | 'rule.always'
   | 'preheat'
   | 'preheat.plan'
+  | 'preheat.waiting'
   | 'weather.offset'
   | 'sun.coast'
   | 'window.open'
@@ -259,6 +290,8 @@ export type ReasonCode =
   | 'rule.micro.never'
   | 'rule.micro.holiday'
   | 'rule.micro.nobody'
+  | 'rule.arrival'
+  | 'setback.limited'
   | 'manual.target'
   | 'shed.capacity'
   | 'price.cheap'

@@ -80,7 +80,7 @@ const MAX_ADD_PER_TICK = 3;
 export function comfortCost(z: ShedZoneInfo): number {
   if (z.shed.priority !== null) return z.shed.priority;
   if (z.kind === 'heater') return 0.75; // right after the rooms nobody is in (0.5): hot water keeps for hours, a room someone uses does not
-  if (z.mode === 'away' || z.mode === 'holiday') return 0.5;
+  if (z.mode !== 'home') return 0.5;
   if (z.occupiedMicro) return 5;
   return z.preset === 'high' ? 1 : z.preset === 'medium' ? 2 : 3;
 }

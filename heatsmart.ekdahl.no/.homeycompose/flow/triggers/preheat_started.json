@@ -1,0 +1,64 @@
+{
+  "title": {
+    "en": "A room starts to preheat",
+    "no": "Et rom begynner å forvarme",
+    "nl": "Een kamer begint voor te verwarmen"
+  },
+  "titleFormatted": {
+    "en": "[[zone]] starts to preheat",
+    "no": "[[zone]] begynner å forvarme",
+    "nl": "[[zone]] begint voor te verwarmen"
+  },
+  "args": [
+    {
+      "type": "autocomplete",
+      "name": "zone",
+      "required": false,
+      "placeholder": {
+        "en": "Any room",
+        "no": "Hvilket som helst rom",
+        "nl": "Elke kamer"
+      }
+    }
+  ],
+  "tokens": [
+    {
+      "name": "zone",
+      "type": "string",
+      "title": {
+        "en": "Room",
+        "no": "Rom",
+        "nl": "Kamer"
+      },
+      "example": {
+        "en": "Livingroom",
+        "no": "Stue",
+        "nl": "Woonkamer"
+      }
+    },
+    {
+      "name": "target",
+      "type": "number",
+      "title": {
+        "en": "Target temperature",
+        "no": "Måltemperatur",
+        "nl": "Doeltemperatuur"
+      },
+      "example": 21
+    },
+    {
+      "name": "time",
+      "type": "string",
+      "title": {
+        "en": "Warm at",
+        "no": "Varmt kl.",
+        "nl": "Warm om"
+      },
+      "example": {
+        "en": "18:00",
+        "no": "18:00",
+        "nl": "18:00"
+      }
+    }
+  ]
+}

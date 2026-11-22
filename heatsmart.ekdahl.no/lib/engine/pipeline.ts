@@ -16,7 +16,7 @@ import {
 import { formatWhen, localParts } from '../time';
 import { homeSetpointAt } from './setpoints';
 import { curveOffset, seasonOffset } from './climate';
-import { preheatLeadMs, ThermalParams } from './thermal';
+import { maxSetbackC, preheatLeadMs, ThermalParams } from './thermal';
 import { freeRunPeak, SolarFn } from '../learning/model';
 import { mostPresent } from '../presence/PresenceModel';
 
@@ -50,6 +50,8 @@ export interface EvalContext {
   solarKw?: SolarFn | null;
   /** spot-price situation; null when price shifting is off */
   price?: { level: PriceLevel | null; nokPerKwh: number | null; coastMinutes: number; maxOverheatC: number; coastDropC: number } | null;
+  /** an arrival date holds the room at Holiday until then (ms of the arrival); null/missing when not */
+  arrivalHold?: number | null;
   /** the preheat that started earlier and is kept until its time (from the last decision); null/missing when none */
   preheatHold?: PreheatHold | null;
   /** active capacity shed for this room */
@@ -78,7 +80,13 @@ function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
     // not met: Away, or Holiday when all of them have been away long enough for that
     const present = mostPresent(selected.map((p) => p.state));
     const mode: Mode = present === 'home' ? 'away' : present;
-    return { mode, reasons: [{ code: 'rule.people.notHome', params: { names: selected.map((p) => p.name).join(', '), mode } }] };
+    // only who decides it is named: of those in the mode the room follows, the one(s) who left last. Someone who has been
+    // away for days does not change anything when the last one leaves, and naming them only clutters the text.
+    const inMode = selected.filter((p) => p.state === mode);
+    const deciders = inMode.length ? inMode : selected;
+    const last = Math.max(...deciders.map((p) => p.since));
+    const named = deciders.filter((p) => last - p.since <= 5 * 60000);
+    return { mode, reasons: [{ code: 'rule.people.notHome', params: { names: named.map((p) => p.name).join(', '), mode } }] };
   }
   if (rule.type === 'minPeople') {
     const count = persons.filter((p) => p.state === 'home').length;
@@ -90,7 +98,7 @@ function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
     // Home mode only while there is motion (plus the hold time); otherwise Away. Motion never overrides the house:
     // when nobody is home it is a false trigger (pet, sun, flaky sensor), so the room follows the house.
     if (house.mode === 'holiday') return { mode: 'holiday', reasons: [{ code: 'rule.micro.holiday' }] };
-    if (house.mode === 'away') return { mode: 'away', reasons: [{ code: 'rule.micro.nobody' }] };
+    if (house.mode === 'away' || house.mode === 'trip') return { mode: house.mode, reasons: [{ code: 'rule.micro.nobody' }] };
     const minAgo = ctx.motion.lastAt === null ? null : Math.max(0, Math.round((now - ctx.motion.lastAt) / 60000));
     const hold = rule.holdMinutes;
     if (ctx.motion.active) return { mode: 'home', reasons: [{ code: 'rule.micro.active' }] };
@@ -117,7 +125,8 @@ function relevantArrival(ctx: EvalContext): number | null {
 export function evaluateZone(ctx: EvalContext): Decision {
   const { zone, now, tz } = ctx;
   const hour = localParts(now, tz).hour;
-  const sp = (mode: Mode, at = now) => (mode === 'home' ? homeSetpointAt(zone, at, tz) : zone.setpoints[mode]);
+  // the away levels are degrees below the Home calendar of that hour
+  const sp = (mode: Mode, at = now) => homeSetpointAt(zone, at, tz) + (mode === 'home' ? 0 : zone.setpoints[mode]);
   const warnings: Reason[] = [...ctx.warnings];
   if (ctx.roomTempAgeHours !== null && ctx.roomTempAgeHours > STALE_TEMP_HOURS) {
     warnings.push({ code: 'warn.tempStale', params: { hours: Math.round(ctx.roomTempAgeHours) } });
@@ -125,7 +134,9 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // 1-2. presence resolution
   const resolved = resolveZoneMode(ctx);
-  const reasons: Reason[] = [...resolved.reasons];
+  // an arrival date has been given: the room is at Holiday until then and says so, instead of who is away
+  const held = ctx.arrivalHold != null && ctx.arrivalHold > now && resolved.mode === 'holiday';
+  const reasons: Reason[] = held ? [{ code: 'rule.arrival', params: { time: formatWhen(ctx.arrivalHold as number, now, tz) } }] : [...resolved.reasons];
   let zoneMode = resolved.mode;
   let headline = 0;
   let state: ZoneState = zoneMode;
@@ -160,13 +171,30 @@ export function evaluateZone(ctx: EvalContext): Decision {
     headline = reasons.length - 1;
   }
 
-  // base setpoint
+  // base setpoint: the Home calendar of the hour, lowered by the away level. The short level is also limited by how fast the
+  // room can come back: when nobody has said when they are home again there is no preheat, and a room that is set back
+  // further than it can recover within a few hours is cold when people walk in (a water floor most of all).
   const steps: CalcStep[] = [];
-  let target = boost ? sp('home') + 1 : sp(zoneMode);
+  const homeNow = sp('home');
+  let setback = !boost && !always && zoneMode !== 'home' ? Math.abs(zone.setpoints[zoneMode]) : 0;
+  let limitedFrom: number | null = null;
+  if (zoneMode === 'away' && setback > 0 && !chipActive && relevantArrival(ctx) === null) {
+    const room = maxSetbackC(zone, homeNow, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal);
+    if (setback > room) {
+      limitedFrom = setback;
+      setback = room;
+    }
+  }
+  let target = boost ? homeNow + 1 : homeNow - setback;
   reasons.push({ code: 'base', params: { target: r1(target), hour, mode: zoneMode } });
   if (boost) {
-    steps.push({ kind: 'set', value: r1(sp('home')), code: 'base', params: { mode: 'home', hour } });
+    steps.push({ kind: 'set', value: r1(homeNow), code: 'base', params: { mode: 'home', hour } });
     steps.push({ kind: 'add', value: 1, code: 'boost' });
+  } else if (setback > 0.05) {
+    steps.push({ kind: 'set', value: r1(homeNow), code: 'base', params: { mode: 'home', hour } });
+    const idle = resolved.reasons[0]?.code === 'rule.micro.idle' || resolved.reasons[0]?.code === 'rule.micro.never';
+    steps.push({ kind: 'add', value: r1(-setback), code: idle ? 'setback.nomotion' : 'setback', params: { mode: zoneMode } });
+    if (limitedFrom !== null) reasons.push({ code: 'setback.limited', params: { mode: zoneMode, wanted: r1(limitedFrom), offset: r1(setback) } });
   } else {
     // the plan is named after what decided it: "Motion plan" instead of "Home plan" for a motion room, so the
     // reason for the plan need not be repeated
@@ -193,6 +221,10 @@ export function evaluateZone(ctx: EvalContext): Decision {
         state = 'preheat';
         reasons.push({ code: 'preheat', params: { time: formatWhen(arrival, ctx.now, tz) } });
         headline = reasons.length - 1;
+      } else if (lead > 0) {
+        // the room waits for its time: say when that is (to the nearest five minutes), so a room that does nothing is not a mystery
+        const from = Math.round((arrival - lead) / 300000) * 300000;
+        reasons.push({ code: 'preheat.waiting', params: { from: formatWhen(from, ctx.now, tz), time: formatWhen(arrival, ctx.now, tz) } });
       }
     }
   }
@@ -227,8 +259,8 @@ export function evaluateZone(ctx: EvalContext): Decision {
     }
   }
 
-  // 4. weather compensation (not for holiday, boost, always on)
-  if (state !== 'holiday' && !boost && !always) {
+  // 4. weather compensation (only for Home and preheating: not for the away levels, boost, always on)
+  if ((state === 'home' || state === 'preheat') && !boost && !always) {
     const outdoor = ctx.outdoor.stale ? null : ctx.outdoor.temp;
     let offset = 0;
     if (outdoor !== null) {
@@ -247,8 +279,12 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // 4a. the sun: when the forecast and what the room has learned say sunshine will lift it above the target within a few
   // hours, the heat is not needed now, so the target is lowered by that much (at most 1 °C) and the sun does the work
   if (ctx.solarKw && ctx.thermal && ctx.thermal.S > 0 && ctx.roomTemp !== null && state === 'home' && !boost) {
-    const peak = freeRunPeak(ctx.thermal, ctx.roomTemp, ctx.outdoor.stale ? 5 : ctx.outdoor.temp ?? 5, now, SUN_HORIZON_H, ctx.solarKw);
-    const drop = Math.min(1, Math.round((peak - target - 0.2) * 10) / 10, Math.max(0, target - zone.minTemp));
+    const tout = ctx.outdoor.stale ? 5 : ctx.outdoor.temp ?? 5;
+    const peak = freeRunPeak(ctx.thermal, ctx.roomTemp, tout, now, SUN_HORIZON_H, ctx.solarKw);
+    // only what the sun adds counts: a room that is already warm (in the evening, after the sun has set) peaks at its own
+    // temperature without any sun, and that is not "sun on the way"
+    const sunLift = peak - freeRunPeak(ctx.thermal, ctx.roomTemp, tout, now, SUN_HORIZON_H, () => 0);
+    const drop = Math.min(1, Math.round((peak - target - 0.2) * 10) / 10, Math.round(sunLift * 10) / 10, Math.max(0, target - zone.minTemp));
     if (drop >= 0.3) {
       target -= drop;
       steps.push({ kind: 'add', value: r1(-drop), code: 'sun', params: { peak: r1(peak) } });
