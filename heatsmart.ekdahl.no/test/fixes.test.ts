@@ -135,7 +135,7 @@ describe('learning windows', () => {
   it('do not overlap: twelve hours of heating are about 24 half-hours, not three times that', () => {
     const t0 = Math.floor(Date.UTC(2026, 0, 1) / 60000);
     const rows: Row[] = Array.from({ length: 12 * 12 }, (_, i) => [t0 + i * 5, 200, 42, 0, 1, null]);
-    const fit = fitModel(rows, seedModel('high', 'hydronic'), t0 + 12 * 60);
+    const fit = fitModel(rows, seedModel('hydronic'), t0 + 12 * 60);
     expect(fit.heatSamples).toBeGreaterThanOrEqual(20);
     expect(fit.heatSamples).toBeLessThanOrEqual(24);
   });

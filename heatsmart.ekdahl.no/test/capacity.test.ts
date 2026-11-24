@@ -62,7 +62,7 @@ describe('peaks and tiers', () => {
 });
 
 function zone(id: string, over: Partial<ShedZoneInfo> = {}): ShedZoneInfo {
-  return { id, name: id, heatingType: 'hydronic', preset: 'high', mode: 'home', unshedTarget: 21, minTemp: 10, roomTemp: 21, shed: defaultShed(), estKw: 0.5, lagMin: 0, protectedRoom: false, occupiedMicro: false, ...over };
+  return { id, name: id, heatingType: 'hydronic', coastHours: 12, mode: 'home', unshedTarget: 21, minTemp: 10, roomTemp: 21, shed: defaultShed(), estKw: 0.5, lagMin: 0, protectedRoom: false, occupiedMicro: false, ...over };
 }
 
 function plan(over: Partial<PlanInput>): PlanInput {
@@ -86,10 +86,10 @@ function plan(over: Partial<PlanInput>): PlanInput {
 describe('shed planner', () => {
   it('sheds in a fixed order: rooms nobody is in, hot water tank, high, medium, low storage, occupied motion rooms last', () => {
     const zones = [
-      zone('low', { preset: 'low', estKw: 3 }),
+      zone('low', { coastHours: 2, estKw: 3 }),
       zone('occupied', { occupiedMicro: true, estKw: 3 }),
-      zone('medium', { preset: 'medium', estKw: 1 }),
-      zone('high', { preset: 'high', estKw: 0.4 }),
+      zone('medium', { coastHours: 5, estKw: 1 }),
+      zone('high', { coastHours: 12, estKw: 0.4 }),
       zone('away', { mode: 'away', estKw: 0.4 }),
       zone('tank', { kind: 'heater', estKw: 2 }),
     ];
@@ -135,6 +135,24 @@ describe('shed planner', () => {
     expect(r.release).toEqual([{ id: 'a', reason: 'maxTime', cooldownMin: 60 }]);
   });
 
+  it('lets go at once of a room its decision will not lower any more (Holiday, an open window, a temperature set by hand)', () => {
+    const active = new Map([['a', { since: 0, dropC: 2, estKw: 0.5 }], ['tank', { since: 0, dropC: 0, estKw: 2 }]]);
+    const r = planShed(plan({ zones: [zone('a', { protectedRoom: true }), zone('tank', { kind: 'heater', protectedRoom: true })], active, now: 60000 }));
+    expect(r.release).toEqual([{ id: 'a', reason: 'protected', cooldownMin: 5 }]); // the tank is not a room: it stays off until its own limits
+    // and a protected room is never picked
+    expect(planShed(plan({ zones: [zone('holiday', { mode: 'holiday', protectedRoom: true }), zone('ok')] })).add).toEqual(['ok']);
+  });
+
+  it('measures how far a room may fall from where it was when it was lowered, if it was below its target then', () => {
+    // a room warming up (19 °C on its way to 22.5) is lowered: it may fall to 19 - 2 - 0.4, not be let go at once
+    const warming = new Map([['a', { since: 0, dropC: 2, estKw: 0.5, startTemp: 19 }]]);
+    expect(planShed(plan({ zones: [zone('a', { unshedTarget: 22.5, roomTemp: 19 })], active: warming, projectedKw: 3, now: 60000 })).release).toEqual([]);
+    expect(planShed(plan({ zones: [zone('a', { unshedTarget: 22.5, roomTemp: 16.5 })], active: warming, projectedKw: 3, now: 60000 })).release[0]?.reason).toBe('maxDrop');
+    // a room above its target (sun) is measured from the target, as before
+    const warm = new Map([['b', { since: 0, dropC: 2, estKw: 0.5, startTemp: 23 }]]);
+    expect(planShed(plan({ zones: [zone('b', { unshedTarget: 21, roomTemp: 18.5 })], active: warm, projectedKw: 3, now: 60000 })).release[0]?.reason).toBe('maxDrop');
+  });
+
   it('releases a room that became colder than the allowed drop', () => {
     const active = new Map([['a', { since: 0, dropC: 2, estKw: 0.5 }]]);
     const r = planShed(plan({ zones: [zone('a', { roomTemp: 18.4 })], active, projectedKw: 3, now: 60000 }));
@@ -147,8 +165,8 @@ describe('shed planner', () => {
       tank: zone('tank', { kind: 'heater', estKw: 2 }),
       away: zone('away', { mode: 'away' }),
       high: zone('high'),
-      medium: zone('medium', { preset: 'medium' }),
-      low: zone('low', { preset: 'low' }),
+      medium: zone('medium', { coastHours: 5 }),
+      low: zone('low', { coastHours: 2 }),
     };
     const active = new Map(ids.map((id) => [id, { since: 0, dropC: 2, estKw: info[id].estKw }]));
     const order: string[] = [];
@@ -168,7 +186,7 @@ describe('shed planner', () => {
       ['a', { since: 0, dropC: 2, estKw: 0.5 }],
       ['b', { since: 0, dropC: 2, estKw: 1.0 }],
     ]);
-    const zones = [zone('a', { estKw: 0.5 }), zone('b', { estKw: 1.0, preset: 'low' })];
+    const zones = [zone('a', { estKw: 0.5 }), zone('b', { estKw: 1.0, coastHours: 2 })];
     const base = { zones, active, projectedKw: 2, currentKw: 2, remainingH: 0.5, lastShedAt: 0, lastRestoreAt: 0, now: 600000 };
     const r = planShed(plan(base));
     expect(r.restore).toHaveLength(1);
@@ -194,9 +212,56 @@ describe('shed planner with delayed effect (water floors / heat pump)', () => {
   });
 
   it('prefers a fast electric room over a slow water floor late in the hour', () => {
-    const zones = [hydro('floor', { preset: 'high', estKw: 1.5 }), zone('bath', { heatingType: 'electric', estKw: 1.5, lagMin: 2 })];
+    const zones = [hydro('floor', { coastHours: 12, estKw: 1.5 }), zone('bath', { heatingType: 'electric', estKw: 1.5, lagMin: 2 })];
     const r = planShed(plan({ zones, remainingH: 0.2, currentKw: 7, accumulatedKwh: 4.2, projectedKw: 5.6 }));
     expect(r.add[0]).toBe('bath');
+  });
+
+  it('brings water floors back one by one only as their power shows: not a new one every 90 s', () => {
+    const active = new Map([
+      ['a', { since: 0, dropC: 2, estKw: 1 }],
+      ['b', { since: 0, dropC: 2, estKw: 1 }],
+    ]);
+    const zones = [hydro('a'), hydro('b')];
+    // 2.6 kW now and 4.5 allowed (4.275 with the margin): room for one more water floor of 1 kW, not two
+    const base = { zones, active, projectedKw: 2.6, currentKw: 2.6, remainingH: 0.5, allowedKw: 4.5, restoreKw: 3.375, lastShedAt: 0, lastRestoreAt: 0, now: 600000 };
+    const first = planShed(plan(base));
+    expect(first.restore).toHaveLength(1);
+    const back = first.restore[0];
+    const left = new Map([...active].filter(([id]) => id !== back));
+    // 90 s later the meter has not moved yet (the heat pump follows over 30 minutes)
+    const later = { ...base, active: left, now: 600000 + 90000, lastRestoreAt: 600000, remainingH: 0.475 };
+    expect(planShed(plan(later)).restore).toHaveLength(1); // not counting it (the old rule) brings the second back already
+    const counted = planShed(plan({ ...later, restoring: new Map([[back, { since: 600000, dropC: 2, estKw: 1 }]]) }));
+    expect(counted.restore).toEqual([]);
+    expect(counted.pendingUpKw).toBeCloseTo(0.95, 2); // 1 kW, 5 % of it on the meter so far
+    // once its power shows on the meter (after the delay) the next one may come back, if the hour allows it
+    const shown = planShed(plan({ ...later, now: 600000 + 31 * 60000, remainingH: 0.95, projectedKw: 3.2, currentKw: 3.3, restoring: new Map([[back, { since: 600000, dropC: 2, estKw: 1 }]]) }));
+    expect(shown.pendingUpKw).toBe(0);
+  });
+
+  it('does not bring everything back at the end of the hour when the next hour would start over the limit', () => {
+    const active = new Map([['a', { since: 0, dropC: 2, estKw: 2 }]]);
+    // 3 minutes left: the hour itself has room for anything, but 3 kW now plus 2 kW back is over 4.5 kW for the next hour
+    const r = planShed(plan({ zones: [zone('a', { estKw: 2, lagMin: 1 })], active, projectedKw: 2, currentKw: 3, accumulatedKwh: 1.85, remainingH: 0.05, lastShedAt: 0, lastRestoreAt: 0, now: 600000 }));
+    expect(r.restore).toEqual([]);
+  });
+
+  it('a quick electric room comes back as before: its power shows within minutes', () => {
+    const active = new Map([['bath', { since: 0, dropC: 2, estKw: 1 }]]);
+    const zones = [zone('bath', { heatingType: 'electric', estKw: 1, lagMin: 2 }), zone('hall', { heatingType: 'panel', estKw: 1, lagMin: 1 })];
+    const r = planShed(plan({ zones, active, projectedKw: 2, currentKw: 2, remainingH: 0.5, lastShedAt: 0, lastRestoreAt: 0, now: 600000, restoring: new Map([['hall', { since: 600000 - 3 * 60000, dropC: 2, estKw: 1 }]]) }));
+    expect(r.pendingUpKw).toBe(0); // the panel heater brought back 3 minutes ago shows already
+    expect(r.restore).toEqual(['bath']);
+  });
+
+  it('power still coming back from a restored water floor counts when deciding to lower rooms', () => {
+    const zones = [hydro('a'), zone('panel', { heatingType: 'panel', estKw: 1, lagMin: 1 })];
+    const quiet = { zones, projectedKw: 4.3, currentKw: 4.3, accumulatedKwh: 2.15, remainingH: 0.5, allowedKw: 4.5 };
+    expect(planShed(plan(quiet)).add).toEqual([]); // the meter alone says the hour is fine
+    // but a water floor of 2 kW came back two minutes ago and will draw its power within the half hour
+    const r = planShed(plan({ ...quiet, now: 1_000_000, restoring: new Map([['big', { since: 1_000_000 - 120000, dropC: 2, estKw: 2 }]]), zones: [...zones, hydro('big', { estKw: 2 })] }));
+    expect(r.add.length).toBeGreaterThan(0);
   });
 
   it('ignores water floors that cannot help any more this hour', () => {

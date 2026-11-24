@@ -1,4 +1,5 @@
-import { HeatingType, Mode, ThermalPreset, ZoneShedConfig } from '../types';
+import { heatingProfile, storageComfortCost } from '../heatingTypes';
+import { HeatingType, Mode, ZoneShedConfig } from '../types';
 
 export interface ShedZoneInfo {
   id: string;
@@ -6,7 +7,8 @@ export interface ShedZoneInfo {
   kind?: 'room' | 'heater';
   name: string;
   heatingType: HeatingType;
-  preset: ThermalPreset;
+  /** hours the room takes to lose 2 °C (learned, or the starting value of its heating type) */
+  coastHours: number;
   /** what the zone mode says (before shed) */
   mode: Mode;
   /** target before shed */
@@ -27,6 +29,8 @@ export interface ActiveShed {
   since: number;
   dropC: number;
   estKw: number;
+  /** the room temperature when it was lowered: how far it may fall is measured from here when the room was below its target */
+  startTemp?: number | null;
 }
 
 export interface PlanInput {
@@ -41,6 +45,8 @@ export interface PlanInput {
   restoreKw: number;
   zones: ShedZoneInfo[];
   active: Map<string, ActiveShed>;
+  /** rooms brought back lately (`since` = when), whose power may not show on the meter yet */
+  restoring?: Map<string, ActiveShed>;
   cooldownUntil: Map<string, number>;
   lastShedAt: number;
   lastRestoreAt: number;
@@ -49,17 +55,17 @@ export interface PlanInput {
 export interface PlanResult {
   add: string[];
   restore: string[];
-  release: Array<{ id: string; reason: 'maxTime' | 'maxDrop'; cooldownMin: number }>;
+  release: Array<{ id: string; reason: 'maxTime' | 'maxDrop' | 'protected'; cooldownMin: number }>;
   insufficient: boolean;
   requiredCutKw: number;
   sheddableKw: number;
+  /** power (kW) still coming back from rooms restored lately, at full strength: not on the meter yet */
+  pendingUpKw: number;
 }
 
-/** Default lag by heating type: electric reacts in minutes, water floors need the heat pump to follow. */
-export function defaultLagMinutes(heatingType: HeatingType, preset: ThermalPreset): number {
-  if (heatingType === 'electric') return 2;
-  if (heatingType === 'hydronic') return preset === 'high' ? 30 : preset === 'medium' ? 20 : 10;
-  return 5;
+/** Default lag by heating type: electric heating reacts in minutes, water floors and radiators need the heat pump to follow. */
+export function defaultLagMinutes(heatingType: HeatingType): number {
+  return heatingProfile(heatingType).lagMinutes;
 }
 
 /**
@@ -82,12 +88,12 @@ export function comfortCost(z: ShedZoneInfo): number {
   if (z.kind === 'heater') return 0.75; // right after the rooms nobody is in (0.5): hot water keeps for hours, a room someone uses does not
   if (z.mode !== 'home') return 0.5;
   if (z.occupiedMicro) return 5;
-  return z.preset === 'high' ? 1 : z.preset === 'medium' ? 2 : 3;
+  return storageComfortCost(z.coastHours);
 }
 
 /**
- * Order to switch loads off: by comfort cost first (rooms nobody is in, then the hot water tank, then high, medium and low
- * thermal storage, rooms with someone in them last); among equals the one that frees the most power goes first.
+ * Order to switch loads off: by comfort cost first (rooms nobody is in, then the hot water tank, then rooms by how long
+ * they keep their heat, longest first, rooms with someone in them last); among equals the one that frees the most power goes first.
  * Loads come back in exactly the opposite order.
  */
 export function shedOrder(a: { cost: number; kw: number }, b: { cost: number; kw: number }): number {
@@ -103,7 +109,7 @@ function eligible(z: ShedZoneInfo, plan: PlanInput): boolean {
 }
 
 export function planShed(p: PlanInput): PlanResult {
-  const res: PlanResult = { add: [], restore: [], release: [], insufficient: false, requiredCutKw: 0, sheddableKw: 0 };
+  const res: PlanResult = { add: [], restore: [], release: [], insufficient: false, requiredCutKw: 0, sheddableKw: 0, pendingUpKw: 0 };
   const byId = new Map(p.zones.map((z) => [z.id, z]));
 
   // 1. limits on shed rooms
@@ -115,10 +121,18 @@ export function planShed(p: PlanInput): PlanResult {
       released.add(id);
       continue;
     }
-    if (p.now - a.since >= z.shed.maxMinutes * 60000) {
+    // a room that is no longer lowered by its decision (it went to Holiday, a window opened, someone set a temperature by
+    // hand): the guard lets go of it at once, or it would count power as freed that is not
+    const from = Math.min(z.unshedTarget, a.startTemp ?? z.unshedTarget);
+    if (z.kind !== 'heater' && z.protectedRoom) {
+      res.release.push({ id, reason: 'protected', cooldownMin: 5 });
+      released.add(id);
+    } else if (p.now - a.since >= z.shed.maxMinutes * 60000) {
       res.release.push({ id, reason: 'maxTime', cooldownMin: 60 });
       released.add(id);
-    } else if (z.roomTemp !== null && z.roomTemp < z.unshedTarget - a.dropC - 0.4) {
+    } else if (z.roomTemp !== null && z.roomTemp < from - a.dropC - 0.4) {
+      // fallen further than allowed: measured from the target, or from where the room was when it was lowered if it was
+      // below its target then (a room that is still warming up is not let go at once)
       res.release.push({ id, reason: 'maxDrop', cooldownMin: 45 });
       released.add(id);
     }
@@ -131,21 +145,39 @@ export function planShed(p: PlanInput): PlanResult {
     .sort((a, b) => shedOrder({ cost: comfortCost(a), kw: eff(a) }, { cost: comfortCost(b), kw: eff(b) }));
   res.sheddableKw = candidates.reduce((s, z) => s + eff(z), 0);
 
-  // power reductions already started but not yet visible in the measured power (the heat pump follows later)
-  let pending = 0;
-  for (const [id, a] of p.active) {
-    const z = byId.get(id);
-    if (!z || released.has(id)) continue;
+  // power changes already started but not yet visible in the measured power (the heat pump follows later): what is still
+  // to come of a change, as an average over the rest of the hour
+  const stillToCome = (zoneId: string, a: ActiveShed): number => {
+    const z = byId.get(zoneId);
+    if (!z) return 0;
     const lagMs = Math.max(1, z.lagMin * 60000);
     const done = Math.min(1, (p.now - a.since) / lagMs);
     const left = (lagMs * (1 - done)) / 3600000;
-    pending += a.estKw * (1 - done) * rampAverage(left, p.remainingH);
+    return a.estKw * (1 - done) * rampAverage(left, p.remainingH);
+  };
+  // reductions of the rooms that are lowered
+  let pending = 0;
+  for (const [id, a] of p.active) if (!released.has(id)) pending += stillToCome(id, a);
+  // and power coming back from rooms that were restored: a water floor draws its power again only once the heat pump
+  // follows, so the meter does not show it yet. Without this every room would come back within minutes and the hour run
+  // over half an hour later.
+  let pendingUp = 0;
+  // the same, at full strength: what the power will be once it has all come back (for the next hour)
+  let pendingUpFull = 0;
+  for (const [id, a] of p.restoring ?? []) {
+    const z = byId.get(id);
+    if (!z || p.active.has(id)) continue;
+    pendingUp += stillToCome(id, a);
+    pendingUpFull += a.estKw * (1 - Math.min(1, (p.now - a.since) / Math.max(1, z.lagMin * 60000)));
   }
+  res.pendingUpKw = pendingUpFull;
 
-  const over = p.projectedKw > p.allowedKw;
+  // the hour as it will end once the power that is on its way back shows
+  const projected = p.projectedKw + pendingUp * p.remainingH;
+  const over = projected > p.allowedKw;
   if (over) {
     const allowedNow = p.remainingH > 0.02 ? (p.allowedKw - p.accumulatedKwh) / p.remainingH : -1;
-    res.requiredCutKw = Math.max(0, p.currentKw - Math.max(0, allowedNow));
+    res.requiredCutKw = Math.max(0, p.currentKw + pendingUp - Math.max(0, allowedNow));
     const stillNeeded = Math.max(0, res.requiredCutKw - pending);
     const readyToEscalate = p.now - p.lastShedAt >= ESCALATE_MS || p.lastShedAt === 0;
     if (readyToEscalate) {
@@ -160,15 +192,20 @@ export function planShed(p: PlanInput): PlanResult {
     return res;
   }
 
-  // 2. restore one room at a time, highest comfort cost first, only if the hour stays below the limit
-  if (p.projectedKw <= p.restoreKw && p.now - p.lastRestoreAt >= RESTORE_STEP_MS && p.now - p.lastShedAt >= RESTORE_STEP_MS * 1.5) {
+  // 2. restore one room at a time, highest comfort cost first, only if the hour stays below the limit, counting the power
+  // that rooms restored earlier have not drawn yet. And only if the power stays below the limit once everything that is
+  // coming back draws in full: a water floor brought back late in the hour barely counts in this hour, but draws all of it
+  // in the next, which would then start over the limit and lower the rooms again.
+  if (projected <= p.restoreKw && p.now - p.lastRestoreAt >= RESTORE_STEP_MS && p.now - p.lastShedAt >= RESTORE_STEP_MS * 1.5) {
     const shedZones = [...p.active.entries()]
       .filter(([id]) => !released.has(id))
       .map(([id, a]) => ({ id, a, z: byId.get(id) }))
       .filter((x): x is { id: string; a: ActiveShed; z: ShedZoneInfo } => !!x.z)
       .sort((a, b) => shedOrder({ cost: comfortCost(b.z), kw: b.a.estKw }, { cost: comfortCost(a.z), kw: a.a.estKw }));
     const next = shedZones[0];
-    if (next && p.projectedKw + next.a.estKw * p.remainingH <= p.allowedKw * 0.95) res.restore.push(next.id);
+    const fitsThisHour = !!next && projected + next.a.estKw * p.remainingH <= p.allowedKw * 0.95;
+    const fitsAfter = !!next && p.currentKw + pendingUpFull + next.a.estKw <= p.allowedKw * 0.95;
+    if (next && fitsThisHour && fitsAfter) res.restore.push(next.id);
   }
   return res;
 }

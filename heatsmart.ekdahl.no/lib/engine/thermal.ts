@@ -1,28 +1,10 @@
 import { coastHoursFromK, heatGainFromHeatUpHours, heatUpHoursFrom, hoursToReach, hoursToReachWithSun, kFromCoastHours, RoomModel, SolarFn } from '../learning/model';
-import { HeatingType, ThermalPreset, ZoneConfig } from '../types';
+import { HeatingType, ZoneConfig } from '../types';
+import { heatingProfile, Seed } from '../heatingTypes';
 
-interface Seed {
-  /** hours to gain 2 °C */
-  heatUpHours: number;
-  /** hours to lose 2 °C (outdoor ~0 °C, no heating) */
-  coastHours: number;
-}
-
-const SEEDS: Record<'hydronic' | 'electric', Record<ThermalPreset, Seed>> = {
-  hydronic: {
-    high: { heatUpHours: 5, coastHours: 12 },
-    medium: { heatUpHours: 3.5, coastHours: 8 },
-    low: { heatUpHours: 2, coastHours: 4 },
-  },
-  electric: {
-    high: { heatUpHours: 2, coastHours: 8 },
-    medium: { heatUpHours: 1.5, coastHours: 5 },
-    low: { heatUpHours: 0.75, coastHours: 2 },
-  },
-};
-
-export function thermalSeed(preset: ThermalPreset, heatingType: HeatingType): Seed {
-  return SEEDS[heatingType === 'electric' ? 'electric' : 'hydronic'][preset];
+/** Hours to gain and to lose 2 °C for this kind of heating, until the room has been learned. */
+export function thermalSeed(heatingType: HeatingType): Seed {
+  return heatingProfile(heatingType).seed;
 }
 
 /** The room model (see learning/model.ts) plus the two numbers people recognise: hours to gain / lose 2 °C. */
@@ -39,16 +21,16 @@ export interface LearnedThermal {
   S?: number | null;
 }
 
-/** The preset as a model. */
-export function seedModel(preset: ThermalPreset, heatingType: HeatingType): RoomModel {
-  const seed = thermalSeed(preset, heatingType);
+/** The starting values of the heating type as a model. */
+export function seedModel(heatingType: HeatingType): RoomModel {
+  const seed = thermalSeed(heatingType);
   const k = kFromCoastHours(seed.coastHours);
   return { k, H: heatGainFromHeatUpHours(seed.heatUpHours, k) };
 }
 
 /** The learned model, or the thermal storage choice until there is enough data. */
 export function zoneThermal(zone: ZoneConfig, learned?: LearnedThermal | null): ThermalParams {
-  const seed = seedModel(zone.preset, zone.heatingType);
+  const seed = seedModel(zone.heatingType);
   const k = learned?.k ?? seed.k;
   const H = learned?.H ?? seed.H;
   return { k, H, S: learned?.S ?? 0, coastHours: coastHoursFromK(k), heatUpHours: heatUpHoursFrom({ k, H }) ?? 24 };
@@ -62,8 +44,13 @@ export function preheatLeadMs(zone: ZoneConfig, roomTemp: number, wantedTemp: nu
   if (wantedTemp - roomTemp <= 0.2) return 0;
   const m = thermal ?? zoneThermal(zone);
   // with a forecast and a learned sun term the room is simulated hour by hour, so sunshine on the way shortens the lead
-  const hours = sun && m.S > 0 ? hoursToReachWithSun(m, roomTemp, wantedTemp, outdoor ?? 5, sun.nowMs, sun.solar) : hoursToReach(m, roomTemp, wantedTemp, outdoor ?? 5);
-  const capped = Math.min(12, hours === null ? 12 : hours);
+  // (the simulation stops at 12 hours: when it does not get there, the plain model tells "longer than that" from "never")
+  const hours = (sun && m.S > 0 ? hoursToReachWithSun(m, roomTemp, wantedTemp, outdoor ?? 5, sun.nowMs, sun.solar) : null) ?? hoursToReach(m, roomTemp, wantedTemp, outdoor ?? 5);
+  // When the model says the room never gets there (a cold day, or a learned model that is too pessimistic), the lead is the
+  // room's preset heat-up rate (hours per 2 °C; the model's own is the 24 h placeholder when it cannot reach) times the size
+  // of the step, not a flat 12 hours: a 0.5 °C step must not start the night before
+  const fallback = Math.max(0.25, (wantedTemp - roomTemp) / 2) * thermalSeed(zone.heatingType).heatUpHours;
+  const capped = Math.min(12, hours === null ? fallback : hours);
   return Math.round(capped * 3600000 * 1.1) + 15 * 60000;
 }
 

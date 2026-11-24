@@ -4,6 +4,7 @@ import { ShedZoneInfo } from './capacity/shedPlanner';
 import { LearningService } from './learning/LearningService';
 import { PriceService } from './price/PriceService';
 import { SavingsLedger, savingsStep } from './savings';
+import { electricityCop } from './heatingTypes';
 import { ClimateService } from './climate/ClimateService';
 import { defaultConfig, sanitizeConfig, SETTINGS_KEYS } from './config';
 import { ConfigStore, mergeConfig } from './director/ConfigStore';
@@ -80,6 +81,8 @@ const SERVICE_TIMEOUT_MS = 25000;
 const SUN_REPORT_HOURS = 7 * 24;
 /** A tick that has not finished after this long is given up on and a new one starts. */
 const TICK_WATCHDOG_MS = 5 * MIN;
+/** How often the power guard reads the meter and plans: often enough to catch a big load near the end of the hour. */
+const GUARD_TICK_MS = 15000;
 /** The power guard waits for the first evaluation of the rooms after a start, but never longer than this. */
 const GUARD_WAIT_MS = 2 * MIN;
 
@@ -259,7 +262,7 @@ export class Director {
     if (background) void this.tick();
     else await this.tick();
     this.interval = this.deps.timers.setInterval(() => void this.tick(), MIN);
-    this.guardInterval = this.deps.timers.setInterval(() => this.guardTick(), 10000);
+    this.guardInterval = this.deps.timers.setInterval(() => this.guardTick(), GUARD_TICK_MS);
   }
 
   private guardTick(): void {
@@ -731,10 +734,14 @@ export class Director {
     const price = this.deps.price.nokPerKwh(now);
     let kwh = 0;
     let nok = 0;
+    const out = this.deps.climate.getOutdoor();
+    const outdoor = out.stale ? null : out.temp;
     for (const z of this.config.zones) {
       const d = this.rooms.decision(z.id);
       if (!z.enabled || !d) continue;
-      const cop = z.heatingType === 'hydronic' ? this.config.savings.copHydronic : 1;
+      // heat that is not electricity (a wood, pellet or gas fire) saves no electricity
+      const cop = electricityCop(z.heatingType, outdoor, this.config.savings.copCurve, z.shed.nominalKw !== null);
+      if (cop === null) continue;
       const step = savingsStep({ baseline: homeSetpointAt(z, now, tz), target: d.target, dtHours, nominalKw: z.shed.nominalKw ?? 1, cop, nokPerKwh: price });
       kwh += step.kwh;
       nok += step.nok;

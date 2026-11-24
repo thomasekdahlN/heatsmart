@@ -7,8 +7,23 @@ export type Lang = 'en' | 'no' | 'nl';
 export type Mode = 'home' | 'away' | 'trip' | 'holiday';
 /** The modes that lower the temperature from the Home calendar. */
 export type AwayMode = Exclude<Mode, 'home'>;
-export type HeatingType = 'hydronic' | 'electric' | 'other';
-export type ThermalPreset = 'high' | 'medium' | 'low';
+/**
+ * The kind of heating in a room (see heatingTypes.ts): `panel` electric panel heater, `electric` electric floor heating in
+ * concrete or tile, `electricLight` electric floor heating under a light floor, `airToAir` air-to-air heat pump, `hydronic`
+ * water floor heating in concrete, `hydronicLight` water floor heating in a wooden floor, `radiator` water radiators,
+ * `fireplace` a fireplace or stove Homey controls, `other`.
+ */
+export type HeatingType = 'panel' | 'electric' | 'electricLight' | 'airToAir' | 'hydronic' | 'hydronicLight' | 'radiator' | 'fireplace' | 'other';
+/**
+ * What heats the water for floors and radiators: an air-to-water heat pump (its efficiency falls with the cold), a ground-source
+ * heat pump (nearly flat, the ground keeps its warmth) or an electric boiler (1 kWh of heat per kWh, whatever the weather).
+ */
+export type PlantType = 'airToWater' | 'ground' | 'electricBoiler';
+/** One point of a COP curve: kWh of heat per kWh of electricity at outdoor temperature `t` (°C). */
+export interface CopPoint {
+  t: number;
+  cop: number;
+}
 export type PriceZone = 'NO1' | 'NO2' | 'NO3' | 'NO4' | 'NO5';
 export type PriceLevel = 'cheap' | 'normal' | 'expensive';
 export type ContactKind = 'window' | 'exteriorDoor' | 'interiorDoor';
@@ -144,7 +159,6 @@ export interface ZoneConfig {
   name: string;
   enabled: boolean;
   heatingType: HeatingType;
-  preset: ThermalPreset;
   thermostats: ThermostatRef[];
   contacts: ContactRef[];
   motionDeviceIds: string[];
@@ -224,7 +238,8 @@ export interface Config {
   capacity: CapacityConfig;
   price: PriceConfig;
   /** heat pump efficiency (COP) for water-floor heating; electric floors are 1 by definition */
-  savings: { copHydronic: number };
+  /** the heat pump that heats the water for floors and radiators, and its efficiency by outdoor temperature */
+  savings: { plantType: PlantType; copCurve: CopPoint[] };
   /** which messages HeatSmart sends to the Homey timeline (the notifications of the Homey app) */
   notifications: NotificationSettings;
   /** the setup wizard has been completed */
@@ -351,6 +366,11 @@ export interface Decision {
   headline: number;
   /** the preheat to keep until its time, or null; the caller gives it back as `preheatHold` in the next round */
   preheatHold?: PreheatHold | null;
+  /**
+   * the power guard may not lower this room (an open window, Holiday, boost, Always on, a temperature set by hand): the same
+   * rule the decision itself applies, so the guard never counts a room as lowered that is not
+   */
+  shedExempt?: boolean;
 }
 
 export interface OverrideMode {

@@ -167,7 +167,7 @@ export class LearningService {
     for (const cfg of zoneConfigs) {
       const z = this.zones[cfg.id];
       if (!z || z.rows.length < 40) continue;
-      const fit = fitModel(z.rows, seedModel(cfg.preset, cfg.heatingType), Math.floor(now / 60000));
+      const fit = fitModel(z.rows, seedModel(cfg.heatingType), Math.floor(now / 60000));
       // The window slides: in a season without heating the last month may no longer hold enough of both kinds. A model that was
       // good keeps being used until a new month that qualifies replaces it (the room does not forget its winter in summer).
       if (!fit.usable && z.learned?.usable) continue;

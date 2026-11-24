@@ -21,7 +21,7 @@ export function ctx(over: Partial<EvalContext> = {}, zoneOver: Partial<ZoneConfi
   return {
     now: at(2026, 1, 14, 12, 0), // Wednesday, 12:00
     tz: TZ,
-    zone: { ...defaultZone('z1', 'Room'), ...zoneOver },
+    zone: { ...defaultZone('z1', 'Room', 'hydronic'), ...zoneOver },
     config: { windows: cfg.windows, climate: cfg.climate },
     house: { mode: 'home', since: at(2026, 1, 14, 8, 0), source: 'persons' },
     persons: [person('a'), person('b')],

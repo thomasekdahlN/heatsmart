@@ -137,7 +137,7 @@ function simulate(days: number, k: number, H: number, opts: { noise?: number; co
 const nowOf = (rows: Row[]) => rows[rows.length - 1][0];
 
 describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', () => {
-  const prior = seedModel('high', 'hydronic');
+  const prior = seedModel('hydronic');
 
   it('recovers cooling and heating behaviour from a simulated room', () => {
     const k = 0.02;
@@ -201,7 +201,7 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
   it('keeps a model that was good when the sliding month no longer holds enough heating (the room does not forget its winter in summer)', () => {
     let blob: string | null = null;
     let now = Date.UTC(2026, 0, 1);
-    const z = defaultZone('z', 'Z');
+    const z = defaultZone('z', 'Z', 'hydronic');
     const svc = new LearningService({ read: () => blob, write: (d) => void (blob = d) }, () => now);
     const feed = (days: number, heating: (i: number) => boolean) => {
       const rows = simulate(days, 0.02, 0.9, { startMin: Math.floor(now / 60000) });
@@ -243,7 +243,7 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
   it('LearningService stores samples (incl. excluded and no-signal ones), refits hourly and persists', () => {
     let blob: string | null = null;
     let now = Date.UTC(2026, 0, 1);
-    const z = defaultZone('z', 'Z');
+    const z = defaultZone('z', 'Z', 'hydronic');
     const svc = new LearningService({ read: () => blob, write: (d) => void (blob = d) }, () => now);
     const rows = simulate(30, 0.02, 0.9);
     for (const r of rows) {
@@ -273,11 +273,11 @@ describe('thermal learning (one room model: dT/dt = H·u − k·(T − Tout))', 
 describe('pipeline: price and shed stages', () => {
   const price = (level: 'cheap' | 'expensive' | 'normal', coastMinutes = 0) => ({ level, nokPerKwh: 0.5, coastMinutes, maxOverheatC: 1, coastDropC: 1 });
 
-  it('stores heat when power is cheap, automatically in rooms with high heat storage only', () => {
+  it('stores heat when power is cheap, automatically in rooms that keep their heat only', () => {
     const d = evaluateZone(ctx({ price: price('cheap') }));
     expect(d.target).toBe(22);
     expect(d.reasons[d.headline].code).toBe('price.cheap'); // the room says why
-    expect(evaluateZone(ctx({ price: price('cheap') }, { preset: 'low' })).target).toBe(21);
+    expect(evaluateZone(ctx({ price: price('cheap') }, { heatingType: 'panel' })).target).toBe(21); // keeps its heat about 4 h: no
     expect(evaluateZone(ctx({ price: price('cheap') }, { maxTemp: 21.5 })).target).toBe(21.5);
   });
 

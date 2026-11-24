@@ -16,7 +16,8 @@ import {
 import { formatWhen, localParts } from '../time';
 import { homeSetpointAt } from './setpoints';
 import { curveOffset, seasonOffset } from './climate';
-import { maxSetbackC, preheatLeadMs, ThermalParams } from './thermal';
+import { maxSetbackC, preheatLeadMs, ThermalParams, zoneThermal } from './thermal';
+import { STORES_HEAT_COAST_HOURS } from '../heatingTypes';
 import { freeRunPeak, SolarFn } from '../learning/model';
 import { mostPresent } from '../presence/PresenceModel';
 
@@ -44,7 +45,7 @@ export interface EvalContext {
   modeOverride: OverrideMode | null;
   manualTarget: OverrideTarget | null;
   warnings: Reason[];
-  /** effective heat-up/coast hours (pinned, learned or preset); optional for tests */
+  /** effective heat-up/coast hours (learned, or the starting values of the heating type); optional for tests */
   thermal?: ThermalParams;
   /** sunlight on this room's windows (kW/m²) from the forecast; null/missing when the room has no direction or there is no forecast */
   solarKw?: SolarFn | null;
@@ -60,6 +61,8 @@ export interface EvalContext {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const STALE_TEMP_HOURS = 8;
+/** A started preheat is always kept in its last hour, even when the room is warm already. */
+const HOLD_UNTIL_LAST_MS = 3600000;
 /** How far ahead the sun is looked at. */
 const SUN_HORIZON_H = 3;
 
@@ -203,6 +206,21 @@ export function evaluateZone(ctx: EvalContext): Decision {
     steps.push({ kind: 'set', value: r1(target), code, params: { mode: zoneMode, hour } });
   }
 
+  // the weather offset of the moment (used in step 4, and to tell whether a preheat is already done)
+  const outdoorForWeather = ctx.outdoor.stale ? null : ctx.outdoor.temp;
+  let weatherOffset = 0;
+  if (outdoorForWeather !== null) {
+    weatherOffset = curveOffset(ctx.config.climate.curve, outdoorForWeather);
+    if (ctx.config.climate.seasonEnabled) weatherOffset += seasonOffset(ctx.outdoor.avg7);
+    weatherOffset *= zone.weather.scale;
+    weatherOffset = Math.max(-3, Math.min(1.5, weatherOffset));
+  }
+  // A preheat that has started is kept until its time (see PreheatHold), but not when the room is already warm more than an
+  // hour before it: then the room would sit at the comfort temperature for hours (a room that warms much faster than its
+  // starting values say, until it has been learned). It is let go, the room coasts, and the preheat starts again when the
+  // room model says it is needed. In the last hour it is always kept, so the room does not dip just before the time.
+  const warmEarly = (wanted: number, until: number) => ctx.roomTemp !== null && ctx.roomTemp >= wanted + Math.min(0, weatherOffset) - 0.2 && until - now > HOLD_UNTIL_LAST_MS;
+
   // 3. preheat
   let hold: PreheatHold | null = null;
   if (!chipActive && zoneMode !== 'home') {
@@ -213,7 +231,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
       const lead = preheatLeadMs(zone, current, homeTarget, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal, ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined);
       // once started, the preheat is kept until the arrival: the lead time shrinks as the room warms, and a room that warms
       // faster than the model says would otherwise switch off and on again
-      const kept = ctx.preheatHold?.kind === 'arrival' && ctx.preheatHold.until === arrival && Math.abs(ctx.preheatHold.wanted - homeTarget) < 0.05;
+      const kept = ctx.preheatHold?.kind === 'arrival' && ctx.preheatHold.until === arrival && Math.abs(ctx.preheatHold.wanted - homeTarget) < 0.05 && !warmEarly(homeTarget, arrival);
       if ((lead > 0 && now >= arrival - lead) || kept) {
         hold = { kind: 'arrival', until: arrival, wanted: r1(homeTarget) };
         target = homeTarget;
@@ -244,8 +262,9 @@ export function evaluateZone(ctx: EvalContext): Decision {
       if (lead > 0 && now >= boundary - lead) best = { at: boundary, wanted };
     }
     // a preheat that has started is kept until the table steps up (see PreheatHold), as long as the table still asks for it
+    // and the room is not warm long before that
     const kept = ctx.preheatHold;
-    if (!best && kept && kept.kind === 'plan' && kept.until > now && kept.wanted > target + 0.2 && homeSetpointAt(zone, kept.until, tz) >= kept.wanted - 0.05) {
+    if (!best && kept && kept.kind === 'plan' && kept.until > now && kept.wanted > target + 0.2 && homeSetpointAt(zone, kept.until, tz) >= kept.wanted - 0.05 && !warmEarly(kept.wanted, kept.until)) {
       best = { at: kept.until, wanted: kept.wanted };
     }
     if (best) {
@@ -261,13 +280,9 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // 4. weather compensation (only for Home and preheating: not for the away levels, boost, always on)
   if ((state === 'home' || state === 'preheat') && !boost && !always) {
-    const outdoor = ctx.outdoor.stale ? null : ctx.outdoor.temp;
-    let offset = 0;
+    const outdoor = outdoorForWeather;
+    const offset = weatherOffset;
     if (outdoor !== null) {
-      offset = curveOffset(ctx.config.climate.curve, outdoor);
-      if (ctx.config.climate.seasonEnabled) offset += seasonOffset(ctx.outdoor.avg7);
-      offset *= zone.weather.scale;
-      offset = Math.max(-3, Math.min(1.5, offset));
       if (Math.abs(offset) >= 0.1) {
         target += offset;
         steps.push({ kind: 'add', value: r1(offset), code: offset > 0 ? 'weather.cold' : 'weather.mild', params: { temp: r1(outdoor) } });
@@ -293,10 +308,11 @@ export function evaluateZone(ctx: EvalContext): Decision {
     }
   }
 
-  // 4b. price shifting, automatic for rooms with high heat storage: store heat when power is cheap and coast when it
-  // is expensive (home/preheat rooms only). It is always explained as the reason for the change.
-  if (ctx.price && !always && zone.preset === 'high' && ctx.price.level && (state === 'home' || state === 'preheat')) {
-    const coastHours = ctx.thermal?.coastHours ?? Infinity;
+  // 4b. price shifting, automatic for rooms that keep their heat (8 h or more to lose 2 °C, learned or the starting value
+  // of the heating type): store heat when power is cheap and coast when it is expensive (home/preheat rooms only). It is
+  // always explained as the reason for the change.
+  const coastHours = (ctx.thermal ?? zoneThermal(zone)).coastHours;
+  if (ctx.price && !always && coastHours >= STORES_HEAT_COAST_HOURS && ctx.price.level && (state === 'home' || state === 'preheat')) {
     if (ctx.price.level === 'cheap' && ctx.price.maxOverheatC > 0) {
       const room = Math.max(0, zone.maxTemp - target);
       const add = Math.min(ctx.price.maxOverheatC, room);
@@ -334,9 +350,12 @@ export function evaluateZone(ctx: EvalContext): Decision {
     headline = reasons.length - 1;
   }
 
-  // 6b. capacity shed: bounded drop to stay under the monthly limit (never for manual, boost, window)
+  // 6b. capacity shed: bounded drop to stay under the monthly limit (never for an open window, Holiday, boost, Always on or a
+  // temperature set by hand, which wins over it anyway)
   const unshedTarget = target;
-  if (ctx.shed && state !== 'window' && state !== 'holiday' && !boost && !always) {
+  const manualActive = !!ctx.manualTarget && ctx.manualTarget.until > now;
+  const shedExempt = state === 'window' || state === 'holiday' || boost || always || manualActive;
+  if (ctx.shed && !shedExempt) {
     const lowered = Math.max(zone.minTemp, target - ctx.shed.dropC);
     if (lowered < target - 0.05) {
       target = lowered;
@@ -369,5 +388,5 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // an open window or a temperature set by hand ends the preheat; the power limit only pauses it
   const keep = hold !== null && state !== 'window' && state !== 'manual' ? hold : null;
-  return { target: r1(target), steps, state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline, preheatHold: keep };
+  return { target: r1(target), steps, state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline, preheatHold: keep, shedExempt };
 }

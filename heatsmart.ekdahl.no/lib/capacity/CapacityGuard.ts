@@ -62,6 +62,8 @@ export class CapacityGuard {
   private acc: HourAccumulator;
   private peaks: DailyPeaks = {};
   private active = new Map<string, ActiveShed>();
+  /** rooms brought back lately: their power can take up to half an hour to show (a heat pump follows late) */
+  private restoring = new Map<string, ActiveShed>();
   private cooldown = new Map<string, number>();
   private lastShedAt = 0;
   private lastRestoreAt = 0;
@@ -81,6 +83,7 @@ export class CapacityGuard {
     if (Array.isArray(raw?.active)) for (const [id, a] of raw.active) if (typeof id === 'string' && a) this.active.set(id, a);
     if (Array.isArray(raw?.history)) this.history = raw.history.filter((x: any) => Number.isFinite(x?.h) && Number.isFinite(x?.kw));
     if (Array.isArray(raw?.cooldown)) for (const [id, t] of raw.cooldown) this.cooldown.set(id, t);
+    if (Array.isArray(raw?.restoring)) for (const [id, a] of raw.restoring) if (typeof id === 'string' && a) this.restoring.set(id, a);
   }
 
   getShed(zoneId: string): { dropC: number; projectedKw: number; limitKw: number } | null {
@@ -106,7 +109,7 @@ export class CapacityGuard {
     return this.active.size > 0;
   }
 
-  /** One control step (call every ~10 s). */
+  /** One control step (called every 15 s). */
   tick(): void {
     const now = this.d.now();
     const cfg = this.d.getConfig().capacity;
@@ -152,6 +155,7 @@ export class CapacityGuard {
         this.active.clear();
         changed = true;
       }
+      this.restoring.clear();
       this.insufficient = false;
     } else {
       const plan = planShed({
@@ -164,6 +168,7 @@ export class CapacityGuard {
         restoreKw: limit * 0.75,
         zones,
         active: this.active,
+        restoring: this.restoring,
         cooldownUntil: this.cooldown,
         lastShedAt: this.lastShedAt,
         lastRestoreAt: this.lastRestoreAt,
@@ -178,11 +183,13 @@ export class CapacityGuard {
       for (const id of plan.add) {
         const z = zones.find((x) => x.id === id);
         if (!z) continue;
-        this.active.set(id, { since: now, dropC: z.shed.maxDropC, estKw: z.estKw });
+        this.active.set(id, { since: now, dropC: z.shed.maxDropC, estKw: z.estKw, startTemp: z.roomTemp });
         this.lastShedAt = now;
         changed = true;
       }
       for (const id of plan.restore) {
+        const a = this.active.get(id);
+        if (a) this.restoring.set(id, { since: now, dropC: a.dropC, estKw: a.estKw });
         this.active.delete(id);
         this.cooldown.set(id, now + 15 * 60000);
         this.lastRestoreAt = now;
@@ -199,6 +206,9 @@ export class CapacityGuard {
     if (!wasShedding && this.active.size > 0) this.d.emit({ type: 'sheddingStarted', projectedKw: round(projected ?? 0), limitKw: limit, rooms: this.active.size });
     if (wasShedding && this.active.size === 0) this.d.emit({ type: 'sheddingEnded' });
     for (const [id, t] of this.cooldown) if (t <= now) this.cooldown.delete(id);
+    // the delay setting goes up to 3 hours: by then the power of a restored room shows on the meter (the planner itself stops
+    // counting a room once its own delay has passed)
+    for (const [id, a] of this.restoring) if (now - a.since > 3 * 3600000 || this.active.has(id)) this.restoring.delete(id);
 
     this.snapshot = this.buildSnapshot(now, !!dev && !!cfg.meterDeviceId, stale, limit, allowed, requiredCut, sheddable, controlling);
     if (changed) this.d.onShedChange();
@@ -213,6 +223,7 @@ export class CapacityGuard {
       history: this.history,
       active: [...this.active.entries()],
       cooldown: [...this.cooldown.entries()],
+      restoring: [...this.restoring.entries()],
     };
     // without a meter nothing changes: do not wear the flash with the same data every minute
     const json = JSON.stringify(state);

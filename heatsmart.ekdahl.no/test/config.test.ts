@@ -14,7 +14,7 @@ describe('config', () => {
     expect(c.zones[0].maxTemp).toBeGreaterThanOrEqual(c.zones[0].minTemp);
     expect(c.zones[0].rule).toMatchObject({ type: 'minPeople', min: 1 });
     expect(c.zones[0].weather.scale).toBe(2);
-    expect(c.zones[0].heatingType).toBe('hydronic');
+    expect(c.zones[0].heatingType).toBe('panel'); // unknown: the default, an electric panel heater
   });
   it('drops duplicate persons and bad exceptions', () => {
     const c = sanitizeConfig({ persons: [{ id: 'a', exceptions: [{ from: 'x', to: 'y' }] }, { id: 'a' }] });

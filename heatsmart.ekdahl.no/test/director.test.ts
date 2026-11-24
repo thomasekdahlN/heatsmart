@@ -4,7 +4,8 @@ import { defaultConfig, defaultZone } from '../lib/config';
 import { Director, DirectorEvent, Timers } from '../lib/Director';
 import { LearningService } from '../lib/learning/LearningService';
 import { PriceService } from '../lib/price/PriceService';
-import { Config, ZoneConfig } from '../lib/types';
+import { Config, HeatingType, ZoneConfig } from '../lib/types';
+import { AIR_TO_AIR_COP_CURVE, copAt } from '../lib/heatingTypes';
 import { FakeGateway } from './helpers/fakeGateway';
 import { TZ } from './helpers/ctx';
 
@@ -27,7 +28,7 @@ function setup(over: (cfg: Config, gw: FakeGateway) => void = () => {}, store = 
   const cfg = defaultConfig();
   cfg.climate.curve = [{ t: 0, offset: 0 }];
   cfg.climate.useForecast = false;
-  const zone: ZoneConfig = { ...defaultZone('living', 'Living room'), thermostats: [{ deviceId: 't1', enabled: true }] };
+  const zone: ZoneConfig = { ...defaultZone('living', 'Living room', 'hydronic'), thermostats: [{ deviceId: 't1', enabled: true }] };
   cfg.zones = [zone];
   over(cfg, gw);
   store.data.config = cfg;
@@ -866,6 +867,7 @@ describe('Director', () => {
     const { director } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
       c.zones[0].shed.nominalKw = 2;
+      c.savings.copCurve = [{ t: 0, cop: 3 }]; // a flat COP of 3: enough saved in three hours to show (rounded to 0.1 kWh)
     });
     await director.start();
     director.setPersonPresent('p', false);
@@ -969,7 +971,7 @@ describe('Director', () => {
       c.capacity.enabled = true;
       c.capacity.meterDeviceId = 'meter';
       c.capacity.limitsKw = Array(12).fill(5);
-      c.savings.copHydronic = 3;
+      c.savings.copCurve = [{ t: 0, cop: 3 }]; // a flat COP of 3
       c.zones[0].heatingType = 'hydronic';
       c.zones[0].shed.nominalKw = 3; // 3 kW of heat = 1 kW of electricity at COP 3
       g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 9000 }, updated: { measure_power: Date.now() } });
@@ -983,15 +985,40 @@ describe('Director', () => {
     director.stop();
   });
 
-  it('uses the measured power of any thermostat that measures, and applies the COP only to estimated heat output', async () => {
-    const run = async (measuredW: number | null, heatingType: 'hydronic' | 'electric') => {
+  it('a water-floor room frees more electricity in the cold: the COP curve at the outdoor temperature', async () => {
+    const run = async (outdoor: number) => {
       const { gw, director } = setup((c, g) => {
         c.capacity.enabled = true;
         c.capacity.meterDeviceId = 'meter';
         c.capacity.limitsKw = Array(12).fill(5);
-        c.savings.copHydronic = 3;
+        c.climate.outdoorDeviceId = 'out';
+        c.zones[0].shed.nominalKw = 3; // 3 kW of heat
+        g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 9000 }, updated: { measure_power: Date.now() } });
+        g.addDevice({ id: 'out', capabilities: ['measure_temperature'], values: { measure_temperature: outdoor }, updated: { measure_temperature: Date.now() } });
+      });
+      await director.start();
+      for (let i = 0; i < 6; i++) {
+        gw.emit('meter', 'measure_power', 9000);
+        gw.emit('out', 'measure_temperature', outdoor);
+        await vi.advanceTimersByTimeAsync(30000);
+      }
+      const est = director.getStatus().capacity.shedRooms[0]?.estKw;
+      director.stop();
+      return est;
+    };
+    expect(await run(10)).toBeCloseTo(3 / 4.6, 1); // mild: COP 4.6, about 0.65 kW
+    expect(await run(-15)).toBeCloseTo(3 / 2, 1); // hard frost: COP 2, 1.5 kW
+  });
+
+  it('uses the measured power of any thermostat that measures, and applies the COP only to estimated heat output', async () => {
+    const run = async (measuredW: number | null, heatingType: HeatingType, nominalKw: number | null = 3) => {
+      const { gw, director } = setup((c, g) => {
+        c.capacity.enabled = true;
+        c.capacity.meterDeviceId = 'meter';
+        c.capacity.limitsKw = Array(12).fill(5);
+        c.savings.copCurve = [{ t: 0, cop: 3 }]; // a flat COP of 3
         c.zones[0].heatingType = heatingType;
-        c.zones[0].shed.nominalKw = 3;
+        c.zones[0].shed.nominalKw = nominalKw;
         g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 9000 }, updated: { measure_power: Date.now() } });
         if (measuredW !== null) {
           const t = g.getDevice('t1')!;
@@ -1012,6 +1039,11 @@ describe('Director', () => {
     expect(await run(1500, 'electric')).toBeCloseTo(1.5, 1);
     expect(await run(null, 'hydronic')).toBeCloseTo(1, 1); // 3 kW heat / COP 3
     expect(await run(null, 'electric')).toBeCloseTo(3, 1); // 1:1
+    expect(await run(null, 'panel')).toBeCloseTo(3, 1); // 1:1
+    expect(await run(null, 'radiator')).toBeCloseTo(1, 1); // water from the heat pump: / COP
+    expect(await run(null, 'airToAir')).toBeCloseTo(3 / copAt(AIR_TO_AIR_COP_CURVE, 5), 1); // the room's own heat pump: / its COP (5 °C when the outdoor temperature is unknown)
+    expect(await run(null, 'panel', null)).toBeCloseTo(1, 1); // nothing given: a 1 kW panel heater
+    expect(await run(null, 'fireplace', null)).toBeUndefined(); // a fire frees no electricity: never lowered for the power limit
   });
 
   it('warns once, in one line, when the only thermostat of a room is unavailable', async () => {

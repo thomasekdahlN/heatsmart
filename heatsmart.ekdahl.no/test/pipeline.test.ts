@@ -242,8 +242,8 @@ describe('pipeline: the table is a time to be warm', () => {
     expect(evaluateZone(ctx({ now: wednesday(5, 30), roomTemp: 21 }))).toMatchObject({ state: 'home', target: 19 });
   });
   it('a slow room starts earlier than a fast one', () => {
-    const slow = evaluateZone(ctx({ now: wednesday(2), roomTemp: 18 }, { preset: 'high' }));
-    const fast = evaluateZone(ctx({ now: wednesday(2), roomTemp: 18 }, { preset: 'low' }));
+    const slow = evaluateZone(ctx({ now: wednesday(2), roomTemp: 18 }, { heatingType: 'hydronic' }));
+    const fast = evaluateZone(ctx({ now: wednesday(2), roomTemp: 18 }, { heatingType: 'electricLight' }));
     expect(slow.state).toBe('preheat');
     expect(fast.state).toBe('home');
   });
@@ -270,6 +270,28 @@ describe('pipeline: a preheat that has started is kept until its time', () => {
     expect(kept.preheatHold).toEqual(started.preheatHold);
   });
 
+  it('is let go when the room is warm more than an hour before its time, and starts again when it is needed', () => {
+    const hold = { kind: 'plan' as const, until: wednesday(6), wanted: 21 };
+    // warm at 03:00, three hours early (a room that warms much faster than its starting values say): let go, back to the night's 19
+    const early = evaluateZone(ctx({ now: wednesday(3), roomTemp: 20.9, preheatHold: hold }));
+    expect(early).toMatchObject({ state: 'home', target: 19, preheatHold: null });
+    // not warm yet at 03:00: kept
+    expect(evaluateZone(ctx({ now: wednesday(3), roomTemp: 19.5, preheatHold: hold }))).toMatchObject({ state: 'preheat', target: 21 });
+    // the room has cooled to 18 by 04:30: the room model starts the preheat again for 06:00
+    expect(evaluateZone(ctx({ now: wednesday(4, 30), roomTemp: 18.5 }))).toMatchObject({ state: 'preheat', target: 21 });
+  });
+
+  it('says which rooms the power guard may not lower: Holiday, an open window, boost, Always on, a temperature set by hand', () => {
+    const holiday = { mode: 'holiday' as const, since: 1, source: 'persons' as const };
+    expect(evaluateZone(ctx({ now: wednesday(12), roomTemp: 20 })).shedExempt).toBe(false);
+    expect(evaluateZone(ctx({ now: wednesday(12), roomTemp: 20, house: away })).shedExempt).toBe(false);
+    const inHoliday = evaluateZone(ctx({ now: wednesday(12), roomTemp: 20, house: holiday, shed: { dropC: 2, projectedKw: 9, limitKw: 8 } }));
+    expect(inHoliday.shedExempt).toBe(true);
+    expect(inHoliday.state).toBe('holiday'); // not lowered
+    expect(evaluateZone(ctx({ now: wednesday(12), roomTemp: 20, windowActive: true, windowSince: wednesday(11) })).shedExempt).toBe(true);
+    expect(evaluateZone(ctx({ now: wednesday(12), roomTemp: 20, manualTarget: { target: 22, until: wednesday(15) } })).shedExempt).toBe(true);
+  });
+
   it('is let go at the time, and when the table no longer steps up', () => {
     const hold = { kind: 'plan' as const, until: wednesday(6), wanted: 21 };
     expect(evaluateZone(ctx({ now: wednesday(6, 1), roomTemp: 21, preheatHold: hold })).preheatHold).toBeNull();
@@ -290,9 +312,13 @@ describe('pipeline: a preheat that has started is kept until its time', () => {
     const arrival = wednesday(12) + hours(5);
     const started = evaluateZone(ctx({ house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 18 }));
     expect(started).toMatchObject({ state: 'preheat', target: 21, preheatHold: { kind: 'arrival', until: arrival, wanted: 21 } });
-    const later = { now: wednesday(12) + hours(3), house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 20.9 };
+    // in the last hour the room is nearly there: without the hold the lead time is 0 and the room would go back to Away
+    const later = { now: arrival - 50 * 60000, house: away, persons: [person('kid', 'away')], nextArrivals: { kid: arrival }, roomTemp: 20.9 };
     expect(evaluateZone(ctx(later)).state).toBe('away');
     expect(evaluateZone(ctx({ ...later, preheatHold: started.preheatHold }))).toMatchObject({ state: 'preheat', target: 21 });
+    // warm already two hours before the arrival: let go, the room coasts and the preheat starts again when it is needed
+    const early = { ...later, now: arrival - hours(2), preheatHold: started.preheatHold };
+    expect(evaluateZone(ctx(early))).toMatchObject({ state: 'away', preheatHold: null });
     // a different arrival time is a different plan
     expect(evaluateZone(ctx({ ...later, nextArrivals: { kid: arrival + hours(2) }, preheatHold: started.preheatHold })).state).toBe('away');
   });
@@ -404,7 +430,7 @@ describe('pipeline: Always on (a room rule)', () => {
   it('has no smartness at all: no price, sun, weather, preheating, open-window rule or power guard', () => {
     const price = { level: 'cheap' as const, nokPerKwh: 0.3, coastMinutes: 0, maxOverheatC: 1, coastDropC: 1 };
     const expensive = { ...price, level: 'expensive' as const };
-    const high = { preset: 'high' as const };
+    const high = { heatingType: 'hydronic' as const };
     expect(evaluateZone(ctx({ price }, high)).target).toBe(22); // Home: stores heat
     expect(evaluateZone(ctx({ price }, { ...high, ...rule })).target).toBe(21); // Always on: does not
     expect(evaluateZone(ctx({ price: expensive }, { ...high, ...rule })).target).toBe(21);
@@ -507,7 +533,7 @@ describe('pipeline: the three away levels', () => {
     });
 
     it('lets a quick room (electric) go as deep as it is set', () => {
-      const d = evaluateZone(ctx({ house: level('away'), outdoor: { temp: 0, avg7: null, stale: false } }, { ...deep, heatingType: 'electric', preset: 'low' }));
+      const d = evaluateZone(ctx({ house: level('away'), outdoor: { temp: 0, avg7: null, stale: false } }, { ...deep, heatingType: 'electricLight' }));
       expect(d.target).toBe(17);
       expect(d.reasons.some((r) => r.code === 'setback.limited')).toBe(false);
     });

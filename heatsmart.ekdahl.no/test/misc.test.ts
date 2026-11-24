@@ -1,7 +1,7 @@
 import { EventLog } from '../lib/EventLog';
 import { formatAgoCompact } from '../lib/time';
 import { describe, expect, it } from 'vitest';
-import { detectFamily, roundToStep, suggestContactKind, suggestHeatingType } from '../lib/adapters/thermostat';
+import { detectFamily, isThermostatCandidate, roundToStep, suggestContactKind, suggestHeatingType } from '../lib/adapters/thermostat';
 import { curveOffset, seasonOffset } from '../lib/engine/climate';
 import { newWindowRuntime, updateWindow } from '../lib/engine/window';
 import { parseMetForecast } from '../lib/climate/met';
@@ -18,9 +18,29 @@ describe('adapters', () => {
     expect(detectFamily(['target_temperature', 'thermofloor_mode'])).toBe('floor');
     expect(detectFamily(['target_temperature'])).toBe('generic');
   });
-  it('suggests electric only for metering floor thermostats', () => {
+  it('suggests the heating type from the device class and the thermostat, an electric panel heater when nothing tells', () => {
     expect(suggestHeatingType(['target_temperature', 'thermofloor_mode', 'measure_power', 'measure_voltage'])).toBe('electric');
-    expect(suggestHeatingType(['target_temperature', 'vt_onoff'])).toBe('hydronic');
+    expect(suggestHeatingType(['target_temperature', 'thermofloor_mode'])).toBe('hydronic');
+    expect(suggestHeatingType(['target_temperature', 'vt_onoff'])).toBe('panel');
+    expect(suggestHeatingType(['target_temperature', 'measure_temperature'])).toBe('panel');
+    expect(suggestHeatingType(['target_temperature', 'onoff', 'fan_speed'])).toBe('airToAir'); // a thermostat with a fan
+    expect(suggestHeatingType(['target_temperature', 'valve_position'])).toBe('radiator');
+    expect(suggestHeatingType(['target_temperature'], 'heater')).toBe('panel');
+    expect(suggestHeatingType(['target_temperature'], 'airconditioning')).toBe('airToAir');
+    expect(suggestHeatingType(['target_temperature', 'fan_mode'], 'heatpump')).toBe('airToAir');
+    expect(suggestHeatingType(['target_temperature'], 'heatpump')).toBe('hydronic');
+    expect(suggestHeatingType(['target_temperature'], 'radiator')).toBe('radiator');
+    expect(suggestHeatingType(['target_temperature'], 'fireplace')).toBe('fireplace');
+  });
+
+  it('offers heaters, radiators, fireplaces and air-to-air heat pumps for a room, but only adds thermostats on its own', () => {
+    expect(isThermostatCandidate('thermostat', ['target_temperature'])).toBe(true);
+    expect(isThermostatCandidate('heater', ['target_temperature'])).toBe(false); // not added to a room on its own
+    for (const cls of ['heater', 'airconditioning', 'radiator', 'fireplace']) expect(isThermostatCandidate(cls, ['target_temperature'], true)).toBe(true);
+    expect(isThermostatCandidate('heatpump', ['target_temperature', 'fan_speed'], true)).toBe(true);
+    expect(isThermostatCandidate('heatpump', ['target_temperature'], true)).toBe(false); // heats water for the house
+    expect(isThermostatCandidate('waterheater', ['target_temperature'], true)).toBe(false);
+    expect(isThermostatCandidate('heater', ['onoff'], true)).toBe(false); // no target temperature
   });
   it('rounds to the device step and range', () => {
     expect(roundToStep(20.3, 5, 35, 0.5)).toBe(20.5);
@@ -99,7 +119,7 @@ describe('MET forecast', () => {
 describe('room model and preheat lead', () => {
   const H = 3600000;
   it('lead time grows with the gap and with the cold outside, and is zero when the room is warm', () => {
-    const z = defaultZone('z', 'z'); // hydronic/high preset
+    const z = defaultZone('z', 'z', 'hydronic'); // hydronic/high preset
     expect(preheatLeadMs(z, 20.9, 21, 5)).toBe(0);
     const near = preheatLeadMs(z, 19.5, 21, 5);
     const far = preheatLeadMs(z, 16, 21, 5);
@@ -108,21 +128,32 @@ describe('room model and preheat lead', () => {
     expect(preheatLeadMs(z, 5, 24, -20)).toBeLessThanOrEqual(12 * H * 1.1 + 15 * 60000); // never more than 12 h (+margin)
   });
 
+  it('a model that says the room never gets there still gives a short lead for a small step (not 12 h)', () => {
+    const z = defaultZone('z', 'z', 'hydronic');
+    // pessimistic learned model: full heat only reaches about 21 °C at 0 °C outside, so 22.5 is "unreachable"
+    const weak = zoneThermal(z, { k: 0.05, H: 1.05 });
+    expect(preheatLeadMs(z, 22, 22.5, 0, weak)).toBeLessThan(2 * H);
+    expect(preheatLeadMs(z, 22, 22.5, 0, weak)).toBeGreaterThan(0);
+    // a bigger step takes longer, and it is still capped at 12 h
+    expect(preheatLeadMs(z, 18, 22.5, 0, weak)).toBeGreaterThan(preheatLeadMs(z, 22, 22.5, 0, weak));
+    expect(preheatLeadMs(z, 5, 24, -20, weak)).toBeLessThanOrEqual(12 * H * 1.1 + 15 * 60000);
+  });
+
   it('the preset model reproduces its own heat-up hours (18 → 20 °C at 0 °C outside)', () => {
-    const z = defaultZone('z', 'z'); // 5 h per 2 °C
+    const z = defaultZone('z', 'z', 'hydronic'); // 5 h per 2 °C
     const lead = preheatLeadMs(z, 18, 20, 0);
     expect(lead).toBeCloseTo(5 * H * 1.1 + 15 * 60000, -3);
   });
 
   it('a faster learned room starts later than a slower one', () => {
-    const z = defaultZone('z', 'z');
+    const z = defaultZone('z', 'z', 'hydronic');
     const fast = zoneThermal(z, { k: 0.02, H: 1.6 });
     const slow = zoneThermal(z, { k: 0.02, H: 0.8 });
     expect(preheatLeadMs(z, 18, 21, 0, fast)).toBeLessThan(preheatLeadMs(z, 18, 21, 0, slow));
   });
 
   it('learned values beat the preset', () => {
-    const z = defaultZone('z', 'Z'); // hydronic/high: 5 h / 12 h
+    const z = defaultZone('z', 'Z', 'hydronic'); // hydronic/high: 5 h / 12 h
     const preset = zoneThermal(z);
     expect(preset.heatUpHours).toBeCloseTo(5, 6);
     expect(preset.coastHours).toBeCloseTo(12, 6);

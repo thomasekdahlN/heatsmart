@@ -92,6 +92,14 @@ describe('using the sun', () => {
     expect(preheatLeadMs(zone, 17, 21, 5, { ...sunny, S: 0 }, { solar: () => 0.5, nowMs: now })).toBe(without); // no learned sun term: as before
   });
 
+  it('a slow room that the sun simulation does not get there within 12 h still gets the full 12 h lead', () => {
+    // a light electric floor (quick starting values), but a learned room that is very slow: about 37 h for 17 → 21 °C at 0 °C outside
+    const quick = defaultZone('q', 'Q', 'electricLight');
+    const slow = zoneThermal(quick, { k: 0.01, H: 0.3, S: 1 });
+    const lead = preheatLeadMs(quick, 17, 21, 0, slow, { solar: () => 0, nowMs: now });
+    expect(lead).toBe(Math.round(12 * 3600000 * 1.1) + 15 * 60000);
+  });
+
   it('lowers the target by what the sun will do, never more than 1 °C, and only in Home', () => {
     const base = ctx({ now, roomTemp: 20.5, thermal: sunny, solarKw: () => 1.0 });
     const d = evaluateZone(base);

@@ -1,9 +1,11 @@
+import { DEFAULT_COP_CURVES, DEFAULT_HEATING_TYPE, isHeatingType, migrateHeatingType, PLANT_TYPES } from './heatingTypes';
 import { FACINGS } from './solar/sun';
 import {
   CapacityConfig,
   ClimateConfig,
   Config,
   ContactKind,
+  CopPoint,
   HeatingType,
   PersonConfig,
   PresenceRule,
@@ -15,7 +17,6 @@ import {
   WaterHeaterConfig,
   ZoneShedConfig,
   ScheduleEntry,
-  ThermalPreset,
   ZoneConfig,
 } from './types';
 
@@ -30,8 +31,6 @@ export const SETTINGS_KEYS = {
   solar: 'solar',
 } as const;
 
-const HEATING_TYPES: HeatingType[] = ['hydronic', 'electric', 'other'];
-const PRESETS: ThermalPreset[] = ['high', 'medium', 'low'];
 const KINDS: ContactKind[] = ['window', 'exteriorDoor', 'interiorDoor'];
 const PRICE_ZONES: PriceZone[] = ['NO1', 'NO2', 'NO3', 'NO4', 'NO5'];
 
@@ -143,7 +142,7 @@ export function defaultConfig(): Config {
     overridesVersion: 2,
     capacity: defaultCapacity(),
     price: defaultPrice(),
-    savings: { copHydronic: 3 },
+    savings: { plantType: 'airToWater', copCurve: DEFAULT_COP_CURVES.airToWater.map((p) => ({ ...p })) },
     onboarded: false,
   };
 }
@@ -170,13 +169,12 @@ function sanitizeWaterHeater(w: any, i: number): WaterHeaterConfig {
   };
 }
 
-export function defaultZone(id: string, name: string, heatingType: HeatingType = 'hydronic'): ZoneConfig {
+export function defaultZone(id: string, name: string, heatingType: HeatingType = DEFAULT_HEATING_TYPE): ZoneConfig {
   return {
     id,
     name,
     enabled: true,
     heatingType,
-    preset: heatingType === 'electric' ? 'medium' : 'high',
     thermostats: [],
     contacts: [],
     motionDeviceIds: [],
@@ -346,16 +344,34 @@ function sanitizeSetpoints(s: any, version?: number): Setpoints {
   };
 }
 
+/**
+ * The heat pump and its COP curve. Before 1.11 there was one COP number (default 3): a number that was changed is kept as a
+ * flat curve (what the user chose), the untouched default becomes the curve of an air-to-water heat pump.
+ */
+function sanitizeSavings(raw: any): Config['savings'] {
+  const plantType = PLANT_TYPES.includes(raw?.plantType) ? (raw.plantType as Config['savings']['plantType']) : 'airToWater';
+  const given = Array.isArray(raw?.copCurve)
+    ? raw.copCurve
+        .filter((p: any) => p && typeof p === 'object')
+        .map((p: any) => ({ t: num(p.t, 0, -40, 40), cop: num(p.cop, 3, 1, 8) }))
+        .sort((a: CopPoint, b: CopPoint) => a.t - b.t)
+    : [];
+  if (given.length) return { plantType, copCurve: given };
+  const old = typeof raw?.copHydronic === 'number' && Number.isFinite(raw.copHydronic) ? Math.min(8, Math.max(1, raw.copHydronic)) : null;
+  if (old !== null && Math.abs(old - 3) > 0.01) return { plantType, copCurve: [{ t: 0, cop: old }] };
+  return { plantType, copCurve: DEFAULT_COP_CURVES[plantType].map((p) => ({ ...p })) };
+}
+
 export function sanitizeZone(z: any): ZoneConfig {
   const id = str(z?.id);
-  const heatingType = oneOf(z?.heatingType, HEATING_TYPES, 'hydronic');
+  // the thermal storage choice of earlier versions lives on only in the floor kinds (see migrateHeatingType)
+  const heatingType = migrateHeatingType(isHeatingType(z?.heatingType) ? z.heatingType : DEFAULT_HEATING_TYPE, z?.preset);
   const base = defaultZone(id, str(z?.name, id), heatingType);
   const minTemp = num(z?.minTemp, base.minTemp, 5, 25);
   const maxTemp = Math.max(minTemp, num(z?.maxTemp, base.maxTemp, 10, 30));
   return {
     ...base,
     enabled: bool(z?.enabled, true),
-    preset: oneOf(z?.preset, PRESETS, base.preset),
     thermostats: Array.isArray(z?.thermostats)
       ? z.thermostats
           .filter((t: any) => typeof t?.deviceId === 'string')
@@ -532,9 +548,7 @@ export function sanitizeConfig(raw: any): Config {
     ...overrideDurations(raw, d),
     capacity: sanitizeCapacity(raw?.capacity),
     price: sanitizePrice(raw?.price),
-    savings: {
-      copHydronic: num(raw?.savings?.copHydronic, d.savings.copHydronic, 1, 8),
-    },
+    savings: sanitizeSavings(raw?.savings),
     notifications: {
       devices: bool(raw?.notifications?.devices, true),
       windows: bool(raw?.notifications?.windows, true),

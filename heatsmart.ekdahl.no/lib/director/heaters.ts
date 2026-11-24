@@ -58,7 +58,7 @@ export class HeaterController {
         kind: 'heater',
         name: this.name(),
         heatingType: 'electric',
-        preset: 'low',
+        coastHours: 0,
         mode: 'home',
         unshedTarget: 1,
         minTemp: 0,

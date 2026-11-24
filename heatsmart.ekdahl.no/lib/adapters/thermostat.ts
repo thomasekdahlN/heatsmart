@@ -1,3 +1,4 @@
+import { DEFAULT_HEATING_TYPE } from '../heatingTypes';
 import { ContactKind, HeatingType } from '../types';
 
 export type ThermostatFamily = 'virtual' | 'floor' | 'generic';
@@ -16,12 +17,26 @@ export function detectFamily(capabilities: string[]): ThermostatFamily {
 }
 
 /**
- * Suggestion only: hardware floor thermostats that meter their own power are electric,
- * everything else (virtual/relay thermostats) is assumed hydronic. The user confirms in setup.
+ * Suggestion only, the user confirms it in the room settings. From Homey's device class first (heater, heat pump, air
+ * conditioning, radiator, fireplace), then from the thermostat: a floor thermostat that meters its own power is electric
+ * floor heating, one without is a water floor; a thermostat with a fan is an air-to-air heat pump, one with a valve a
+ * radiator. Anything else is taken for an electric panel heater, the most common heating in Norwegian homes.
  */
-export function suggestHeatingType(capabilities: string[]): HeatingType {
-  const metersPower = capabilities.includes('measure_power') || capabilities.includes('measure_voltage');
-  return detectFamily(capabilities) === 'floor' && metersPower ? 'electric' : 'hydronic';
+export function suggestHeatingType(capabilities: string[], deviceClass = 'thermostat'): HeatingType {
+  const hasFan = capabilities.some((c) => /fan/i.test(c));
+  if (deviceClass === 'airconditioning') return 'airToAir';
+  // a heat pump with a fan is in the room (air-to-air); one without heats water for the floors or radiators
+  if (deviceClass === 'heatpump') return hasFan ? 'airToAir' : 'hydronic';
+  if (deviceClass === 'fireplace') return 'fireplace';
+  if (deviceClass === 'radiator') return 'radiator';
+  if (deviceClass === 'heater') return 'panel';
+  if (detectFamily(capabilities) === 'floor') {
+    const metersPower = capabilities.includes('measure_power') || capabilities.includes('measure_voltage');
+    return metersPower ? 'electric' : 'hydronic';
+  }
+  if (hasFan) return 'airToAir';
+  if (capabilities.some((c) => /valve/i.test(c))) return 'radiator';
+  return DEFAULT_HEATING_TYPE;
 }
 
 /**
@@ -34,8 +49,21 @@ export function isHeatSmartDevice(driverId: string | undefined, capabilities: st
   return id.includes('no.ekdahl.heatsmart') || id.includes('no.ekdahl.heatmind') || capabilities.includes('heatsmart_mode') || capabilities.includes('heatsmart_house_mode') || capabilities.includes('heatmind_mode') || capabilities.includes('heatmind_house_mode');
 }
 
-export function isThermostatCandidate(deviceClass: string, capabilities: string[]): boolean {
-  return deviceClass === 'thermostat' && capabilities.includes('target_temperature');
+/** Homey device classes, besides thermostats, that heat a room by a target temperature and can be offered for a room. */
+const HEATING_CLASSES = new Set(['heater', 'airconditioning', 'radiator', 'fireplace']);
+
+/**
+ * A device that can control a room's temperature. Thermostats always; with `anyHeating` also heaters, radiators, fireplaces
+ * and air-to-air heat pumps (the settings page offers them and the user picks). A heat pump without a fan heats water for the
+ * whole house (its target may be the hot water) and is never offered; neither are water heaters (they have their own page).
+ * Only thermostats are added to a room on their own when they appear, so an update never takes over a heater nobody chose.
+ */
+export function isThermostatCandidate(deviceClass: string, capabilities: string[], anyHeating = false): boolean {
+  if (!capabilities.includes('target_temperature')) return false;
+  if (deviceClass === 'thermostat') return true;
+  if (!anyHeating) return false;
+  if (deviceClass === 'heatpump') return capabilities.some((c) => /fan/i.test(c));
+  return HEATING_CLASSES.has(deviceClass);
 }
 
 export function roundToStep(value: number, min: number, max: number, step: number): number {

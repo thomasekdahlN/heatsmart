@@ -7,6 +7,7 @@ import { evaluateZone } from '../engine/pipeline';
 import { seedModel, zoneThermal } from '../engine/thermal';
 import { newWindowRuntime, updateWindow, WindowRuntime } from '../engine/window';
 import { EventLog } from '../EventLog';
+import { AIR_TO_AIR_COP_CURVE, copAt, heatingProfile, STORES_HEAT_COAST_HOURS } from '../heatingTypes';
 import { DeviceGateway, DeviceInfo } from '../gateway/DeviceGateway';
 import { formatNumber as fmtNum, t } from '../i18n';
 import { LEARN_DAYS_NEEDED, LearningService } from '../learning/LearningService';
@@ -273,15 +274,16 @@ export class RoomManager {
         id: z.id,
         name: z.name,
         heatingType: z.heatingType,
-        preset: z.preset,
+        coastHours: this.thermalOf(z).coastHours,
         mode: d.zoneMode,
         unshedTarget: d.unshedTarget,
         minTemp: z.minTemp,
         roomTemp: this.snapshots.get(z.id)?.roomTemp ?? null,
         shed: z.shed,
         estKw: this.estimateKw(z),
-        lagMin: z.shed.lagMinutes ?? defaultLagMinutes(z.heatingType, z.preset),
-        protectedRoom: d.state === 'manual' || d.state === 'boost' || d.state === 'window' || d.state === 'always',
+        lagMin: z.shed.lagMinutes ?? defaultLagMinutes(z.heatingType),
+        // the decision says which rooms it will not lower (an open window, Holiday, boost, Always on, a temperature set by hand)
+        protectedRoom: d.shedExempt ?? (d.state === 'manual' || d.state === 'boost' || d.state === 'window' || d.state === 'always' || d.state === 'holiday'),
         occupiedMicro: z.rule.type === 'micro' && d.zoneMode === 'home',
       });
     }
@@ -390,8 +392,8 @@ export class RoomManager {
     let dropSince: number | null = null;
     let windowDrop: { dropC: number; minutes: number } | null = null;
     const info = this.d.learning.getLearned(zone.id);
-    const learned = info && info.usable ? info : null; // only a model with enough data replaces the preset
-    const thermal = zoneThermal(zone, learned);
+    const learned = info && info.usable ? info : null; // only a model with enough data replaces the starting values
+    const thermal = this.thermalOf(zone);
     // sunlight on this room's windows (kW/m²), from the forecast and the direction the room faces
     const facingDeg = facingDegrees(zone.facing);
     const solarFn = facingDeg !== null && this.d.solar ? (ms: number) => this.d.solar!.verticalKw(ms, facingDeg) : null;
@@ -409,7 +411,8 @@ export class RoomManager {
       if (r.active && r.dropC !== null && r.minutes !== null) windowDrop = { dropC: r.dropC, minutes: r.minutes };
     } else rt.drop.reset();
     const priceCfg = this.d.getConfig().price;
-    const shiftOn = priceCfg.type === 'spot' && zone.preset === 'high';
+    // storing heat when power is cheap only makes sense for a room that keeps its heat (learned, or its kind) and is heated with electricity
+    const shiftOn = priceCfg.type === 'spot' && thermal.coastHours >= STORES_HEAT_COAST_HOURS && heatingProfile(zone.heatingType).power !== 'fuel';
     const priceLevel = shiftOn ? this.d.price.level(now) : null;
     if (priceLevel !== 'expensive') rt.coastSince = null;
     if (outdoor.sensorStale && this.d.getConfig().climate.outdoorDeviceId) warnings.push({ code: 'warn.outdoorStale' });
@@ -537,8 +540,8 @@ export class RoomManager {
         H: thermal.H,
         S: round1(thermal.S),
         sunSegments: info?.sunSamples ?? 0,
-        presetK: seedModel(zone.preset, zone.heatingType).k,
-        presetH: seedModel(zone.preset, zone.heatingType).H,
+        presetK: seedModel(zone.heatingType).k,
+        presetH: seedModel(zone.heatingType).H,
         usable: !!learned,
         spanDays: Math.round(this.d.learning.spanDays(zone.id) * 10) / 10,
         needDays: LEARN_DAYS_NEEDED,
@@ -546,6 +549,12 @@ export class RoomManager {
     };
     this.publish(zone, snapshot);
     return w.pendingMs;
+  }
+
+  /** The room model in use: the learned one once the room has a month of data, otherwise the starting values of its heating type. */
+  private thermalOf(zone: ZoneConfig) {
+    const info = this.d.learning.getLearned(zone.id);
+    return zoneThermal(zone, info && info.usable ? info : null);
   }
 
   private publish(zone: ZoneConfig, snapshot: ZoneSnapshot): void {
@@ -597,23 +606,29 @@ export class RoomManager {
     if (measuredW > 50) return measuredW / 1000;
     const nominal = zone.shed.nominalKw;
     const idle = this.zoneHeating(devs) === false;
+    const profile = heatingProfile(zone.heatingType);
+    // heat pumps give less heat per kWh the colder it is: the COP at today's outdoor temperature
+    const out = this.d.climate.getOutdoor();
+    const outdoor = out.stale ? null : out.temp;
     let full: number;
-    if (zone.heatingType === 'electric') {
-      full = nominal ?? 1;
-    } else if (zone.heatingType === 'hydronic') {
-      // Water floors draw power at the heat pump, not in the room: closing a loop lowers the pump's power
+    if (profile.power === 'plant') {
+      // Water floors and radiators draw power at the heat pump, not in the room: closing a loop lowers the pump's power
       // later, once it no longer has to heat that room.
-      if (nominal !== null) full = nominal / Math.max(1, this.d.getConfig().savings.copHydronic);
+      if (nominal !== null) full = nominal / copAt(this.d.getConfig().savings.copCurve, outdoor);
       else {
         const plantId = this.d.getConfig().capacity.plantDeviceId;
         const plant = plantId ? gw.getDevice(plantId) : undefined;
         const plantKw = plant && typeof plant.values.measure_power === 'number' ? (plant.values.measure_power as number) / 1000 : 0;
-        const hydronic = this.d.getConfig().zones.filter((z) => z.enabled && z.heatingType === 'hydronic');
-        const callingForHeat = hydronic.filter((z) => this.zoneHeating(z.thermostats.map((t) => gw.getDevice(t.deviceId)).filter((d): d is DeviceInfo => !!d)) === true).length;
-        full = plantKw > 0.3 ? plantKw / Math.max(1, callingForHeat || hydronic.length) : 0.4;
+        const waterRooms = this.d.getConfig().zones.filter((z) => z.enabled && heatingProfile(z.heatingType).power === 'plant');
+        const callingForHeat = waterRooms.filter((z) => this.zoneHeating(z.thermostats.map((t) => gw.getDevice(t.deviceId)).filter((d): d is DeviceInfo => !!d)) === true).length;
+        full = plantKw > 0.3 ? plantKw / Math.max(1, callingForHeat || waterRooms.length) : profile.defaultKw;
       }
+    } else if (profile.power === 'airPump') {
+      // the given number is heat output: the heat pump draws a quarter of it in mild weather, half in hard frost
+      full = nominal !== null ? nominal / copAt(AIR_TO_AIR_COP_CURVE, outdoor) : profile.defaultKw;
     } else {
-      full = nominal ?? 0.5;
+      // electric heating 1:1; a fire frees no electricity unless its (electric) output is given
+      full = nominal ?? profile.defaultKw;
     }
     return idle ? full * 0.3 : full;
   }

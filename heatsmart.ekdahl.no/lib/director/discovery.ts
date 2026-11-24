@@ -25,8 +25,8 @@ export function discover(gw: DeviceGateway, configuredZoneIds: ReadonlySet<strin
         name: z.name,
         configured: configuredZoneIds.has(z.id),
         thermostats: inZone
-          .filter((d) => d.zoneId === z.id && isThermostatCandidate(d.class, d.capabilities))
-          .map((d) => ({ ...brief(d), family: detectFamily(d.capabilities), suggestedType: suggestHeatingType(d.capabilities) })),
+          .filter((d) => d.zoneId === z.id && isThermostatCandidate(d.class, d.capabilities, true))
+          .map((d) => ({ ...brief(d), family: detectFamily(d.capabilities), suggestedType: suggestHeatingType(d.capabilities, d.class) })),
       };
     })
     .filter((z) => z.thermostats.length > 0);
