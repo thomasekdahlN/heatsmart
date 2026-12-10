@@ -34,11 +34,36 @@ export function sunPosition(tMs: number, lat: number, lon: number): { elevation:
   return { elevation: el / RAD, azimuth: ((az / RAD) % 360 + 360) % 360 };
 }
 
+/** How much of the ground's light is reflected: 0.2 for grass, earth and asphalt (what Open-Meteo assumes too). */
+export const GROUND_ALBEDO = 0.2;
+/** Snow reflects far more: fresh snow about 0.8, old and wet snow 0.5-0.7. */
+export const SNOW_ALBEDO = 0.6;
+/** Snow on the ground from this depth (cm) counts as snow cover. */
+export const SNOW_COVER_CM = 3;
+
+/** The ground's reflectance for a snow depth in cm (unknown = no snow). */
+export function albedoFor(snowCm: number | null | undefined): number {
+  return typeof snowCm === 'number' && snowCm >= SNOW_COVER_CM ? SNOW_ALBEDO : GROUND_ALBEDO;
+}
+
 /**
- * Sunlight (W/m²) on a vertical window facing `facingDeg`: the direct beam that hits the glass at an angle
- * (direct normal irradiance × cos of the angle) plus half of the sky's diffuse light.
+ * Below these elevations the direct beam is mostly hidden by terrain, trees and houses, and the forecast's direct light at a
+ * grazing sun is uncertain: from 1° to 5° it fades in.
  */
-export function verticalIrradiance(dni: number, diffuse: number, elevationDeg: number, azimuthDeg: number, facingDeg: number): number {
-  const direct = elevationDeg > 0 ? dni * Math.max(0, Math.cos(elevationDeg * RAD) * Math.cos((azimuthDeg - facingDeg) * RAD)) : 0;
-  return Math.max(0, direct + 0.5 * Math.max(0, diffuse));
+const LOW_SUN_FROM = 1;
+const LOW_SUN_FULL = 5;
+
+/**
+ * Sunlight (W/m²) on a vertical window facing `facingDeg`, the isotropic model: the direct beam that hits the glass at an angle
+ * (direct normal irradiance × cos of the angle, faded in for a sun just above the horizon), half of the sky's diffuse light,
+ * and half of the light the ground reflects (the albedo times the light on the ground; with snow this is a large part of what
+ * a window gets in winter, also one facing north).
+ */
+export function verticalIrradiance(dni: number, diffuse: number, elevationDeg: number, azimuthDeg: number, facingDeg: number, albedo = GROUND_ALBEDO): number {
+  const lowSun = Math.min(1, Math.max(0, (elevationDeg - LOW_SUN_FROM) / (LOW_SUN_FULL - LOW_SUN_FROM)));
+  const beam = Math.max(0, dni);
+  const sky = Math.max(0, diffuse);
+  const direct = elevationDeg > 0 ? beam * lowSun * Math.max(0, Math.cos(elevationDeg * RAD) * Math.cos((azimuthDeg - facingDeg) * RAD)) : 0;
+  const onGround = (elevationDeg > 0 ? beam * Math.sin(elevationDeg * RAD) : 0) + sky;
+  return Math.max(0, direct + 0.5 * sky + 0.5 * albedo * onGround);
 }

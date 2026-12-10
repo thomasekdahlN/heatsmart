@@ -9,4 +9,8 @@ module.exports = {
   async setArrival({ homey, body }) {
     return homey.app.widgetSetArrival(body);
   },
+
+  async setDayCalendar({ homey, body }) {
+    return homey.app.widgetSetDayCalendar(body);
+  },
 };

@@ -13,10 +13,10 @@ import {
   ZoneConfig,
   ZoneState,
 } from '../types';
-import { formatWhen, localParts } from '../time';
-import { homeSetpointAt } from './setpoints';
+import { dateKey, formatWhen, localParts } from '../time';
+import { DayCalendars, homeSetpointAt } from './setpoints';
 import { curveOffset, seasonOffset } from './climate';
-import { maxSetbackC, preheatLeadMs, ThermalParams, zoneThermal } from './thermal';
+import { maxSetbackC, preheatLeadMs, preheatModelHours, ThermalParams, zoneThermal } from './thermal';
 import { STORES_HEAT_COAST_HOURS } from '../heatingTypes';
 import { freeRunPeak, SolarFn } from '../learning/model';
 import { mostPresent } from '../presence/PresenceModel';
@@ -25,7 +25,8 @@ export interface EvalContext {
   now: number;
   tz: string;
   zone: ZoneConfig;
-  config: Pick<Config, 'windows' | 'climate'>;
+  /** absoluteMinTemp: the house's lowest temperature (°C), above every room's own minimum; missing = only the room's */
+  config: Pick<Config, 'windows' | 'climate'> & Partial<Pick<Config, 'absoluteMinTemp'>>;
   house: HouseState;
   persons: PersonState[];
   /** personId → next expected arrival (ms) */
@@ -47,6 +48,8 @@ export interface EvalContext {
   warnings: Reason[];
   /** effective heat-up/coast hours (learned, or the starting values of the heating type); optional for tests */
   thermal?: ThermalParams;
+  /** dates the house uses another day's calendar (local date → weekday); missing = the normal week */
+  dayCalendars?: DayCalendars | null;
   /** sunlight on this room's windows (kW/m²) from the forecast; null/missing when the room has no direction or there is no forecast */
   solarKw?: SolarFn | null;
   /** spot-price situation; null when price shifting is off */
@@ -57,14 +60,24 @@ export interface EvalContext {
   preheatHold?: PreheatHold | null;
   /** active capacity shed for this room */
   shed?: { dropC: number; projectedKw: number; limitKw: number } | null;
+  /** how much the sun lowered the target in the last decision (°C), so a sun drop that has started is not let go at once */
+  sunDropBefore?: number | null;
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const STALE_TEMP_HOURS = 8;
 /** A started preheat is always kept in its last hour, even when the room is warm already. */
 const HOLD_UNTIL_LAST_MS = 3600000;
-/** How far ahead the sun is looked at. */
-const SUN_HORIZON_H = 3;
+/**
+ * How far ahead the sun is looked at: 3 hours, longer for a room that keeps its heat (half its hours to lose 2 °C, at most 8):
+ * a water floor in concrete has to stop heating hours before the sun comes, or the floor's stored heat and the sun add up.
+ */
+function sunHorizonHours(coastHours: number): number {
+  return Math.min(8, Math.max(3, coastHours / 2));
+}
+/** A sun drop starts at 0.3 °C and, once started, is kept down to 0.1 °C, so the target does not flip at the edge. */
+const SUN_DROP_START = 0.3;
+const SUN_DROP_KEEP = 0.1;
 
 function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
   const { zone, house, persons, now, tz } = ctx;
@@ -126,10 +139,18 @@ function relevantArrival(ctx: EvalContext): number | null {
 
 /** The pure decision pipeline: inputs → target temperature, state and reasons. */
 export function evaluateZone(ctx: EvalContext): Decision {
-  const { zone, now, tz } = ctx;
-  const hour = localParts(now, tz).hour;
-  // the away levels are degrees below the Home calendar of that hour
-  const sp = (mode: Mode, at = now) => homeSetpointAt(zone, at, tz) + (mode === 'home' ? 0 : zone.setpoints[mode]);
+  const { now, tz } = ctx;
+  // The house's lowest temperature overrides everything that is worked out below: it raises the room's own minimum (and its
+  // maximum, if that is lower still), so no away level, open window, power guard, price or sun takes the room under it.
+  const houseMin = ctx.config.absoluteMinTemp ?? 0;
+  const zone = houseMin > ctx.zone.minTemp ? { ...ctx.zone, minTemp: houseMin, maxTemp: Math.max(ctx.zone.maxTemp, houseMin) } : ctx.zone;
+  const nowParts = localParts(now, tz);
+  const hour = nowParts.hour;
+  // the Home calendar of an instant: the weekday's, or the one of the day the house was told to use on that date
+  const days = ctx.dayCalendars ?? null;
+  const homeAt = (at: number) => homeSetpointAt(zone, at, tz, days);
+  // Away and Trip are degrees below the Home calendar of that hour; Holiday is one fixed temperature
+  const sp = (mode: Mode, at = now) => (mode === 'holiday' ? zone.setpoints.holiday : homeAt(at) + (mode === 'home' ? 0 : zone.setpoints[mode]));
   const warnings: Reason[] = [...ctx.warnings];
   if (ctx.roomTempAgeHours !== null && ctx.roomTempAgeHours > STALE_TEMP_HOURS) {
     warnings.push({ code: 'warn.tempStale', params: { hours: Math.round(ctx.roomTempAgeHours) } });
@@ -179,18 +200,36 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // further than it can recover within a few hours is cold when people walk in (a water floor most of all).
   const steps: CalcStep[] = [];
   const homeNow = sp('home');
-  let setback = !boost && !always && zoneMode !== 'home' ? Math.abs(zone.setpoints[zoneMode]) : 0;
+  // the weather offset of the moment: used in step 4, and in everything that looks ahead to a Home temperature (how deep the
+  // room may be set back, when a preheat must start, whether it is done), because the room is heated to Home plus the offset
+  const outdoorForWeather = ctx.outdoor.stale ? null : ctx.outdoor.temp;
+  let weatherOffset = 0;
+  if (outdoorForWeather !== null) {
+    weatherOffset = curveOffset(ctx.config.climate.curve, outdoorForWeather);
+    if (ctx.config.climate.seasonEnabled) weatherOffset += seasonOffset(ctx.outdoor.avg7);
+    weatherOffset = Math.max(-3, Math.min(1.5, weatherOffset));
+  }
+
+  // Holiday is a fixed temperature, not a setback: over a long stay away the room is held still instead of following the
+  // calendar up and down each day, and the arrival date (or the first person home) brings it back up
+  const holiday = !boost && !always && zoneMode === 'holiday';
+  let setback = !boost && !always && (zoneMode === 'away' || zoneMode === 'trip') ? Math.abs(zone.setpoints[zoneMode]) : 0;
   let limitedFrom: number | null = null;
   if (zoneMode === 'away' && setback > 0 && !chipActive && relevantArrival(ctx) === null) {
-    const room = maxSetbackC(zone, homeNow, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal);
+    const room = maxSetbackC(zone, homeNow + weatherOffset, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal);
     if (setback > room) {
       limitedFrom = setback;
       setback = room;
     }
   }
-  let target = boost ? homeNow + 1 : homeNow - setback;
+  let target = boost ? homeNow + 1 : holiday ? zone.setpoints.holiday : homeNow - setback;
   reasons.push({ code: 'base', params: { target: r1(target), hour, mode: zoneMode } });
-  if (boost) {
+  // today follows another day's calendar (a holiday at home on a weekday): said, unless the room is at its fixed Holiday temperature
+  const swappedDay = days?.[dateKey(nowParts)];
+  if (swappedDay !== undefined && swappedDay !== nowParts.weekday && !holiday) reasons.push({ code: 'calendar.day', params: { day: swappedDay } });
+  if (holiday) {
+    steps.push({ kind: 'set', value: r1(target), code: 'base', params: { mode: 'holiday', hour } });
+  } else if (boost) {
     steps.push({ kind: 'set', value: r1(homeNow), code: 'base', params: { mode: 'home', hour } });
     steps.push({ kind: 'add', value: 1, code: 'boost' });
   } else if (setback > 0.05) {
@@ -206,20 +245,25 @@ export function evaluateZone(ctx: EvalContext): Decision {
     steps.push({ kind: 'set', value: r1(target), code, params: { mode: zoneMode, hour } });
   }
 
-  // the weather offset of the moment (used in step 4, and to tell whether a preheat is already done)
-  const outdoorForWeather = ctx.outdoor.stale ? null : ctx.outdoor.temp;
-  let weatherOffset = 0;
-  if (outdoorForWeather !== null) {
-    weatherOffset = curveOffset(ctx.config.climate.curve, outdoorForWeather);
-    if (ctx.config.climate.seasonEnabled) weatherOffset += seasonOffset(ctx.outdoor.avg7);
-    weatherOffset *= zone.weather.scale;
-    weatherOffset = Math.max(-3, Math.min(1.5, weatherOffset));
-  }
+  // what a preheat aims at: the wanted Home temperature with the weather offset (step 4 adds it to a preheating room), within
+  // the room's minimum and maximum
+  const aimOf = (wanted: number) => Math.min(zone.maxTemp, Math.max(zone.minTemp, wanted + weatherOffset));
   // A preheat that has started is kept until its time (see PreheatHold), but not when the room is already warm more than an
   // hour before it: then the room would sit at the comfort temperature for hours (a room that warms much faster than its
   // starting values say, until it has been learned). It is let go, the room coasts, and the preheat starts again when the
   // room model says it is needed. In the last hour it is always kept, so the room does not dip just before the time.
-  const warmEarly = (wanted: number, until: number) => ctx.roomTemp !== null && ctx.roomTemp >= wanted + Math.min(0, weatherOffset) - 0.2 && until - now > HOLD_UNTIL_LAST_MS;
+  const warmEarly = (wanted: number, until: number) => ctx.roomTemp !== null && ctx.roomTemp >= aimOf(wanted) - 0.2 && until - now > HOLD_UNTIL_LAST_MS;
+  const sun = ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined;
+  const outdoorNow = ctx.outdoor.stale ? null : ctx.outdoor.temp;
+  // a new preheat records where it starts and what the model says it takes, so the room can learn how right that was; a
+  // preheat that is kept carries what it started with
+  const newHold = (kind: PreheatHold['kind'], until: number, wanted: number, current: number): PreheatHold => {
+    const before = ctx.preheatHold;
+    const same = before && before.kind === kind && before.until === until && Math.abs(before.wanted - r1(wanted)) < 0.05 && before.startedAt !== undefined;
+    const aim = r1(aimOf(wanted));
+    if (same) return { ...before, kind, until, wanted: r1(wanted), aim };
+    return { kind, until, wanted: r1(wanted), startedAt: now, fromTemp: current, modelHours: Math.round(preheatModelHours(zone, current, aim, outdoorNow, ctx.thermal, sun) * 100) / 100, aim };
+  };
 
   // 3. preheat
   let hold: PreheatHold | null = null;
@@ -228,12 +272,12 @@ export function evaluateZone(ctx: EvalContext): Decision {
     if (arrival !== null) {
       const homeTarget = sp('home', arrival); // the table that applies on the arrival day
       const current = ctx.roomTemp ?? target;
-      const lead = preheatLeadMs(zone, current, homeTarget, ctx.outdoor.stale ? null : ctx.outdoor.temp, ctx.thermal, ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined);
+      const lead = preheatLeadMs(zone, current, aimOf(homeTarget), outdoorNow, ctx.thermal, sun);
       // once started, the preheat is kept until the arrival: the lead time shrinks as the room warms, and a room that warms
       // faster than the model says would otherwise switch off and on again
       const kept = ctx.preheatHold?.kind === 'arrival' && ctx.preheatHold.until === arrival && Math.abs(ctx.preheatHold.wanted - homeTarget) < 0.05 && !warmEarly(homeTarget, arrival);
       if ((lead > 0 && now >= arrival - lead) || kept) {
-        hold = { kind: 'arrival', until: arrival, wanted: r1(homeTarget) };
+        hold = newHold('arrival', arrival, homeTarget, current);
         target = homeTarget;
         steps.push({ kind: 'set', value: r1(target), code: 'preheat', params: { time: formatWhen(arrival, ctx.now, tz) } });
         state = 'preheat';
@@ -252,23 +296,22 @@ export function evaluateZone(ctx: EvalContext): Decision {
   if (zoneMode === 'home' && !boost && !always && state !== 'preheat') {
     const startOfHour = now - (localParts(now, tz).minute * 60000 + (now % 60000));
     const current = ctx.roomTemp ?? target;
-    const outdoorNow = ctx.outdoor.stale ? null : ctx.outdoor.temp;
     let best: { at: number; wanted: number } | null = null;
     for (let i = 1; i <= 12; i++) {
       const boundary = startOfHour + i * 3600000;
-      const wanted = homeSetpointAt(zone, boundary, tz);
+      const wanted = homeAt(boundary);
       if (wanted <= target + 0.2 || (best && wanted <= best.wanted)) continue;
-      const lead = preheatLeadMs(zone, current, wanted, outdoorNow, ctx.thermal, ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined);
+      const lead = preheatLeadMs(zone, current, aimOf(wanted), outdoorNow, ctx.thermal, sun);
       if (lead > 0 && now >= boundary - lead) best = { at: boundary, wanted };
     }
     // a preheat that has started is kept until the table steps up (see PreheatHold), as long as the table still asks for it
     // and the room is not warm long before that
     const kept = ctx.preheatHold;
-    if (!best && kept && kept.kind === 'plan' && kept.until > now && kept.wanted > target + 0.2 && homeSetpointAt(zone, kept.until, tz) >= kept.wanted - 0.05 && !warmEarly(kept.wanted, kept.until)) {
+    if (!best && kept && kept.kind === 'plan' && kept.until > now && kept.wanted > target + 0.2 && homeAt(kept.until) >= kept.wanted - 0.05 && !warmEarly(kept.wanted, kept.until)) {
       best = { at: kept.until, wanted: kept.wanted };
     }
     if (best) {
-      hold = { kind: 'plan', until: best.at, wanted: r1(best.wanted) };
+      hold = newHold('plan', best.at, best.wanted, current);
       target = best.wanted;
       state = 'preheat';
       const time = formatWhen(best.at, ctx.now, tz);
@@ -293,14 +336,17 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // 4a. the sun: when the forecast and what the room has learned say sunshine will lift it above the target within a few
   // hours, the heat is not needed now, so the target is lowered by that much (at most 1 °C) and the sun does the work
+  let sunDrop = 0;
   if (ctx.solarKw && ctx.thermal && ctx.thermal.S > 0 && ctx.roomTemp !== null && state === 'home' && !boost) {
     const tout = ctx.outdoor.stale ? 5 : ctx.outdoor.temp ?? 5;
-    const peak = freeRunPeak(ctx.thermal, ctx.roomTemp, tout, now, SUN_HORIZON_H, ctx.solarKw);
+    const horizon = sunHorizonHours(ctx.thermal.coastHours);
+    const peak = freeRunPeak(ctx.thermal, ctx.roomTemp, tout, now, horizon, ctx.solarKw);
     // only what the sun adds counts: a room that is already warm (in the evening, after the sun has set) peaks at its own
     // temperature without any sun, and that is not "sun on the way"
-    const sunLift = peak - freeRunPeak(ctx.thermal, ctx.roomTemp, tout, now, SUN_HORIZON_H, () => 0);
+    const sunLift = peak - freeRunPeak(ctx.thermal, ctx.roomTemp, tout, now, horizon, () => 0);
     const drop = Math.min(1, Math.round((peak - target - 0.2) * 10) / 10, Math.round(sunLift * 10) / 10, Math.max(0, target - zone.minTemp));
-    if (drop >= 0.3) {
+    if (drop >= ((ctx.sunDropBefore ?? 0) > 0 ? SUN_DROP_KEEP : SUN_DROP_START)) {
+      sunDrop = drop;
       target -= drop;
       steps.push({ kind: 'add', value: r1(-drop), code: 'sun', params: { peak: r1(peak) } });
       reasons.push({ code: 'sun.coast', params: { peak: r1(peak), drop: r1(drop) } });
@@ -375,11 +421,12 @@ export function evaluateZone(ctx: EvalContext): Decision {
     headline = reasons.length - 1;
   }
 
-  // 8. clamp
+  // 8. clamp (the house's lowest temperature when that is above the room's own minimum)
   if (target < zone.minTemp) {
     target = zone.minTemp;
-    steps.push({ kind: 'set', value: r1(target), code: 'clamp.min' });
-    reasons.push({ code: 'clamp.min', params: { min: zone.minTemp } });
+    const code = zone.minTemp > ctx.zone.minTemp ? 'clamp.houseMin' : 'clamp.min';
+    steps.push({ kind: 'set', value: r1(target), code });
+    reasons.push({ code, params: { min: zone.minTemp } });
   } else if (target > zone.maxTemp) {
     target = zone.maxTemp;
     steps.push({ kind: 'set', value: r1(target), code: 'clamp.max' });
@@ -388,5 +435,5 @@ export function evaluateZone(ctx: EvalContext): Decision {
 
   // an open window or a temperature set by hand ends the preheat; the power limit only pauses it
   const keep = hold !== null && state !== 'window' && state !== 'manual' ? hold : null;
-  return { target: r1(target), steps, state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline, preheatHold: keep, shedExempt };
+  return { target: r1(target), steps, state, zoneMode, reasons, warnings, unshedTarget: r1(Math.min(zone.maxTemp, Math.max(zone.minTemp, unshedTarget))), headline, preheatHold: keep, shedExempt, sunDrop };
 }

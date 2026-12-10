@@ -1,7 +1,7 @@
 import { describeArrival } from './arrival';
 import { localParts } from './time';
 import type { Director } from './Director';
-import { localeOf, uiStrings } from './i18n';
+import { localeOf, uiStrings, weekdayName } from './i18n';
 import { Lang, Mode, ZoneModeChoice, ZoneState } from './types';
 
 /** The few texts a widget page needs: the ones whose key starts with one of the prefixes. */
@@ -45,6 +45,10 @@ export interface ArrivalWidget {
   /** today in the Homey time zone (YYYY-MM-DD) and the language of the dates: the page lists the days from here */
   today: string;
   locale: string;
+  /** dates (today and later) the house uses another day's calendar */
+  dayCalendars: Array<{ date: string; day: number; today: boolean }>;
+  /** the names of the days of the week, 0 = Sunday */
+  weekdays: string[];
   strings: Record<string, string>;
 }
 
@@ -59,7 +63,9 @@ export function arrivalWidget(director: Director, lang: Lang, tz: string, now: n
     persons: h.persons.filter((p) => !p.unresolved).map((p) => ({ id: p.id, name: p.name })),
     today,
     locale: localeOf(lang),
-    strings: widgetStrings(lang, ['ui.arrival.']),
+    dayCalendars: h.dayCalendars,
+    weekdays: [0, 1, 2, 3, 4, 5, 6].map((n) => weekdayName(lang, n)),
+    strings: widgetStrings(lang, ['ui.arrival.', 'ui.dayCal.']),
   };
 }
 

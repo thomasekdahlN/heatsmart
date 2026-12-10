@@ -2,7 +2,7 @@ import fs from 'fs';
 import v8 from 'v8';
 import Homey from 'homey';
 import { HeatSmartAppRef } from './lib/appTypes';
-import { arrivalFromBody, parseArrival } from './lib/arrival';
+import { arrivalFromBody, dayCalendarFromBody, parseArrival } from './lib/arrival';
 import { ClimateService } from './lib/climate/ClimateService';
 import { httpsJson } from './lib/climate/met';
 import { defaultPrice, SETTINGS_KEYS } from './lib/config';
@@ -85,6 +85,14 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     const r = arrivalFromBody(body, Date.now(), this.timezone());
     if ('invalid' in r) throw new Error(t(this.getLang(), 'flow.invalidArrival', { text: r.invalid }));
     if (!(await this.getDirector()).setExpectedArrival(r.at, r.personId)) throw new Error(t(this.getLang(), 'api.unknownPerson'));
+    return { ok: true };
+  }
+
+  /** The "Coming home" widget sets another day's calendar for a date: `{ date: "2026-12-03", day: 6 }`, or `{ date, day: null }` for the normal one. */
+  async widgetSetDayCalendar(body: unknown): Promise<{ ok: true }> {
+    const r = dayCalendarFromBody(body, Date.now(), this.timezone());
+    if ('invalid' in r) throw new Error(t(this.getLang(), 'flow.invalidDate', { text: r.invalid }));
+    if (!(await this.getDirector()).setDayCalendar(r.date, r.day)) throw new Error(t(this.getLang(), 'flow.invalidDate', { text: r.date }));
     return { ok: true };
   }
 
@@ -383,6 +391,13 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
       const card = this.homey.flow.getActionCard('arrive_at');
       card.registerRunListener(async (args: any) => setArrivalFrom(`${String(args.date ?? '')} ${String(args.time ?? '')}`.trim(), args.person));
       card.registerArgumentAutocompleteListener('person', everyPersonAutocomplete);
+    });
+    guard('day_calendar', () => {
+      this.homey.flow.getActionCard('day_calendar').registerRunListener(async (args: any) => {
+        const r = dayCalendarFromBody({ date: String(args.date ?? ''), day: args.day }, Date.now(), this.timezone());
+        if ('invalid' in r || r.day === null) throw new Error(t(this.getLang(), 'flow.invalidDate', { text: String(args.date ?? '') }));
+        return director.setDayCalendar(r.date, r.day);
+      });
     });
     guard('arrive_text', () => {
       const card = this.homey.flow.getActionCard('arrive_text');

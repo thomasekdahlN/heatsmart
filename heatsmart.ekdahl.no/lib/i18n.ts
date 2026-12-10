@@ -25,6 +25,15 @@ export const localeOf = (lang: Lang): string => (lang === 'no' ? 'nb-NO' : lang 
 /** The letter for hours in short times: 5 h, 5 t (Norwegian: timer), 5 u (Dutch: uur). */
 export const hourLetter = (lang: Lang): string => (lang === 'no' ? 't' : lang === 'nl' ? 'u' : 'h');
 
+const WEEKDAY_NAMES: Record<Lang, string[]> = {
+  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  no: ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'],
+  nl: ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'],
+};
+
+/** The name of a day of the week (0 = Sunday), as written inside a sentence. */
+export const weekdayName = (lang: Lang, day: number): string => WEEKDAY_NAMES[lang][((day % 7) + 7) % 7];
+
 export function t(lang: Lang, key: string, vars?: Record<string, string | number>): string {
   const entry = MESSAGES[key];
   let text = entry ? entry[lang] || entry.en : key;

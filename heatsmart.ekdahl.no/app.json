@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "no.ekdahl.heatsmart",
-  "version": "2.0.0",
+  "version": "2.3.2",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -63,6 +63,10 @@
     "setArrival": {
       "method": "POST",
       "path": "/arrival"
+    },
+    "setDayCalendar": {
+      "method": "POST",
+      "path": "/daycalendar"
     },
     "getStays": {
       "method": "POST",
@@ -1038,6 +1042,92 @@
       },
       {
         "title": {
+          "en": "Use another day's calendar",
+          "no": "Bruk kalenderen til en annen dag",
+          "nl": "Gebruik de kalender van een andere dag"
+        },
+        "titleFormatted": {
+          "en": "Set the house on [[date]] to use the [[day]] calendar",
+          "no": "Sett huset [[date]] til å bruke kalenderen for [[day]]",
+          "nl": "Laat het huis op [[date]] de kalender van [[day]] gebruiken"
+        },
+        "hint": {
+          "en": "Every room follows the Home calendar of the chosen day on that date, e.g. Saturday's on a weekday you are home on holiday or work from home. It applies to that date only: at midnight the normal week is back. Set it the day before and slow rooms are warm in time.",
+          "no": "Alle rom følger Hjemme-kalenderen til dagen du velger på den datoen, f.eks. lørdagens en hverdag du har ferie hjemme eller hjemmekontor. Gjelder bare den datoen: ved midnatt er den vanlige uka tilbake. Sett den dagen før, så er trege rom varme i tide.",
+          "nl": "Elke kamer volgt op die datum de Thuis-kalender van de gekozen dag, bijv. die van zaterdag op een werkdag dat je vakantie thuis hebt of thuiswerkt. Geldt alleen voor die datum: om middernacht is de gewone week terug. Stel het de dag ervoor in, dan zijn trage kamers op tijd warm."
+        },
+        "args": [
+          {
+            "type": "date",
+            "name": "date"
+          },
+          {
+            "type": "dropdown",
+            "name": "day",
+            "values": [
+              {
+                "id": "1",
+                "label": {
+                  "en": "Monday",
+                  "no": "mandag",
+                  "nl": "maandag"
+                }
+              },
+              {
+                "id": "2",
+                "label": {
+                  "en": "Tuesday",
+                  "no": "tirsdag",
+                  "nl": "dinsdag"
+                }
+              },
+              {
+                "id": "3",
+                "label": {
+                  "en": "Wednesday",
+                  "no": "onsdag",
+                  "nl": "woensdag"
+                }
+              },
+              {
+                "id": "4",
+                "label": {
+                  "en": "Thursday",
+                  "no": "torsdag",
+                  "nl": "donderdag"
+                }
+              },
+              {
+                "id": "5",
+                "label": {
+                  "en": "Friday",
+                  "no": "fredag",
+                  "nl": "vrijdag"
+                }
+              },
+              {
+                "id": "6",
+                "label": {
+                  "en": "Saturday",
+                  "no": "lørdag",
+                  "nl": "zaterdag"
+                }
+              },
+              {
+                "id": "0",
+                "label": {
+                  "en": "Sunday",
+                  "no": "søndag",
+                  "nl": "zondag"
+                }
+              }
+            ]
+          }
+        ],
+        "id": "day_calendar"
+      },
+      {
+        "title": {
           "en": "Preheat a room for an arrival",
           "no": "Forvarm et rom til en ankomst",
           "nl": "Een kamer voorverwarmen voor een aankomst"
@@ -1406,6 +1496,10 @@
         "setArrival": {
           "method": "POST",
           "path": "/arrival"
+        },
+        "setDayCalendar": {
+          "method": "POST",
+          "path": "/daycalendar"
         }
       },
       "id": "arrival"

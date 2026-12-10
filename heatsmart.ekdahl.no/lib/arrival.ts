@@ -1,5 +1,5 @@
 import { localeOf } from './i18n';
-import { addDays, localParts, zonedToUtc } from './time';
+import { addDays, dateKey, localParts, zonedToUtc } from './time';
 import { Lang, PersonState, PresenceRule } from './types';
 
 /** Longest time ahead an arrival can be given (ms). Beyond that it is most likely a typo. */
@@ -151,6 +151,41 @@ export function parseArrival(input: unknown, now: number, tz: string): number | 
     return done(at(addDays(today.year, today.month, today.day, ahead), h, minute));
   }
   return null;
+}
+
+/**
+ * Reads a day (for "use another day's calendar"): a date as Homey's date field gives it ("03-12-2026"), "2026-12-03",
+ * "3.12", a weekday, today, tomorrow or "in 3 days", the same words `parseArrival` reads. Today itself counts. Returns the
+ * local date as "YYYY-MM-DD", or null when it cannot be read, has passed or lies too far ahead.
+ */
+export function parseDay(input: unknown, now: number, tz: string): string | null {
+  if (typeof input !== 'string' || !namesADay(input)) return null;
+  // the last minute of the day, so that today is still ahead
+  const at = parseArrival(`${input.trim()} 23:59`, now, tz);
+  return at === null ? null : dateKey(localParts(at, tz));
+}
+
+/** The text says which day (a date, a weekday, today, tomorrow, "in 3 days"), not only a time: a time alone is not a day. */
+function namesADay(input: string): boolean {
+  const text = input.trim().toLowerCase();
+  if (/\d{1,4}[.\-/]\d{1,2}/.test(text)) return true;
+  const rel = /(?:\b(?:in|over|om)\b|\+)\s*\d{1,3}\s*([a-zæøå]+)/.exec(text);
+  if (rel && DAY_UNITS.has(rel[1])) return true;
+  return (text.match(/[a-zæøå]+/g) ?? []).some((w) => w in WEEKDAY_WORDS || TODAY.has(w) || TOMORROW.has(w) || DAY_AFTER.has(w));
+}
+
+/**
+ * The settings page and the widget set another day's calendar with `{ date: "2026-12-03", day: 6 }` (`day` is the weekday
+ * whose calendar applies, 0 = Sunday) or `{ date, day: null }` to use the normal calendar again. Returns the date and day, or
+ * `invalid` with the text when it cannot be read.
+ */
+export function dayCalendarFromBody(body: unknown, now: number, tz: string): { date: string; day: number | null } | { invalid: string } {
+  const b = body as { date?: unknown; day?: unknown } | null;
+  const date = parseDay(b?.date, now, tz);
+  if (date === null) return { invalid: String(b?.date ?? '') };
+  if (b?.day === null || b?.day === undefined || b.day === '') return { date, day: null };
+  const day = Number(b.day);
+  return Number.isInteger(day) && day >= 0 && day <= 6 ? { date, day } : { invalid: String(b.day) };
 }
 
 /**

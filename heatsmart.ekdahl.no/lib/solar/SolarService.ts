@@ -1,5 +1,5 @@
 import { JsonFetcher, USER_AGENT } from '../climate/met';
-import { sunPosition, verticalIrradiance } from './sun';
+import { albedoFor, sunPosition, verticalIrradiance } from './sun';
 
 interface Store {
   get(key: string): unknown;
@@ -32,9 +32,11 @@ interface Saved {
   lastAttemptAt: number;
   lastSuccessAt: number | null;
   error: string | null;
-  /** [seconds since epoch, direct normal irradiance W/m², diffuse W/m²] per hour */
-  series: Array<[number, number, number]>;
+  /** [seconds since epoch, direct normal irradiance W/m², diffuse W/m², snow depth cm (missing in forecasts from before 2.0)] per hour */
+  series: Entry[];
 }
+
+type Entry = [number, number, number] | [number, number, number, number];
 
 /**
  * Hourly sunlight forecast (Open-Meteo, no key needed). It is only asked for when a room has a direction, at most every
@@ -62,7 +64,7 @@ export class SolarService {
         lastAttemptAt: Number(raw.lastAttemptAt) || 0,
         lastSuccessAt: typeof raw.lastSuccessAt === 'number' ? raw.lastSuccessAt : null,
         error: typeof raw.error === 'string' ? raw.error : null,
-        series: raw.series.filter((x) => Array.isArray(x) && x.length === 3 && x.every(Number.isFinite)) as Saved['series'],
+        series: raw.series.filter((x) => Array.isArray(x) && (x.length === 3 || x.length === 4) && x.every(Number.isFinite)) as Saved['series'],
       };
       // a restart does not make the service look down: judge by what was saved
       if (this.coversNow()) this.status = 'ok';
@@ -105,15 +107,19 @@ export class SolarService {
   private async fetch(loc: { lat: number; lon: number }, now: number): Promise<void> {
     this.saved.lastAttemptAt = now; // counted whether it answers or not
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(2)}&longitude=${loc.lon.toFixed(2)}&hourly=direct_normal_irradiance_instant,diffuse_radiation_instant&past_days=1&forecast_days=2&timeformat=unixtime&timezone=GMT`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(2)}&longitude=${loc.lon.toFixed(2)}&hourly=direct_normal_irradiance_instant,diffuse_radiation_instant,snow_depth&past_days=1&forecast_days=2&timeformat=unixtime&timezone=GMT`;
       const json = await this.deps.fetchJson(url, { 'User-Agent': USER_AGENT, Accept: 'application/json' });
       const t = json?.hourly?.time;
       const dni = json?.hourly?.direct_normal_irradiance_instant;
       const dhi = json?.hourly?.diffuse_radiation_instant;
+      // snow on the ground (m) makes the ground reflect much more light onto the windows; without it the ground is bare
+      const snow = Array.isArray(json?.hourly?.snow_depth) ? (json.hourly.snow_depth as unknown[]) : null;
       if (!Array.isArray(t) || !Array.isArray(dni) || !Array.isArray(dhi) || t.length < 6) throw new Error('unexpected answer');
       const series: Saved['series'] = [];
       for (let i = 0; i < t.length; i++) {
-        if (Number.isFinite(t[i]) && Number.isFinite(dni[i]) && Number.isFinite(dhi[i])) series.push([t[i], Math.round(dni[i]), Math.round(dhi[i])]);
+        if (!Number.isFinite(t[i]) || !Number.isFinite(dni[i]) || !Number.isFinite(dhi[i])) continue;
+        const cm = snow && typeof snow[i] === 'number' && Number.isFinite(snow[i]) ? Math.round((snow[i] as number) * 100) : null;
+        series.push(cm === null ? [t[i], Math.round(dni[i]), Math.round(dhi[i])] : [t[i], Math.round(dni[i]), Math.round(dhi[i]), cm]);
       }
       if (series.length < 6) throw new Error('unexpected answer');
       this.saved = { lastAttemptAt: now, lastSuccessAt: now, error: null, series: this.merge(series, now) };
@@ -130,7 +136,7 @@ export class SolarService {
 
   /** New hours replace old ones with the same time; hours older than four months go. */
   private merge(fresh: Saved['series'], now: number): Saved['series'] {
-    const byTime = new Map<number, [number, number, number]>();
+    const byTime = new Map<number, Entry>();
     for (const e of this.saved.series) byTime.set(e[0], e);
     for (const e of fresh) byTime.set(e[0], e);
     const from = now / 1000 - HISTORY_DAYS * 86400;
@@ -156,12 +162,20 @@ export class SolarService {
 
   /** Sunlight on a window facing `facingDeg` at time `tMs`, in kW/m²; null when there is no forecast for that time. */
   verticalKw(tMs: number, facingDeg: number): number | null {
+    if (this.saved.lastSuccessAt === null || this.now() - this.saved.lastSuccessAt > MAX_AGE_MS) return null;
+    return this.historyKw(tMs, facingDeg);
+  }
+
+  /**
+   * The same from the kept history (four months), however old the last forecast is: for learning, where an hour of the past
+   * is best told by the newest forecast that covered it.
+   */
+  historyKw(tMs: number, facingDeg: number): number | null {
     const loc = this.deps.getLocation();
     const s = this.saved.series;
-    if (!loc || s.length < 2 || this.saved.lastSuccessAt === null) return null;
+    if (!loc || s.length < 2) return null;
     const sec = tMs / 1000;
     if (sec < s[0][0] || sec > s[s.length - 1][0]) return null;
-    if (this.now() - this.saved.lastSuccessAt > MAX_AGE_MS) return null;
     const i = Math.min(this.indexAt(sec), s.length - 2);
     const a = s[i];
     const b = s[i + 1];
@@ -170,7 +184,8 @@ export class SolarService {
     const dni = a[1] + (b[1] - a[1]) * f;
     const dhi = a[2] + (b[2] - a[2]) * f;
     const pos = sunPosition(tMs, loc.lat, loc.lon);
-    return verticalIrradiance(dni, dhi, pos.elevation, pos.azimuth, facingDeg) / 1000;
+    const snowCm = (f < 0.5 ? a : b)[3] ?? null;
+    return verticalIrradiance(dni, dhi, pos.elevation, pos.azimuth, facingDeg, albedoFor(snowCm)) / 1000;
   }
 
   /** Every hour kept (up to four months): [seconds since epoch, direct normal W/m², diffuse W/m²]. */

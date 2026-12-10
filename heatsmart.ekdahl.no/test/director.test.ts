@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClimateService } from '../lib/climate/ClimateService';
-import { defaultConfig, defaultZone } from '../lib/config';
+import { defaultCalendars, defaultConfig, defaultZone } from '../lib/config';
 import { Director, DirectorEvent, Timers } from '../lib/Director';
 import { LearningService } from '../lib/learning/LearningService';
 import { PriceService } from '../lib/price/PriceService';
@@ -90,7 +90,7 @@ describe('Director', () => {
     expect(gw.getDevice('t1')!.values.target_temperature).toBe(17); // half past midnight: the night temperature 19 minus 2
     await vi.advanceTimersByTimeAsync(24 * 3600000);
     expect(director.getStatus().house.mode).toBe('holiday');
-    expect(gw.getDevice('t1')!.values.target_temperature).toBe(15); // 19 minus 4
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(16); // the fixed Holiday temperature, day and night
     director.stop();
   });
 
@@ -267,15 +267,15 @@ describe('Director', () => {
     // away for half an hour: the Away level, 20 °C
     expect(director.getSnapshot('living')).toMatchObject({ state: 'away', target: 20 });
     const before = director.getLog().length;
-    // home in three days: Holiday now (17 °C), without waiting 36 hours
+    // home in three days: Holiday now (16 °C), without waiting 36 hours
     director.setExpectedArrival(Date.now() + 3 * 86400000);
     await vi.advanceTimersByTimeAsync(2 * 60000);
     expect(director.getStatus().house.mode).toBe('holiday');
-    expect(director.getSnapshot('living')).toMatchObject({ state: 'holiday', target: 17 });
+    expect(director.getSnapshot('living')).toMatchObject({ state: 'holiday', target: 16 });
     expect(director.getStatus().house.reason).toMatch(/^Home again \d\d\.\d\d \d\d:\d\d: Holiday until then/);
     const log = director.getLog();
     expect(log.length).toBe(before + 1);
-    expect(log[0].text).toMatch(/^Living room: 20°C → 17°C\. Home again \d\d\.\d\d \d\d:\d\d: Holiday until then/);
+    expect(log[0].text).toMatch(/^Living room: 20°C → 16°C\. Home again \d\d\.\d\d \d\d:\d\d: Holiday until then/);
     // forgetting the date puts the room back on its level
     director.setExpectedArrival(null);
     await vi.advanceTimersByTimeAsync(2 * 60000);
@@ -820,8 +820,33 @@ describe('Director', () => {
     }
     expect(director.getLog().some((e) => e.text.includes('Hot water tank'))).toBe(false);
     const st = director.getStatus().waterHeaters;
-    expect(st[0].lines[0]).toMatch(/switched off by hand/);
+    expect(st[0].lines[0]).toMatch(/HeatSmart did not switch it off/);
     expect(st[1].lines[0]).toMatch(/No switch is picked/);
+    director.stop();
+  });
+
+  it('a switch-off that reaches the heater but times out is still ours: the tank is switched on again, not left off as if by hand', async () => {
+    const { gw, director } = setup((c, g) => {
+      c.capacity.enabled = true;
+      c.capacity.meterDeviceId = 'meter';
+      c.capacity.limitsKw = Array(12).fill(5);
+      c.waterHeaters = [{ id: 'w1', name: 'Bereder', deviceId: 'wh', powerDeviceId: null, nominalKw: 2, priority: null, maxOffMinutes: 60 }];
+      g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 1000 }, updated: { measure_power: Date.now() } });
+      g.addDevice({ id: 'wh', capabilities: ['onoff'], values: { onoff: true } });
+      g.lateOff.add('wh');
+    });
+    await director.start();
+    for (let i = 0; i < 4; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(30000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(false); // the command did reach it
+    expect(director.getStatus().waterHeaters[0].lines[0]).not.toMatch(/by hand/);
+    for (let i = 0; i < 70 && gw.getDevice('wh')!.values.onoff !== true; i++) {
+      gw.emit('meter', 'measure_power', 9000);
+      await vi.advanceTimersByTimeAsync(60000);
+    }
+    expect(gw.getDevice('wh')!.values.onoff).toBe(true);
     director.stop();
   });
 
@@ -867,7 +892,7 @@ describe('Director', () => {
     const { director } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];
       c.zones[0].shed.nominalKw = 2;
-      c.savings.copCurve = [{ t: 0, cop: 3 }]; // a flat COP of 3: enough saved in three hours to show (rounded to 0.1 kWh)
+      c.savings.copCurves[c.savings.plantType] = [{ t: 0, cop: 3 }]; // a flat COP of 3: enough saved in three hours to show (rounded to 0.1 kWh)
     });
     await director.start();
     director.setPersonPresent('p', false);
@@ -971,7 +996,7 @@ describe('Director', () => {
       c.capacity.enabled = true;
       c.capacity.meterDeviceId = 'meter';
       c.capacity.limitsKw = Array(12).fill(5);
-      c.savings.copCurve = [{ t: 0, cop: 3 }]; // a flat COP of 3
+      c.savings.copCurves[c.savings.plantType] = [{ t: 0, cop: 3 }]; // a flat COP of 3
       c.zones[0].heatingType = 'hydronic';
       c.zones[0].shed.nominalKw = 3; // 3 kW of heat = 1 kW of electricity at COP 3
       g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 9000 }, updated: { measure_power: Date.now() } });
@@ -1016,7 +1041,7 @@ describe('Director', () => {
         c.capacity.enabled = true;
         c.capacity.meterDeviceId = 'meter';
         c.capacity.limitsKw = Array(12).fill(5);
-        c.savings.copCurve = [{ t: 0, cop: 3 }]; // a flat COP of 3
+        c.savings.copCurves[c.savings.plantType] = [{ t: 0, cop: 3 }]; // a flat COP of 3
         c.zones[0].heatingType = heatingType;
         c.zones[0].shed.nominalKw = nominalKw;
         g.addDevice({ id: 'meter', capabilities: ['measure_power'], values: { measure_power: 9000 }, updated: { measure_power: Date.now() } });
@@ -1469,5 +1494,51 @@ describe('Director: Always on (a room rule)', () => {
     await vi.advanceTimersByTimeAsync(13 * 3600000);
     expect(director.getSnapshot('living')!.warnings.filter((w) => /window|vindu/i.test(w))).toEqual([]); // no "stuck window" warning
     await director.stop();
+  });
+});
+
+describe("Director: another day's calendar for one date", () => {
+  // weekdays 17 °C, the weekend 22 °C, all day
+  const twoWeeks = (c: Config) => {
+    c.zones[0].setpoints = { ...c.zones[0].setpoints, calendars: defaultCalendars(Array(24).fill(17), Array(24).fill(22)) };
+  };
+
+  it('the whole house follows the chosen calendar that day, it is saved, and it is dropped at midnight', async () => {
+    const { director, store } = setup(twoWeeks);
+    await director.start();
+    expect(director.getSnapshot('living')?.target).toBe(17);
+    expect(director.setDayCalendar('2026-01-14', 6)).toBe(true);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(director.getSnapshot('living')?.target).toBe(22);
+    expect(director.getStatus().house.dayCalendars).toEqual([{ date: '2026-01-14', day: 6, today: true }]);
+    expect((store.data.runtime as { dayCalendars: Record<string, number> }).dayCalendars).toEqual({ '2026-01-14': 6 });
+    expect(director.getLog(5).some((e) => e.text === "Today the house uses Saturday's calendar")).toBe(true);
+    // a restart keeps it
+    director.stop();
+    const again = setup(twoWeeks, store).director;
+    await again.start();
+    expect(again.getSnapshot('living')?.target).toBe(22);
+    // after midnight the normal week is back and the date is forgotten
+    await vi.advanceTimersByTimeAsync(13 * 3600000);
+    expect(again.getSnapshot('living')?.target).toBe(17);
+    expect(again.getDayCalendars()).toEqual([]);
+    expect((store.data.runtime as { dayCalendars: Record<string, number> }).dayCalendars).toEqual({});
+    again.stop();
+  });
+
+  it('a later date is listed as coming, can be replaced and dropped, and a past date or a bad weekday is refused', async () => {
+    const { director } = setup(twoWeeks);
+    await director.start();
+    expect(director.setDayCalendar('2026-01-16', 6)).toBe(true);
+    expect(director.setDayCalendar('2026-01-16', 0)).toBe(true);
+    expect(director.getDayCalendars()).toEqual([{ date: '2026-01-16', day: 0, today: false }]);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(director.getSnapshot('living')?.target).toBe(17);
+    expect(director.setDayCalendar('2026-01-16', null)).toBe(true);
+    expect(director.getDayCalendars()).toEqual([]);
+    expect(director.setDayCalendar('2026-01-13', 6)).toBe(false);
+    expect(director.setDayCalendar('2026-01-16', 7)).toBe(false);
+    expect(director.setDayCalendar('16.01.2026', 6)).toBe(false);
+    director.stop();
   });
 });

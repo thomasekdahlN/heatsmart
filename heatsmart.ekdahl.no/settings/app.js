@@ -100,12 +100,31 @@ function calcTable(z) {
   return `<div class="muted" style="margin-top:6px"><b>${esc(T('ui.calc.title'))}</b></div><table class="calc">${rows}</table>`;
 }
 
-/** "Coming home": when the people will be back, so every room that is set back preheats for it. */
-function arrivalRow(st) {
+/** "Coming home": when the people will be back, so every room that is set back preheats for it. Its own card; the explanation is in the help. */
+function arrivalCard(st) {
   const at = st.house.expectedArrival; const active = at && at > st.now;
   const who = active && st.house.expectedArrivalPerson ? (st.house.persons.find((p) => p.id === st.house.expectedArrivalPerson) || {}).name : '';
-  let r = `<div class="row" style="margin-top:8px"><b>${esc(T('ui.arrival.title'))}</b>${active ? `<span class="badge ok">${esc(fmtWhen(at) + (who ? ' · ' + who : ''))}</span><button data-act="arrivalClear">${esc(T('ui.arrival.clear'))}</button>` : `<span class="muted">${esc(T('ui.arrival.none'))}</span>`}</div>`;
-  r += `<div class="row"><input type="datetime-local" id="arrivalInput" value="${esc(S.arrivalDraft || '')}" placeholder="2026-12-20 18:00" aria-label="${esc(T('ui.arrival.title'))}"><button data-act="arrivalSet">${esc(T('ui.arrival.set'))}</button></div>${st.house.persons.length ? `<div class="row"><span class="muted">${esc(T('ui.arrival.who'))}</span><select id="arrivalPerson" aria-label="${esc(T('ui.arrival.who'))}"><option value="">${esc(T('ui.arrival.house'))}</option>${st.house.persons.map((p) => `<option value="${esc(p.id)}" ${S.arrivalPerson === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` : ''}<div class="muted">${esc(T('ui.arrival.help'))}</div>`;
+  let r = `<h2>${esc(T('ui.arrival.title'))}</h2><div class="card"><div class="row">${active ? `<span class="badge ok grow">${esc(fmtWhen(at) + (who ? ' · ' + who : ''))}</span><button data-act="arrivalClear">${esc(T('ui.arrival.clear'))}</button>` : `<span class="muted">${esc(T('ui.arrival.none'))}</span>`}</div>`;
+  r += `<div class="row"><input type="datetime-local" id="arrivalInput" value="${esc(S.arrivalDraft || '')}" placeholder="2026-12-20 18:00" aria-label="${esc(T('ui.arrival.title'))}">${st.house.persons.length ? `<select id="arrivalPerson" aria-label="${esc(T('ui.arrival.who'))}"><option value="">${esc(T('ui.arrival.house'))}</option>${st.house.persons.map((p) => `<option value="${esc(p.id)}" ${S.arrivalPerson === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}<button data-act="arrivalSet">${esc(T('ui.arrival.set'))}</button></div></div>`;
+  return r + dayCalCard(st);
+}
+
+/** A date ("YYYY-MM-DD", the Homey's day) as "onsdag 3. desember", or "I dag". */
+const fmtDay = (date, today) => {
+  if (today) return T('ui.dayCal.today');
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString(loc(), { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+};
+
+/** "Another day's calendar": the whole house follows e.g. Saturday's Home calendar on one date (a holiday at home on a weekday). */
+function dayCalCard(st) {
+  const list = st.house.dayCalendars || [];
+  const chosen = S.dayCalDay === undefined ? 6 : Number(S.dayCalDay);
+  let r = `<h2>${esc(T('ui.dayCal.title'))}</h2><div class="card"><div class="muted">${esc(T('ui.dayCal.help'))}</div>`;
+  r += list.length
+    ? list.map((e) => `<div class="row"><span class="badge ok grow">${esc(T('ui.dayCal.entry', { when: fmtDay(e.date, e.today), day: dayName(e.day) }))}</span><button data-act="dayCalClear" data-v="${esc(e.date)}">${esc(T('ui.arrival.clear'))}</button></div>`).join('')
+    : `<div class="row"><span class="muted">${esc(T('ui.dayCal.none'))}</span></div>`;
+  r += `<div class="row"><input type="date" id="dayCalDate" min="${esc(todayStr())}" value="${esc(S.dayCalDraft || '')}" aria-label="${esc(T('ui.arrival.date'))}"><span class="muted">${esc(T('ui.dayCal.calendarOf'))}</span><select id="dayCalDay" aria-label="${esc(T('ui.dayCal.calendarOf'))}">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${d === chosen ? 'selected' : ''}>${esc(dayName(d))}</option>`).join('')}</select><button data-act="dayCalSet">${esc(T('ui.dayCal.set'))}</button></div></div>`;
   return r;
 }
 
@@ -114,15 +133,16 @@ function viewOverview() {
   const h = st.house;
   const chips = (cur, act, vals, extra = '', eff = null) => vals.map((m) => `<button class="chip ${cur === m ? 'on' : cur === 'auto' && eff === m ? 'eff' : ''}" aria-pressed="${cur === m}" data-act="${act}" data-v="${m}" ${extra}>${esc(T('ui.mode.' + m))}</button>`).join('');
   let html = '';
-  html += `<h2>${esc(T('ui.house'))}</h2><div class="card"><div class="row">${chips(h.forced ? h.mode : 'auto', 'house', ['auto', 'home', 'away', 'trip', 'holiday'], '', h.mode)}</div><div class="muted">${esc(T('ui.modeLegend'))}</div>
-    <div><b>${esc(T('ui.house.mode', { choice: T('ui.mode.' + (h.forced ? h.mode : 'auto')) }))}</b></div><div class="muted">${esc(h.reason)}</div>`;
-  html += h.persons.map((p) => {
+  // three cards: the mode, who is home, and when they come home
+  html += `<h2>${esc(T('ui.card.mode'))}</h2><div class="card"><div class="row">${chips(h.forced ? h.mode : 'auto', 'house', ['auto', 'home', 'away', 'trip', 'holiday'], '', h.mode)}</div><div class="muted">${esc(T('ui.modeLegend'))}</div>
+    <div><b>${esc(T('ui.house.mode', { choice: T('ui.mode.' + (h.forced ? h.mode : 'auto')) }))}</b></div><div class="muted">${esc(h.reason)}</div></div>`;
+  html += `<h2>${esc(T('ui.card.people'))}</h2><div class="card">` + (h.persons.length ? h.persons.map((p) => {
     const grace = p.state === 'home' && p.present === false && p.leftAt;
     const left = grace ? Math.max(0, Math.ceil(((S.config.presence.awayDelayHours * 3600000) - (st.now - p.leftAt)) / 60000)) : 0;
     const note = grace ? T('ui.person.left', { ago: fmtCompact(st.now - p.leftAt), min: left }) : p.since ? T('ui.ago', { dur: fmtCompact(st.now - p.since) }) : '';
-    return `<div class="row"><b>${esc(p.name)}</b>${p.unresolved ? `<span class="badge warn">⚠ ${esc(T('ui.noSourceShort'))}</span>` : `<span class="badge">${esc(T('ui.mode.' + p.state))}</span><span class="muted">${esc(note)}</span>`}</div>`;
-  }).join('');
-  html += arrivalRow(st) + `</div>`;
+    return `<div class="row person"><b>${esc(p.name)}</b>${p.unresolved ? `<span class="badge warn">⚠ ${esc(T('ui.noSourceShort'))}</span>` : `<span class="badge">${esc(T('ui.mode.' + p.state))}</span><span class="muted" title="${esc(note)}">${esc(note)}</span>`}</div>`;
+  }).join('') : `<div class="muted">${esc(T('ui.people.none'))}</div>`) + `</div>`;
+  html += arrivalCard(st);
   const o = st.outdoor;
   html += `<div class="muted">${esc(T('ui.outdoor'))}: ${o.temp === null ? '–' : o.temp + '°C'} (${esc(T('ui.outdoor.' + o.source))})${st.forecastMax !== null ? ' · ' + esc(T('ui.forecastMax', { v: st.forecastMax })) : ''}</div>`;
   if (st.solar && st.solar.needed && (st.solar.status === 'down' || st.solar.status === 'noLocation')) {
@@ -186,6 +206,11 @@ function clipLayers(layers, a, b) {
 function chart(w, h, x0, x1, y0, y1, layers, tickHours = 6, opts = {}) {
   return zoomable(drawChart(w, h, x0, x1, y0, y1, layers, tickHours, null), { kind: 'time', x0, x1, y0, y1, layers, opts });
 }
+/** "Mon 14:00–15:00: Power 3.45 kW": what a bar says, for the tooltip of the small graph. */
+function barTip(l, b) {
+  const v = Math.round((b.real !== undefined ? b.real : b.v) * 100) / 100;
+  return `${fmtWhen(b.s !== undefined ? b.s : b.x0)}–${hmFmt().format(new Date(b.x1))}: ${l.name ? l.name + ' ' : ''}${v}${l.unit || ''}`;
+}
 function drawChart(w, h, x0, x1, y0, y1, layers, tickHours, view) {
   const fs = view ? view.fs : 9; const L = 30;
   const px = (x) => ((x - x0) / (x1 - x0 || 1)) * (w - 34) + L; const py = (y) => h - 16 - ((y - y0) / (y1 - y0 || 1)) * (h - 24);
@@ -199,7 +224,7 @@ function drawChart(w, h, x0, x1, y0, y1, layers, tickHours, view) {
   for (const k of ticks) out += `<line x1="${px(k.t)}" y1="${py(y0)}" x2="${px(k.t)}" y2="${py(y1)}" stroke="currentColor" opacity=".08"/><text x="${px(k.t)}" y="${h - 3}" font-size="${fs}" text-anchor="middle" fill="currentColor" opacity=".6">${k.label}</text>`;
   if (view) out += '<g clip-path="url(#zclip)">';
   for (const l of layers) {
-    if (l.type === 'bars') for (const b of l.items) out += `<rect x="${px(b.x0)}" y="${py(Math.max(b.v, y0))}" width="${Math.max(1, px(b.x1) - px(b.x0) - 1)}" height="${Math.max(0, py(y0) - py(Math.max(b.v, y0)))}" fill="${b.color}" opacity="${b.opacity || 1}"/>`;
+    if (l.type === 'bars') for (const b of l.items) out += `<rect x="${px(b.x0)}" y="${py(Math.max(b.v, y0))}" width="${Math.max(1, px(b.x1) - px(b.x0) - 1)}" height="${Math.max(0, py(y0) - py(Math.max(b.v, y0)))}" fill="${b.color}" opacity="${b.opacity || 1}">${view ? '' : `<title>${esc(barTip(l, b))}</title>`}</rect>`;
     else if (l.type === 'line') out += `<polyline fill="none" stroke="${l.color}" stroke-width="${(l.width || 1.5) * (view ? 1.3 : 1)}" ${l.dash ? 'stroke-dasharray="4 3"' : ''} points="${l.pts.map(([x, y]) => px(x).toFixed(1) + ',' + py(y).toFixed(1)).join(' ')}"/>`;
     else if (l.type === 'vline') out += `<line x1="${px(l.x)}" y1="${py(y0)}" x2="${px(l.x)}" y2="${py(y1)}" stroke="${l.color}" stroke-width="1.5"/>`;
     else if (l.type === 'hline') out += `<line x1="${px(x0)}" y1="${py(l.y)}" x2="${px(x1)}" y2="${py(l.y)}" stroke="${l.color}" stroke-width="1.5" stroke-dasharray="5 3"/>`;
@@ -284,14 +309,14 @@ function zoomBy(f, at = 0.5) { const span = Z.b - Z.a; const anchor = Z.a + span
 function zoomAt(ev) { const svg = $('#zoombody svg'); if (!svg) return 0.5; const r = svg.getBoundingClientRect(); const sc = r.width / Z.w; return Math.min(1, Math.max(0, ((ev.clientX - r.left) / sc - zoomLeft()) / zoomWidth())); }
 /** What the lines say at a place in the graph, for the box that follows the pointer. */
 function zoomValues(x) {
-  const s = Z.spec; const unit = (s.opts && s.opts.unit) || ''; const out = [];
+  const s = Z.spec; const unit = (s.opts && s.opts.unit) || ''; const out = []; out.bar = null;
   const near = (pts) => { let best = null; for (const p of pts) if (best === null || Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p; return best; };
   const round = (v) => Math.round(v * 100) / 100;
   if (s.kind === 'xy') { for (const l of s.series) { if (!l.name || l.pts.length < 2) continue; const p = l.pts.find((q, i) => i > 0 && l.pts[i - 1][0] <= x && q[0] >= x); if (!p) continue; const q = l.pts[l.pts.indexOf(p) - 1]; const v = q[1] + ((p[1] - q[1]) * (x - q[0])) / (p[0] - q[0] || 1); out.push(`${l.name}: ${round(v)}${(s.opts && s.opts.yUnit) || ''}`); } return out; }
   for (const l of s.layers) {
     if (!l.name) continue; const u = l.unit !== undefined ? l.unit : unit;
     if (l.type === 'line') { const p = near(l.pts); if (p && Math.abs(p[0] - x) < (Z.b - Z.a) / 8) out.push(`${l.name}: ${round(p[1])}${u}`); }
-    else if (l.type === 'bars') { const b = l.items.find((it) => it.x0 <= x && x < it.x1); if (b) out.push(`${l.name}: ${round(b.real !== undefined ? b.real : b.v)}${u}`); }
+    else if (l.type === 'bars') { const b = l.items.find((it) => it.x0 <= x && x < it.x1); if (b) { out.push(`${l.name}: ${round(b.real !== undefined ? b.real : b.v)}${u}`); if (!out.bar) out.bar = b; } }
     else if (l.type === 'band') { if (l.items.some((it) => it.x0 <= x && x <= it.x1)) out.push(l.name); }
   }
   return out;
@@ -300,10 +325,15 @@ function zoomHover(ev) {
   const s = Z.spec; const svg = $('#zoombody svg'); if (!s || !svg) return;
   const r = svg.getBoundingClientRect(); const wrap = $('#zoomwrap').getBoundingClientRect(); const at = zoomAt(ev); const x = Z.a + (Z.b - Z.a) * at;
   const lines = zoomValues(x); const cross = $('#zoomcross'), tip = $('#zoomtip');
-  const cx = r.left - wrap.left + (zoomLeft() + at * zoomWidth()) * (r.width / Z.w);
-  cross.style.left = cx + 'px'; cross.style.top = (r.top - wrap.top) + 'px'; cross.style.height = ((Z.h - 16) * (r.width / Z.w)) + 'px'; cross.hidden = false;
-  tip.innerHTML = `<b>${esc(s.kind === 'xy' ? String(Math.round(x * 100) / 100) + ((s.opts && s.opts.xUnit) || s.unit || '') : fmtWhen(x))}</b>` + lines.map((t) => `<div>${esc(t)}</div>`).join(''); tip.hidden = false;
-  const tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(wrap.width - tw, cx + 10 > wrap.width - tw ? cx - tw - 10 : cx + 10)) + 'px'; tip.style.top = (ev.clientY - wrap.top + 12) + 'px';
+  const sc = r.width / Z.w; const bar = lines.bar;
+  // over a bar: the bar is marked and the box says which period it is (the hour), otherwise a line follows the pointer
+  const frac = (t) => Math.min(1, Math.max(0, (t - Z.a) / (Z.b - Z.a || 1)));
+  const cx = bar ? r.left - wrap.left + (zoomLeft() + frac(bar.x0) * zoomWidth()) * sc : r.left - wrap.left + (zoomLeft() + at * zoomWidth()) * sc;
+  cross.style.left = cx + 'px'; cross.style.top = (r.top - wrap.top) + 'px'; cross.style.height = ((Z.h - 16) * sc) + 'px';
+  cross.className = bar ? 'band' : ''; cross.style.width = bar ? Math.max(2, (frac(bar.x1) - frac(bar.x0)) * zoomWidth() * sc) + 'px' : '0'; cross.hidden = false;
+  const period = (b) => { const hm = hmFmt(); const st = b.s !== undefined ? b.s : b.x0; return `${fmtWhen(st)}–${hm.format(new Date(b.x1))}`; };
+  tip.innerHTML = `<b>${esc(s.kind === 'xy' ? String(Math.round(x * 100) / 100) + ((s.opts && s.opts.xUnit) || s.unit || '') : bar ? period(bar) : fmtWhen(x))}</b>` + lines.map((t) => `<div>${esc(t)}</div>`).join(''); tip.hidden = false;
+  const tw = tip.offsetWidth; const tx = r.left - wrap.left + (zoomLeft() + at * zoomWidth()) * sc; tip.style.left = Math.max(0, Math.min(wrap.width - tw, tx + 10 > wrap.width - tw ? tx - tw - 10 : tx + 10)) + 'px'; tip.style.top = (ev.clientY - wrap.top + 12) + 'px';
 }
 function zoomPointer(ev) {
   if (!Z.spec) return;
@@ -315,8 +345,9 @@ function zoomPointer(ev) {
     const dx = ev.clientX - Z.start.x; if (Math.abs(dx) > 3) Z.start.moved = true; if (!Z.start.moved) return;
     const shift = (dx / sc / zoomWidth()) * (Z.start.b - Z.start.a); zoomTo(Z.start.a - shift, Z.start.b - shift); $('#zoomtip').hidden = true; $('#zoomcross').hidden = true; return;
   }
+  const wasMoved = !!(Z.start && Z.start.moved); const wasMulti = Z.ptrs.size > 1;
   Z.ptrs.delete(ev.pointerId); Z.start = Z.ptrs.size ? { a: Z.a, b: Z.b, x: [...Z.ptrs.values()][0].x, d: 0, moved: true } : null;
-  if (ev.pointerType !== 'mouse') { $('#zoomtip').hidden = true; $('#zoomcross').hidden = true; }
+  if (ev.pointerType !== 'mouse') { if (ev.type === 'pointerup' && !wasMoved && !wasMulti) zoomHover(ev); else { $('#zoomtip').hidden = true; $('#zoomcross').hidden = true; } }
 }
 const zoomDist = () => { const p = [...Z.ptrs.values()]; return p.length === 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; };
 const zoomMid = () => { const p = [...Z.ptrs.values()]; return p.length === 2 ? (p[0].x + p[1].x) / 2 : 0; };
@@ -343,7 +374,7 @@ function curvesCard() {
   if (c.price.length) {
     const col = { cheap: COL.green, normal: COL.grey, expensive: COL.red };
     const x0 = c.now - 3 * 3600000, x1 = Math.max(...c.price.map((p) => p.end)); const ymax = Math.max(...c.price.map((p) => p.nokPerKwh)) * 1.1;
-    h += `<h2>${esc(T('ui.chart.price'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', name: T('ui.chart.price'), unit: ' kr/kWh', color: COL.accent, items: c.price.map((p) => ({ x0: Math.max(p.start, x0), x1: p.end, v: p.nokPerKwh, color: col[p.level || 'normal'] })) }, { type: 'vline', x: c.now, color: COL.accent }], 6, { title: T('ui.chart.price') })}</div>`;
+    h += `<h2>${esc(T('ui.chart.price'))}</h2><div class="card">${chart(560, 130, x0, x1, 0, ymax, [{ type: 'bars', name: T('ui.chart.price'), unit: ' kr/kWh', color: COL.accent, items: c.price.map((p) => ({ x0: Math.max(p.start, x0), x1: p.end, s: p.start, v: p.nokPerKwh, color: col[p.level || 'normal'] })) }, { type: 'vline', x: c.now, color: COL.accent }], 6, { title: T('ui.chart.price') })}</div>`;
   }
   if (c.power.length) {
     const x0 = c.now - 48 * 3600000, x1 = c.now + 3600000; const ymax = Math.max(c.limitKw, ...c.power.map((p) => p.kw), 1) * 1.15;
@@ -399,6 +430,7 @@ const HEATING_TYPES = ['panel', 'electric', 'electricLight', 'airToAir', 'hydron
 const DEFAULT_HEATING_TYPE = 'panel';
 /** What heats the water, and the COP curve each starts with (lib/heatingTypes.ts). */
 const PLANT_TYPES = ['airToWater', 'ground', 'electricBoiler'];
+const AIR_TO_AIR_COP_CURVE = [{ t: -25, cop: 1.4 }, { t: -20, cop: 1.7 }, { t: -15, cop: 2 }, { t: -7, cop: 2.6 }, { t: 0, cop: 3.3 }, { t: 7, cop: 4.2 }, { t: 10, cop: 4.5 }];
 const DEFAULT_COP_CURVES = {
   airToWater: [{ t: -25, cop: 1.5 }, { t: -20, cop: 1.75 }, { t: -15, cop: 2 }, { t: -7, cop: 2.6 }, { t: 2, cop: 3.6 }, { t: 7, cop: 4.3 }, { t: 10, cop: 4.6 }],
   ground: [{ t: -20, cop: 3.6 }, { t: 0, cop: 3.9 }, { t: 10, cop: 4.1 }],
@@ -491,14 +523,22 @@ function sunSection(z) {
   } else out += `<div class="muted">${esc(T('ui.sun.binsNone'))}</div>`;
   return out;
 }
+/** The preheat factor is shown only outside this band (it still works inside it). */
+const PREHEAT_SHOW_ABOVE = 1.25;
+const PREHEAT_SHOW_BELOW = 0.8;
 function modelSection(z, snap) {
   const l = snap && snap.learned; if (!l) return '';
   const src = l.usable ? T('ui.src.learned') : T('ui.src.preset');
   let out = `<h3>${esc(T('ui.model.title'))}</h3>`;
-  if (!l.usable) out += `<div class="muted">${esc(T('ui.model.collecting', { days: Math.min(l.spanDays, l.needDays).toFixed(0), need: l.needDays }))}</div>`;
+  if (!l.usable) out += `<div class="muted">${esc(l.checkFailed ? T('ui.model.checkFailed') : T('ui.model.collecting', { days: Math.min(l.spanDays, l.needDays).toFixed(0), need: l.needDays }))}</div>`;
   out += `<div class="row"><span class="badge ${l.usable ? 'ok' : ''}">${esc(src)}</span><span class="muted">${esc(T('ui.learned', { up: l.heatUpHours, coast: l.coastHours, upSrc: T('ui.src.' + l.source.heatUp), coastSrc: T('ui.src.' + l.source.coast) }))}</span></div>`;
   if (l.S > 0) out += `<div class="muted">${esc(T('ui.model.sun', { s: l.S.toFixed(1), n: l.sunSegments }))}</div>`;
   out += `<div class="muted">${esc(T('ui.model.params', { k: l.k.toFixed(3), H: l.H.toFixed(2), a: l.heatSegments, b: l.idleSegments }))}</div>`;
+  // the preheat correction is only worth a line when it is clear: near 1 it only says that the model is right
+  if (l.preheatRuns > 0 && (l.preheatFactor >= PREHEAT_SHOW_ABOVE || l.preheatFactor <= PREHEAT_SHOW_BELOW)) {
+    const pct = Math.round(Math.abs(l.preheatFactor - 1) * 100);
+    out += `<div class="muted">${esc(T(l.preheatFactor > 1 ? 'ui.model.preheatSlow' : 'ui.model.preheatFast', { pct, n: l.preheatRuns }))}</div>`;
+  }
   const rows = S.history[z.id];
   if (rows && rows.length > 6) {
     const rep = modelReplay(rows, { k: l.k, H: l.H });
@@ -589,14 +629,13 @@ function viewEnergy() {
   h += fr(esc(T('ui.price.other')), num('price.otherChargesNok', pr.otherChargesNok, 'step="0.0001" min="0"'), 'kr/kWh') + `</div>`;
 
   const sv = S.config.savings;
-  // what heats the water and how well, by outdoor temperature: shown when a room is heated by water or there is a meter on the plant
-  const water = S.config.zones.some((z) => ['hydronic', 'hydronicLight', 'radiator'].includes(z.heatingType));
-  if (c.plantDeviceId || water) {
-    h += `<h2>${esc(T('ui.heatpump'))}</h2><div class="card">${fr(esc(T('ui.plantType')), sel('savings.plantType', sv.plantType, PLANT_TYPES.map((t) => [t, T('ui.plantType.' + t)])))}`;
-    h += `<div class="muted">${esc(T('ui.cop.help'))}</div>`;
-    h += `<table class="curve-table"><thead><tr><th>${esc(T('ui.curve.colTemp'))}</th><th>${esc(T('ui.cop.label'))}</th><th></th></tr></thead><tbody>${sv.copCurve.map((pt, k) => `<tr><td>${num(`savings.copCurve.${k}.t`, pt.t, 'step="1"')}</td><td>${num(`savings.copCurve.${k}.cop`, pt.cop, 'step="0.1" min="1" max="8"')}</td><td><button class="icon" data-act="rmcop" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table>`;
-    h += `<div class="row"><button data-act="addcop">${esc(T('ui.addPoint'))}</button><button data-act="resetcop">${esc(T('ui.cop.reset'))}</button></div>${curveChart(sv.copCurve, S.status && S.status.outdoor ? S.status.outdoor.temp : null, { cop: true })}</div>`;
-  }
+  const outNow = S.status && S.status.outdoor ? S.status.outdoor.temp : null;
+  // a curve is edited at savings.<path>; path is "copCurves.ground" or "airCopCurve"
+  const copTable = (path) => { const curve = getAt('savings.' + path); return `<table class="curve-table"><thead><tr><th>${esc(T('ui.curve.colTemp'))}</th><th>${esc(T('ui.cop.label'))}</th><th></th></tr></thead><tbody>${curve.map((pt, k) => `<tr><td>${num(`savings.${path}.${k}.t`, pt.t, 'step="1"')}</td><td>${num(`savings.${path}.${k}.cop`, pt.cop, 'step="0.1" min="1" max="8"')}</td><td><button class="icon" data-act="rmcop" data-curve="${path}" data-k="${k}" title="${esc(T('ui.delete'))}" aria-label="${esc(T('ui.delete'))}">${TRASH}</button></td></tr>`).join('')}</tbody></table><div class="row"><button data-act="addcop" data-curve="${path}">${esc(T('ui.addPoint'))}</button><button data-act="resetcop" data-curve="${path}">${esc(T('ui.cop.reset'))}</button></div>${curveChart(curve, outNow, { cop: true })}`; };
+  // every kind of heat pump has its curve here; the one chosen for the water is the one used for the rooms heated by water
+  h += `<h2>${esc(T('ui.heatpump'))}</h2><div class="card">${fr(esc(T('ui.plantType')), sel('savings.plantType', sv.plantType, PLANT_TYPES.map((t) => [t, T('ui.plantType.' + t)])))}</div>`;
+  for (const t of PLANT_TYPES) h += `<div class="card"><h3>${esc(T('ui.plantType.' + t))}${t === sv.plantType ? ` · ${esc(T('ui.cop.inUse'))}` : ''}</h3>${copTable('copCurves.' + t)}</div>`;
+  h += `<div class="card"><h3>${esc(T('ui.heatpump.air'))}</h3>${copTable('airCopCurve')}</div>`;
   return h;
 }
 
@@ -664,19 +703,25 @@ function averageHome(z) {
   for (let d = 0; d < 7; d++) { const c = cals.find((x) => x.days.includes(d)) || cals[0]; sum += c.temps.reduce((a, b) => a + b, 0) / c.temps.length; }
   return sum / 7;
 }
-/** The three away levels: degrees below the Home calendar, and how long the room takes to come back from each (a rule of thumb). */
+/**
+ * The three away levels: Away and Trip in degrees below the Home calendar, Holiday as a fixed temperature, and how long the
+ * room takes to come back from each (a rule of thumb).
+ */
 function setbackSection(z, i, snap) {
   const p = `zones.${i}.setpoints`; const l = snap && snap.learned; const ref = averageHome(z);
   let h = `<h3>${esc(T('ui.setback.title'))}</h3>`;
   for (const m of ['away', 'trip', 'holiday']) {
-    const off = z.setpoints[m];
-    h += fr(`<b>${esc(T('ui.mode.' + m))}</b>`, num(`${p}.${m}`, off, 'step="0.5" min="-15" max="0"'), '°C');
-    if (l && off < 0) {
-      const hrs = hoursToReachJs({ k: l.k, H: l.H }, ref + off, ref, 0);
+    const fixed = m === 'holiday'; const v = z.setpoints[m];
+    h += fixed
+      ? fr(`<b>${esc(T('ui.mode.' + m))}</b> <span class="muted">${esc(T('ui.setback.fixed'))}</span>`, num(`${p}.${m}`, v, 'step="0.5" min="5" max="25"'), '°C')
+      : fr(`<b>${esc(T('ui.mode.' + m))}</b> <span class="muted">${esc(T('ui.setback.below'))}</span>`, num(`${p}.${m}`, v, 'step="0.5" min="-15" max="0"'), '°C');
+    const from = fixed ? v : ref + v;
+    if (l && from < ref) {
+      const hrs = hoursToReachJs({ k: l.k, H: l.H }, from, ref, 0);
       h += `<div class="muted">${esc(T('ui.setback.recovery', { h: hrs === null || hrs > 12 ? '12+' : hrs.toFixed(1) }))}</div>`;
     }
   }
-  return h;
+  return h + `<div class="muted">${esc(T('ui.setback.help'))}</div>`;
 }
 
 function roomCard(z, i) {
@@ -716,8 +761,7 @@ function roomCard(z, i) {
   h += modelSection(z, zs);
   h += `<h3>${esc(T('ui.shed'))}</h3>${frChk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}${fr(esc(T('ui.shed.priority')), num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true))}
     ${fr(esc(T('ui.shed.maxMinutes')), num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"'))}${fr(esc(T('ui.shed.maxDrop')), num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"'))}${fr(esc(T('ui.shed.nominal')), num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true))}${fr(esc(T('ui.shed.lag')), num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true))}`;
-  h += `<h3>${esc(T('ui.limits'))}</h3>${fr(esc(T('ui.min')), num(p + '.minTemp', z.minTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.max')), num(p + '.maxTemp', z.maxTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.windowSetpoint')), num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true), '°C')}`;
-  h += `<h3>${esc(T('ui.weather'))}</h3>${fr(esc(T('ui.weatherScale')), num(p + '.weather.scale', z.weather.scale, 'step="0.1" min="0" max="2"'))}`;
+  h += `<h3>${esc(T('ui.limits'))}</h3>${fr(esc(T('ui.min')), num(p + '.minTemp', z.minTemp, 'step="0.5"'), '°C')}${z.minTemp < S.config.absoluteMinTemp ? `<div class="muted">${esc(T('ui.min.house', { min: S.config.absoluteMinTemp }))}</div>` : ''}${fr(esc(T('ui.max')), num(p + '.maxTemp', z.maxTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.windowSetpoint')), num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true), '°C')}`;
   // an unlink icon (the room is not deleted, HeatSmart just stops controlling it); the first tap turns it into "Tap again to confirm" (removing a room hands its thermostats back)
   h += `<div class="row">${S.armed === 'room' + i ? `<button class="danger arm" data-act="rmroom" data-room="${i}">${esc(T('ui.confirmRemove'))}</button>` : `<button class="icon neutral" data-act="rmroom" data-room="${i}" title="${esc(T('ui.removeRoom'))}" aria-label="${esc(T('ui.removeRoom'))}">${UNLINK}</button>`}</div>`;
   return h + '</div>';
@@ -801,6 +845,8 @@ function viewClimate() {
     ${fr(esc(T('ui.tripAfter')), num('presence.tripAfterHours', pr.tripAfterHours, 'min="1" max="720"'), T('ui.unit.hours'))}
     ${fr(esc(T('ui.holidayAfter')), num('presence.holidayAfterHours', pr.holidayAfterHours, 'min="1" max="720"'), T('ui.unit.hours'))}
     <div class="muted">${esc(T('ui.presenceLevels.help'))}</div></div>`;
+  h += `<h2>${esc(T('ui.houseMin.title'))}</h2><div class="card">${fr(esc(T('ui.houseMin')), num('absoluteMinTemp', S.config.absoluteMinTemp, 'step="0.5" min="5" max="20"'), '°C')}
+    <div class="muted">${esc(T('ui.houseMin.help'))}</div></div>`;
   h += `<h2>${esc(T('ui.windowsSection'))}</h2><div class="card">${fr(esc(T('ui.openDelay')), num('windows.openDelaySec', w.openDelaySec, 'min="0"'), T('ui.unit.seconds'))}
     ${fr(esc(T('ui.closeDelay')), num('windows.closeDelaySec', w.closeDelaySec, 'min="0"'), T('ui.unit.seconds'))}
     ${fr(esc(T('ui.windowSetpointGlobal')), num('windows.setpoint', w.setpoint, 'step="0.5"'), '°C')}</div>`;
@@ -860,7 +906,7 @@ document.addEventListener('change', (ev) => {
   const el = ev.target; if (!S.config) return;
   if (el.id === 'importfile') { const f = el.files[0]; if (!f) return; f.text().then(async (t) => { try { S.config = await api('POST', '/config', JSON.parse(t)); S.saved = clone(S.config); S.status = await api('GET', '/status'); toast(T('ui.saved')); render(); } catch (e) { fail(e); } }); return; }
   if (el.dataset.wiz) { const [k, id] = el.dataset.wiz.split(':'); if (k === 'rooms' || k === 'users' || k === 'devices') S.wiz[k][id] = el.checked; else if (k === 'meter') S.wiz.meter = el.value; else if (k === 'limit') S.wiz.limit = Number(el.value); else if (k === 'ptype') { S.wiz.price = Object.assign(S.wiz.price || {}, { type: el.value }); renderView(); } else if (k === 'pzone') S.wiz.price = Object.assign(S.wiz.price || {}, { zone: el.value }); else if (k === 'pfixed') S.wiz.price = Object.assign(S.wiz.price || {}, { fixedNokPerKwh: Number(el.value) }); return; }
-  if (el.dataset.bind) { const v = convert(el); if (v === undefined) { el.value = getAt(el.dataset.bind) ?? ''; return; } setAt(el.dataset.bind, v); if (el.classList.contains('tcell')) recolor(el.dataset.room); if (el.dataset.bind === 'savings.plantType') S.config.savings.copCurve = DEFAULT_COP_CURVES[v].map((p) => ({ ...p })); if (el.dataset.bind === 'price.type' || el.dataset.bind === 'savings.plantType' || el.dataset.bind.startsWith('savings.copCurve') || el.dataset.bind.startsWith('climate.curve') || /\.(schedule|exceptions)\./.test(el.dataset.bind)) renderView(); renderSaveBar(); return; }
+  if (el.dataset.bind) { const v = convert(el); if (v === undefined) { el.value = getAt(el.dataset.bind) ?? ''; return; } setAt(el.dataset.bind, v); if (el.classList.contains('tcell')) recolor(el.dataset.room); if (el.dataset.bind === 'price.type' || el.dataset.bind === 'savings.plantType' || el.dataset.bind.startsWith('savings.copCurves') || el.dataset.bind.startsWith('savings.airCopCurve') || el.dataset.bind.startsWith('climate.curve') || /\.(schedule|exceptions)\./.test(el.dataset.bind)) renderView(); renderSaveBar(); return; }
   const act = el.dataset.act;
   if (act === 'contact') { const z = S.config.zones[el.dataset.room]; z.contacts = z.contacts.filter((c) => c.deviceId !== el.dataset.id); if (el.value) z.contacts.push({ deviceId: el.dataset.id, kind: el.value }); renderSaveBar(); }
   else if (act === 'addThermostat') { const z = S.config.zones[el.dataset.room]; if (el.checked && !z.thermostats.some((t) => t.deviceId === el.dataset.id)) z.thermostats.push({ deviceId: el.dataset.id, enabled: true }); renderView(); renderSaveBar(); }
@@ -886,6 +932,8 @@ document.addEventListener('DOMContentLoaded', () => nostyle(document.body));
 
 document.addEventListener('input', (ev) => { if (ev.target && ev.target.id === 'arrivalInput') S.arrivalDraft = ev.target.value; });
 document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'arrivalPerson') S.arrivalPerson = ev.target.value; });
+document.addEventListener('input', (ev) => { if (ev.target && ev.target.id === 'dayCalDate') S.dayCalDraft = ev.target.value; });
+document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'dayCalDay') S.dayCalDay = ev.target.value; });
 
 document.addEventListener('click', async (ev) => {
   const zb = ev.target.closest('[data-zoom]'); if (zb) { openZoom(zb.dataset.zoom); return; }
@@ -896,6 +944,8 @@ document.addEventListener('click', async (ev) => {
     if (act === 'house' || act === 'zonemode') { const row = el.closest('.row'); if (row) { row.querySelectorAll('.chip').forEach((c) => c.classList.remove('on', 'eff')); el.classList.add('on'); } }
     if (act === 'arrivalSet') { const input = document.getElementById('arrivalInput'); const when = input ? input.value : S.arrivalDraft; if (!when) { toast(T('ui.arrival.pick')); return; } await api('POST', '/arrival', { when, person: S.arrivalPerson || '' }); S.arrivalDraft = ''; await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); toast(T('ui.arrival.saved')); return; }
     if (act === 'arrivalClear') { await api('POST', '/arrival', { when: null }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }
+    if (act === 'dayCalSet') { const input = document.getElementById('dayCalDate'); const date = input ? input.value : S.dayCalDraft; if (!date) { toast(T('ui.dayCal.pick')); return; } const sel = document.getElementById('dayCalDay'); await api('POST', '/daycalendar', { date, day: Number(sel ? sel.value : 6) }); S.dayCalDraft = ''; await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); toast(T('ui.dayCal.saved')); return; }
+    if (act === 'dayCalClear') { await api('POST', '/daycalendar', { date: v, day: null }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'house') { await api('POST', '/house-mode', { mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'zonemode') { await api('POST', '/zone-mode', { zoneId: el.dataset.id, mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); S.sun[S.openRoom] = await api('GET', '/sun-report?zone=' + encodeURIComponent(S.openRoom)).catch(() => null); } renderView(); return; }
@@ -925,9 +975,9 @@ document.addEventListener('click', async (ev) => {
     if (act === 'rmcal') { S.config.zones[el.dataset.room].setpoints.calendars.splice(el.dataset.cal, 1); renderView(); renderSaveBar(); return; }
     if (act === 'addpoint') { S.config.climate.curve.push({ t: 5, offset: 0 }); renderView(); renderSaveBar(); return; }
     if (act === 'rmpoint') { S.config.climate.curve.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
-    if (act === 'addcop') { S.config.savings.copCurve.push({ t: 0, cop: 3 }); renderView(); renderSaveBar(); return; }
-    if (act === 'rmcop') { if (S.config.savings.copCurve.length > 1) S.config.savings.copCurve.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
-    if (act === 'resetcop') { S.config.savings.copCurve = DEFAULT_COP_CURVES[S.config.savings.plantType].map((p) => ({ ...p })); renderView(); renderSaveBar(); return; }
+    if (act === 'addcop') { getAt('savings.' + el.dataset.curve).push({ t: 0, cop: 3 }); renderView(); renderSaveBar(); return; }
+    if (act === 'rmcop') { const cv = getAt('savings.' + el.dataset.curve); if (cv.length > 1) cv.splice(el.dataset.k, 1); renderView(); renderSaveBar(); return; }
+    if (act === 'resetcop') { const air = el.dataset.curve === 'airCopCurve'; const src = air ? AIR_TO_AIR_COP_CURVE : DEFAULT_COP_CURVES[el.dataset.curve.split('.')[1]]; if (air) S.config.savings.airCopCurve = src.map((p) => ({ ...p })); else S.config.savings.copCurves[el.dataset.curve.split('.')[1]] = src.map((p) => ({ ...p })); renderView(); renderSaveBar(); return; }
   } catch (e) { fail(e); }
 });
 
@@ -935,14 +985,14 @@ function newRoom(d) {
   const first = d.thermostats[0];
   const id = d.id;
   const home = Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19));
-  const sp = { calendars: [{ id: 'weekdays', days: [1, 2, 3, 4, 5], temps: home }, { id: 'weekend', days: [6, 0], temps: [...home] }], away: -1, trip: -2, holiday: -4 };
+  const sp = { calendars: [{ id: 'weekdays', days: [1, 2, 3, 4, 5], temps: home }, { id: 'weekend', days: [6, 0], temps: [...home] }], away: -1, trip: -2, holiday: 16 };
   const type = first ? first.suggestedType : DEFAULT_HEATING_TYPE;
   const dd = (S.disc.zoneDevices || {})[id] || { contacts: [], motion: [] };
-  return { id, name: d.name, enabled: true, setpointsVersion: 3, heatingType: type, coastHours: null, heatUpHours: null,
+  return { id, name: d.name, enabled: true, setpointsVersion: 4, heatingType: type, coastHours: null, heatUpHours: null,
     thermostats: d.thermostats.map((t) => ({ deviceId: t.id, enabled: true })),
     contacts: dd.contacts.filter((c) => c.suggestedKind && c.suggestedKind !== 'interiorDoor').map((c) => ({ deviceId: c.id, kind: c.suggestedKind })),
     motionDeviceIds: dd.motion.map((m) => m.id), tempSensorId: null, rule: { type: 'house' }, setpoints: sp,
-    minTemp: 10, maxTemp: 26, windowSetpoint: null, weather: { scale: 1 }, facing: 'none', shed: { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null } };
+    minTemp: 10, maxTemp: 26, windowSetpoint: null, facing: 'none', shed: { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null } };
 }
 /** The app drops removed devices and activates new thermostats on its own: follow that, keeping any unsaved edits. */
 function adoptServerDevices(server) {

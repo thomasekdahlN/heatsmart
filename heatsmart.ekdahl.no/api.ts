@@ -1,5 +1,5 @@
 import { HeatSmartAppRef } from './lib/appTypes';
-import { arrivalFromBody } from './lib/arrival';
+import { arrivalFromBody, dayCalendarFromBody } from './lib/arrival';
 import { helpFor } from './lib/help';
 import { t, uiStrings } from './lib/i18n';
 
@@ -41,6 +41,13 @@ module.exports = {
     if ('invalid' in r) throw new Error(t(lang, 'flow.invalidArrival', { text: r.invalid }));
     if (!(await director(homey)).setExpectedArrival(r.at, r.personId)) throw new Error(t(lang, 'api.unknownPerson'));
     return { ok: true, at: r.at };
+  },
+  async setDayCalendar({ homey, body }: { homey: any; body: { date?: string; day?: number | null } }) {
+    const lang = (homey.app as HeatSmartAppRef).getLang();
+    const r = dayCalendarFromBody(body, Date.now(), homey.clock.getTimezone());
+    if ('invalid' in r) throw new Error(t(lang, 'flow.invalidDate', { text: r.invalid }));
+    if (!(await director(homey)).setDayCalendar(r.date, r.day)) throw new Error(t(lang, 'flow.invalidDate', { text: r.date }));
+    return { ok: true };
   },
   async getStays({ homey, body }: { homey: any; body: { person?: unknown } }) {
     return (await director(homey)).previewStays(body?.person);

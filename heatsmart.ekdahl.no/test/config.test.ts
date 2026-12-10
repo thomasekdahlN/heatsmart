@@ -8,12 +8,11 @@ describe('config', () => {
     expect(sanitizeConfig('x').zones).toEqual([]);
   });
   it('clamps and normalises zones', () => {
-    const c = sanitizeConfig({ zones: [{ id: 'z', minTemp: 99, maxTemp: 1, rule: { type: 'minPeople', min: 0 }, weather: { scale: 9 }, heatingType: 'nope' }, { id: 'z' }, {}] });
+    const c = sanitizeConfig({ zones: [{ id: 'z', minTemp: 99, maxTemp: 1, rule: { type: 'minPeople', min: 0 }, heatingType: 'nope' }, { id: 'z' }, {}] });
     expect(c.zones).toHaveLength(1);
     expect(c.zones[0].minTemp).toBe(25);
     expect(c.zones[0].maxTemp).toBeGreaterThanOrEqual(c.zones[0].minTemp);
     expect(c.zones[0].rule).toMatchObject({ type: 'minPeople', min: 1 });
-    expect(c.zones[0].weather.scale).toBe(2);
     expect(c.zones[0].heatingType).toBe('panel'); // unknown: the default, an electric panel heater
   });
   it('drops duplicate persons and bad exceptions', () => {
@@ -51,34 +50,59 @@ describe('config', () => {
     expect(sanitizeConfig({ price: { defaultsVersion: 2, otherChargesNok: 0 } }).price.otherChargesNok).toBe(0); // saved as 0 on purpose
   });
 
-  it('has three away levels, in degrees below the Home calendar: -1, -2 and -4', () => {
+  it('has three away levels: Away and Trip in degrees below the Home calendar (-1, -2), Holiday a fixed 16 °C', () => {
     const z = sanitizeConfig({ zones: [{ id: 'a' }] }).zones[0];
-    expect(z.setpoints).toMatchObject({ away: -1, trip: -2, holiday: -4 });
-    expect(z.setpointsVersion).toBe(3);
+    expect(z.setpoints).toMatchObject({ away: -1, trip: -2, holiday: 16 });
+    expect(z.setpointsVersion).toBe(4);
     expect(z.setpoints.calendars[0].temps).toHaveLength(24);
     expect(sanitizeConfig({}).presence).toMatchObject({ defaultsVersion: 3, awayDelayHours: 0.25, tripAfterHours: 12, holidayAfterHours: 36 });
   });
 
-  it('keeps the away levels once they are relative, and never lets one raise the temperature', () => {
-    const levels = (setpoints: object) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 3, setpoints }] }).zones[0].setpoints;
-    expect(levels({ away: -0.5, trip: -3, holiday: -6.5 })).toMatchObject({ away: -0.5, trip: -3, holiday: -6.5 });
-    expect(levels({ away: 2, trip: 99, holiday: 'x' })).toMatchObject({ away: -2, trip: -15, holiday: -4 }); // a plus is read as a minus, the rest is limited
-    expect(levels({ away: -1 })).toMatchObject({ away: -1, trip: -2, holiday: -4 }); // a missing level has its default
+  it('keeps Away and Trip relative and Holiday a temperature, and never lets Away or Trip raise the temperature', () => {
+    const levels = (setpoints: object) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 4, setpoints }] }).zones[0].setpoints;
+    expect(levels({ away: -0.5, trip: -3, holiday: 14.5 })).toMatchObject({ away: -0.5, trip: -3, holiday: 14.5 });
+    expect(levels({ away: 2, trip: 99, holiday: 'x' })).toMatchObject({ away: -2, trip: -15, holiday: 16 }); // a plus is read as a minus, the rest is limited
+    expect(levels({ away: -1, holiday: 2 })).toMatchObject({ away: -1, trip: -2, holiday: 5 }); // a missing level has its default; Holiday 5-25
+    expect(sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 4, setpoints: { away: -1 } }] }).zones[0].setpoints.holiday).toBe(16);
   });
 
-  it('converts absolute away and holiday temperatures to degrees below the Home calendar, once', () => {
+  it('converts the relative Holiday level to the temperature it gave on average, once', () => {
+    const v3 = (setpoints: object) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 3, setpoints }] }).zones[0];
+    // Home 21 all week, Holiday 4 below: 17 °C; Away and Trip stay relative
+    expect(v3({ home: Array(24).fill(21), away: -1, trip: -3, holiday: -4 }).setpoints).toMatchObject({ away: -1, trip: -3, holiday: 17 });
+    // the default calendars (21 by day, 19 at night: 20.42 on average) and the old default -4: 16.5
+    const calendars = [{ id: 'weekdays', days: [1, 2, 3, 4, 5], temps: Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19)) }, { id: 'weekend', days: [6, 0], temps: Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19)) }];
+    expect(v3({ calendars, away: -1, trip: -2, holiday: -4 }).setpoints.holiday).toBe(16.5);
+    // a plus is read as a minus here too, and a missing Holiday gets the new default
+    expect(v3({ home: Array(24).fill(20), holiday: 3 }).setpoints.holiday).toBe(17);
+    expect(v3({ home: Array(24).fill(20), away: -1 }).setpoints.holiday).toBe(16);
+    // the saved settings carry version 4, so a second pass changes nothing
+    const once = v3({ home: Array(24).fill(21), away: -1, trip: -3, holiday: -4 });
+    expect(once.setpointsVersion).toBe(4);
+    expect(sanitizeConfig({ zones: [once] }).zones[0].setpoints).toEqual(once.setpoints);
+  });
+
+  it('has a lowest temperature for the house, 10 °C by default, 5 to 20', () => {
+    expect(sanitizeConfig({}).absoluteMinTemp).toBe(10);
+    expect(sanitizeConfig({ absoluteMinTemp: 7 }).absoluteMinTemp).toBe(7);
+    expect(sanitizeConfig({ absoluteMinTemp: 2 }).absoluteMinTemp).toBe(5);
+    expect(sanitizeConfig({ absoluteMinTemp: 30 }).absoluteMinTemp).toBe(20);
+    expect(sanitizeConfig({ absoluteMinTemp: '' }).absoluteMinTemp).toBe(10);
+  });
+
+  it('converts absolute away temperatures to degrees below the Home calendar and keeps the holiday temperature, once', () => {
     const old = (setpoints: object, version?: number) => sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: version, setpoints }] }).zones[0].setpoints;
-    // Home 21 all week: away 17 is -4, holiday 12 is -9, and the new trip level gets the middle
-    expect(old({ home: Array(24).fill(21), away: 17, holiday: 12 }, 2)).toMatchObject({ away: -4, trip: -6.5, holiday: -9 });
+    // Home 21 all week: away 17 is -4, holiday stays 12, and the new trip level gets the middle of -4 and -9
+    expect(old({ home: Array(24).fill(21), away: 17, holiday: 12 }, 2)).toMatchObject({ away: -4, trip: -6.5, holiday: 12 });
     // measured against the weekly average of the calendars: 19 at night and 21 by day on weekdays and 22 at the weekend is 20.9 on average
     const calendars = [{ id: 'weekdays', days: [1, 2, 3, 4, 5], temps: Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 23 ? 21 : 19)) }, { id: 'weekend', days: [6, 0], temps: Array(24).fill(22) }];
-    expect(old({ calendars, away: 18, holiday: 15 }, 2)).toMatchObject({ away: -3, trip: -4.5, holiday: -6 });
+    expect(old({ calendars, away: 18, holiday: 15 }, 2)).toMatchObject({ away: -3, trip: -4.5, holiday: 15 });
     // a room that was kept warmer than the Home calendar while away cannot go above it
-    expect(old({ home: Array(24).fill(18), away: 20, holiday: 12 }, 2)).toMatchObject({ away: 0, holiday: -6 });
+    expect(old({ home: Array(24).fill(18), away: 20, holiday: 12 }, 2)).toMatchObject({ away: 0, holiday: 12 });
     // old hourly lists and the first defaults (18 and 14) go through the same way: untouched defaults to 17 and 12 first
-    expect(old({ home: Array(24).fill(21), away: Array(24).fill(18), holiday: Array(24).fill(14) })).toMatchObject({ away: -4, holiday: -9 });
-    expect(old({ home: Array(24).fill(21), away: Array(24).fill(16), holiday: 13 }, 2)).toMatchObject({ away: -5, holiday: -8 });
-    // converting twice changes nothing: the saved settings carry version 3
+    expect(old({ home: Array(24).fill(21), away: Array(24).fill(18), holiday: Array(24).fill(14) })).toMatchObject({ away: -4, holiday: 12 });
+    expect(old({ home: Array(24).fill(21), away: Array(24).fill(16), holiday: 13 }, 2)).toMatchObject({ away: -5, holiday: 13 });
+    // converting twice changes nothing: the saved settings carry version 4
     const once = sanitizeConfig({ zones: [{ id: 'a', setpointsVersion: 2, setpoints: { home: Array(24).fill(21), away: 17, holiday: 12 } }] });
     expect(sanitizeConfig(once).zones[0].setpoints).toEqual(once.zones[0].setpoints);
   });

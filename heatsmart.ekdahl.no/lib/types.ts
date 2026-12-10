@@ -144,13 +144,15 @@ export interface TempCalendar {
 }
 
 /**
- * A room's temperatures: the Home calendars, and for each of the three away levels how many degrees below the Home calendar
- * (at that hour) the room is held (0 or negative, e.g. -2).
+ * A room's temperatures: the Home calendars; for Away and Trip how many degrees below the Home calendar (at that hour) the room
+ * is held (0 or negative, e.g. -2), so it can come back quickly; and for Holiday one fixed temperature (°C) that holds through
+ * the day and night, so the room is not warmed up and let down again every day while nobody is there.
  */
 export interface Setpoints {
   calendars: TempCalendar[];
   away: number;
   trip: number;
+  /** °C, a fixed temperature (not below the Home calendar as Away and Trip) */
   holiday: number;
 }
 
@@ -166,18 +168,21 @@ export interface ZoneConfig {
   /** the compass direction the room's windows face; 'none' = not chosen (the sun is then left out) */
   facing: Facing;
   rule: PresenceRule;
-  /** 2 = the away levels were absolute temperatures (away 17, holiday 12); 3 = they are degrees below the Home calendar */
+  /**
+   * 2 = the away levels were absolute temperatures (away 17, holiday 12); 3 = they are degrees below the Home calendar;
+   * 4 = Away and Trip are degrees below the Home calendar, Holiday is a fixed temperature
+   */
   setpointsVersion: number;
   /**
    * Home: any number of temperature calendars (a temperature for each hour, index = local hour); a day of the week is in at most
-   * one of them, and a day that is in none uses the first one. Away, trip and holiday: degrees below the Home calendar of that hour.
+   * one of them, and a day that is in none uses the first one. Away and Trip: degrees below the Home calendar of that hour.
+   * Holiday: a fixed temperature.
    */
   setpoints: Setpoints;
   minTemp: number;
   maxTemp: number;
   /** null = global window setpoint */
   windowSetpoint: number | null;
-  weather: { scale: number };
   shed: ZoneShedConfig;
 }
 
@@ -230,6 +235,11 @@ export interface Config {
   climate: ClimateConfig;
   /** 2 = both delays default to 120 seconds, so people can pass through a door or air briefly */
   windows: { openDelaySec: number; closeDelaySec: number; setpoint: number; defaultsVersion: number };
+  /**
+   * The lowest temperature HeatSmart ever asks any room for (°C): above every room's own minimum, the away levels, an open
+   * window, the power guard, the price and the sun. Lower it only if a room really should go colder.
+   */
+  absoluteMinTemp: number;
   manualOverrideHours: number;
   modeOverrideHours: number;
   boostHours: number;
@@ -239,7 +249,8 @@ export interface Config {
   price: PriceConfig;
   /** heat pump efficiency (COP) for water-floor heating; electric floors are 1 by definition */
   /** the heat pump that heats the water for floors and radiators, and its efficiency by outdoor temperature */
-  savings: { plantType: PlantType; copCurve: CopPoint[] };
+  /** plantType: what heats the water (its curve in copCurves is used); every kind keeps its own curve so each can be edited */
+  savings: { plantType: PlantType; copCurves: Record<PlantType, CopPoint[]>; airCopCurve: CopPoint[] };
   /** which messages HeatSmart sends to the Homey timeline (the notifications of the Homey app) */
   notifications: NotificationSettings;
   /** the setup wizard has been completed */
@@ -312,6 +323,8 @@ export type ReasonCode =
   | 'price.cheap'
   | 'price.expensive'
   | 'clamp.min'
+  | 'clamp.houseMin'
+  | 'calendar.day'
   | 'clamp.max'
   | 'disabled'
   | 'warn.tempStale'
@@ -349,6 +362,12 @@ export interface PreheatHold {
   until: number;
   /** the temperature to be at then */
   wanted: number;
+  /** when this preheat started (ms), the room temperature then, and the hours the room model said it would take */
+  startedAt?: number;
+  fromTemp?: number;
+  modelHours?: number;
+  /** what the room aims at during it (the wanted temperature with the weather offset, within the room's min and max) */
+  aim?: number;
 }
 
 export interface Decision {
@@ -371,6 +390,8 @@ export interface Decision {
    * rule the decision itself applies, so the guard never counts a room as lowered that is not
    */
   shedExempt?: boolean;
+  /** °C the target was lowered because the sun is on its way (0 when not); the caller gives it back as `sunDropBefore` */
+  sunDrop?: number;
 }
 
 export interface OverrideMode {

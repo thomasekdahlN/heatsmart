@@ -54,14 +54,14 @@ export function hoursToReach(model: RoomModel, t0: number, target: number, tout:
 }
 
 /**
- * Hours to warm from t0 to target with the heat on, when the sun helps (5-minute steps, at most 12 hours);
+ * Hours to warm from t0 to target with the heat on, when the sun helps (5-minute steps, at most `maxHours`);
  * null if it does not get there.
  */
-export function hoursToReachWithSun(model: RoomModel, t0: number, target: number, tout: number, startMs: number, solar: SolarFn): number | null {
+export function hoursToReachWithSun(model: RoomModel, t0: number, target: number, tout: number, startMs: number, solar: SolarFn, maxHours = 48): number | null {
   if (target <= t0) return 0;
   const S = model.S ?? 0;
   let T = t0;
-  for (let i = 0; i < 12 * 12; i++) {
+  for (let i = 0; i < Math.round(maxHours / STEP_H); i++) {
     const g = solar(startMs + i * STEP_H * 3600000) ?? 0;
     T += (model.H - model.k * (T - tout) + S * g) * STEP_H;
     if (T >= target) return (i + 1) * STEP_H;

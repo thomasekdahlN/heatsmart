@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseArrival } from '../lib/arrival';
+import { dayCalendarFromBody, parseArrival, parseDay } from '../lib/arrival';
 import { at, TZ } from './helpers/ctx';
 
 const now = at(2026, 1, 14, 12, 0); // Wednesday 12:00 Oslo
@@ -102,5 +102,35 @@ describe('a room held at Holiday by an arrival date', () => {
     expect(heldByArrival({ type: 'people', personIds: ['kid'] }, persons)).toBe(false);
     expect(heldByArrival({ type: 'always' }, persons)).toBe(false);
     expect(heldByArrival({ type: 'house' }, persons.slice(1))).toBe(false);
+  });
+});
+
+describe('parseDay', () => {
+  const d = (s: unknown) => parseDay(s, now, TZ);
+  it("reads Homey's date field, ISO dates, words and weekdays; today counts", () => {
+    expect(d('14-01-2026')).toBe('2026-01-14');
+    expect(d('15-01-2026')).toBe('2026-01-15');
+    expect(d('2026-02-20')).toBe('2026-02-20');
+    expect(d('20.02')).toBe('2026-02-20');
+    expect(d('today')).toBe('2026-01-14');
+    expect(d('tomorrow')).toBe('2026-01-15');
+    expect(d('fredag')).toBe('2026-01-16');
+    expect(d('onsdag')).toBe('2026-01-14');
+    expect(d('in 3 days')).toBe('2026-01-17');
+  });
+  it('a day that has passed, a date that does not exist, one too far ahead or nothing is not a day', () => {
+    expect(d('13-01-2026')).toBeNull();
+    expect(d('31-11-2026')).toBeNull();
+    expect(d('01-01-2027')).toBeNull();
+    expect(d('')).toBeNull();
+    expect(d(null)).toBeNull();
+    expect(d('soon')).toBeNull();
+  });
+  it('the body of the settings page and the widget: a date and a weekday, or null to drop it', () => {
+    expect(dayCalendarFromBody({ date: '2026-01-15', day: 6 }, now, TZ)).toEqual({ date: '2026-01-15', day: 6 });
+    expect(dayCalendarFromBody({ date: '2026-01-15', day: '0' }, now, TZ)).toEqual({ date: '2026-01-15', day: 0 });
+    expect(dayCalendarFromBody({ date: '2026-01-15', day: null }, now, TZ)).toEqual({ date: '2026-01-15', day: null });
+    expect(dayCalendarFromBody({ date: '2026-01-15', day: 7 }, now, TZ)).toEqual({ invalid: '7' });
+    expect(dayCalendarFromBody({ date: 'x', day: 6 }, now, TZ)).toEqual({ invalid: 'x' });
   });
 });

@@ -4,13 +4,14 @@ import { defaultLagMinutes, ShedZoneInfo } from '../capacity/shedPlanner';
 import { ClimateService } from '../climate/ClimateService';
 import { DropDetector } from '../engine/drop';
 import { evaluateZone } from '../engine/pipeline';
+import { DayCalendars } from '../engine/setpoints';
 import { seedModel, zoneThermal } from '../engine/thermal';
 import { newWindowRuntime, updateWindow, WindowRuntime } from '../engine/window';
 import { EventLog } from '../EventLog';
-import { AIR_TO_AIR_COP_CURVE, copAt, heatingProfile, STORES_HEAT_COAST_HOURS } from '../heatingTypes';
+import { copAt, heatingProfile, STORES_HEAT_COAST_HOURS } from '../heatingTypes';
 import { DeviceGateway, DeviceInfo } from '../gateway/DeviceGateway';
 import { formatNumber as fmtNum, t } from '../i18n';
-import { LEARN_DAYS_NEEDED, LearningService } from '../learning/LearningService';
+import { LEARN_DAYS_NEEDED, LearningService, PreheatBasis } from '../learning/LearningService';
 import { PriceService } from '../price/PriceService';
 import { Problem } from '../notify';
 import { renderDecision, renderLogReason, renderReason, stateLabel } from '../Reasons';
@@ -39,7 +40,33 @@ export interface ZoneRuntime {
   targetRaisedAt: number | null;
   /** a preheat that has started, kept until its time so it does not switch off and on again; not saved */
   preheatHold: PreheatHold | null;
+  /** the preheat being measured: when the room got there against what the model said (see trackPreheat); not saved */
+  preheatRun: PreheatRun | null;
 }
+
+/** A preheat on its way, to learn from how long it really took. */
+interface PreheatRun {
+  until: number;
+  startedAt: number;
+  from: number;
+  modelHours: number;
+  aim: number;
+  /** the power guard held it back, so it says nothing about the room */
+  disturbed: boolean;
+  /** the room got there (it has been counted) */
+  done: boolean;
+  /** the warmest it has been during the preheat, and when it got there */
+  maxTemp: number;
+  maxAt: number;
+}
+
+/** A room that has not got any warmer for this long at the end of a late preheat has stalled short of its aim (a thermostat that
+ * measures more than the room sensor, a heater that cannot do more): that is not a slow room and is not counted. */
+const PREHEAT_STALL_MS = HOUR;
+
+/** A preheat says something about the room when it had at least this far to go and the model gave it a quarter of an hour. */
+const PREHEAT_MIN_STEP_C = 0.5;
+const PREHEAT_MIN_MODEL_H = 0.25;
 
 
 /** What is saved of a room between runs. */
@@ -56,6 +83,8 @@ export interface RoomDeps {
   getConfig: () => Config;
   getHouse: () => HouseState;
   getPersons: () => PersonState[];
+  /** dates the house uses another day's calendar; missing = the normal week */
+  getDayCalendars?: () => DayCalendars;
   /** the shed the power guard has put on a room, or null */
   getShed: (zoneId: string) => { dropC: number; projectedKw: number; limitKw: number } | null;
   /** the runtime state that is saved with the rest: rooms and the thermostats' original setpoints */
@@ -277,7 +306,7 @@ export class RoomManager {
         coastHours: this.thermalOf(z).coastHours,
         mode: d.zoneMode,
         unshedTarget: d.unshedTarget,
-        minTemp: z.minTemp,
+        minTemp: Math.max(z.minTemp, this.d.getConfig().absoluteMinTemp),
         roomTemp: this.snapshots.get(z.id)?.roomTemp ?? null,
         shed: z.shed,
         estKw: this.estimateKw(z),
@@ -309,6 +338,7 @@ export class RoomManager {
         targetLoweredAt: null,
         targetRaisedAt: null,
         preheatHold: null,
+        preheatRun: null,
       };
       this.zoneRt.set(zoneId, rt);
     }
@@ -425,7 +455,7 @@ export class RoomManager {
       now,
       tz,
       zone,
-      config: { windows: this.d.getConfig().windows, climate: this.d.getConfig().climate },
+      config: { windows: this.d.getConfig().windows, climate: this.d.getConfig().climate, absoluteMinTemp: this.d.getConfig().absoluteMinTemp },
       house: this.d.getHouse(),
       persons: this.d.getPersons(),
       nextArrivals: arrivals,
@@ -450,8 +480,11 @@ export class RoomManager {
       arrivalHold,
       preheatHold: rt.preheatHold,
       shed: this.d.getShed(zone.id),
+      dayCalendars: this.d.getDayCalendars?.() ?? null,
+      sunDropBefore: this.lastDecision.get(zone.id)?.sunDrop ?? null,
     });
     rt.preheatHold = decision.preheatHold ?? null;
+    this.trackPreheat(zone, rt, decision, roomTemp, now, learned ? 'learned' : 'preset');
     if (priceLevel === 'expensive' && rt.coastSince === null && decision.reasons.some((r) => r.code === 'price.expensive')) rt.coastSince = now;
 
     this.d.learning.sample(zone.id, {
@@ -545,17 +578,69 @@ export class RoomManager {
         usable: !!learned,
         spanDays: Math.round(this.d.learning.spanDays(zone.id) * 10) / 10,
         needDays: LEARN_DAYS_NEEDED,
+        preheatFactor: Math.round((thermal.factor ?? 1) * 100) / 100,
+        preheatRuns: (() => { const p = this.d.learning.preheatRecord(zone.id); return p && p.basis === (learned ? 'learned' : 'preset') ? p.runs : 0; })(),
+        checkFailed: !learned && !!info?.checkFailed,
       },
     };
     this.publish(zone, snapshot);
     return w.pendingMs;
   }
 
-  /** The room model in use: the learned one once the room has a month of data, otherwise the starting values of its heating type. */
+  /**
+   * The room model in use: the learned one once the room has a month of data, otherwise the starting values of its heating
+   * type; with what the room's preheats have taken against that model.
+   */
   private thermalOf(zone: ZoneConfig) {
     const info = this.d.learning.getLearned(zone.id);
-    return zoneThermal(zone, info && info.usable ? info : null);
+    const learned = info && info.usable ? info : null;
+    return zoneThermal(zone, learned, this.d.learning.preheatFactor(zone.id, learned ? 'learned' : 'preset'));
   }
+
+  /**
+   * Learns from every preheat whether the room model's time was right, the way a good thermostat's optimum start does: when
+   * the room gets to its aim, the real hours are set against the model's; when the time comes and it is not there, the hours
+   * it would have needed at the pace it kept. One factor per room follows (LearningService.recordPreheat), and the next
+   * preheat starts that much earlier or later. A preheat the power guard held back, or that an open window or a temperature
+   * set by hand ended, teaches nothing.
+   */
+  private trackPreheat(zone: ZoneConfig, rt: ZoneRuntime, decision: Decision, roomTemp: number | null, now: number, basis: PreheatBasis): void {
+    const hold = decision.preheatHold ?? null;
+    const run = rt.preheatRun;
+    if (run) {
+      const useful = !run.disturbed && run.modelHours >= PREHEAT_MIN_MODEL_H && run.aim - run.from >= PREHEAT_MIN_STEP_C;
+      const elapsedH = (now - run.startedAt) / HOUR;
+      if (!hold || hold.until !== run.until || hold.startedAt !== run.startedAt) {
+        // the preheat has ended. A room that got there more than an hour before its time is let go in the very round it arrives
+        // (it coasts, and preheats again when the model says), so arriving is counted here too: counting only the preheats
+        // that were late or got there in their last hour would let the correction only ever go up (a room that is quicker than
+        // its model would never be measured, and each late one raises it further).
+        // When its time has come and the room is not there, it was late: the hours it would have needed at the pace it kept
+        // (the last part is the slowest, so this is on the short side). Ended before its time by something else (a window, a
+        // temperature set by hand, the arrival moved), it says nothing.
+        const gained = roomTemp === null ? 0 : roomTemp - run.from;
+        const stalled = now - run.maxAt > PREHEAT_STALL_MS;
+        const arrived = !run.done && roomTemp !== null && roomTemp >= run.aim - 0.2;
+        if (arrived && useful && decision.state !== 'shed') this.d.learning.recordPreheat(zone.id, basis, elapsedH / run.modelHours);
+        else if (!run.done && !arrived && now >= run.until && useful && !stalled && gained >= 0.1) this.d.learning.recordPreheat(zone.id, basis, (elapsedH * (run.aim - run.from)) / gained / run.modelHours);
+        rt.preheatRun = null;
+      } else if (!run.done) {
+        if (decision.state === 'shed') run.disturbed = true;
+        if (roomTemp !== null && roomTemp > run.maxTemp + 0.05) {
+          run.maxTemp = roomTemp;
+          run.maxAt = now;
+        }
+        if (roomTemp !== null && roomTemp >= run.aim - 0.2) {
+          if (useful) this.d.learning.recordPreheat(zone.id, basis, elapsedH / run.modelHours);
+          run.done = true; // measured once; the hold may go on until its time
+        }
+      }
+    }
+    if (!rt.preheatRun && hold && hold.startedAt !== undefined && hold.modelHours !== undefined && hold.fromTemp !== undefined && hold.aim !== undefined && now < hold.until) {
+      rt.preheatRun = { until: hold.until, startedAt: hold.startedAt, from: hold.fromTemp, modelHours: hold.modelHours, aim: hold.aim, disturbed: decision.state === 'shed', done: roomTemp !== null && roomTemp >= hold.aim - 0.2, maxTemp: roomTemp ?? hold.fromTemp, maxAt: now };
+    }
+  }
+
 
   private publish(zone: ZoneConfig, snapshot: ZoneSnapshot): void {
     this.snapshots.set(zone.id, snapshot);
@@ -614,7 +699,7 @@ export class RoomManager {
     if (profile.power === 'plant') {
       // Water floors and radiators draw power at the heat pump, not in the room: closing a loop lowers the pump's power
       // later, once it no longer has to heat that room.
-      if (nominal !== null) full = nominal / copAt(this.d.getConfig().savings.copCurve, outdoor);
+      if (nominal !== null) full = nominal / copAt(this.d.getConfig().savings.copCurves[this.d.getConfig().savings.plantType], outdoor);
       else {
         const plantId = this.d.getConfig().capacity.plantDeviceId;
         const plant = plantId ? gw.getDevice(plantId) : undefined;
@@ -625,7 +710,7 @@ export class RoomManager {
       }
     } else if (profile.power === 'airPump') {
       // the given number is heat output: the heat pump draws a quarter of it in mild weather, half in hard frost
-      full = nominal !== null ? nominal / copAt(AIR_TO_AIR_COP_CURVE, outdoor) : profile.defaultKw;
+      full = nominal !== null ? nominal / copAt(this.d.getConfig().savings.airCopCurve, outdoor) : profile.defaultKw;
     } else {
       // electric heating 1:1; a fire frees no electricity unless its (electric) output is given
       full = nominal ?? profile.defaultKw;

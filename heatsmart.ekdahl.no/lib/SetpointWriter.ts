@@ -117,11 +117,22 @@ export class SetpointWriter {
         this.failedUntil.set(ref.deviceId, this.now() + 5 * 60000); // do not hammer an unreachable thermostat
         // it may have arrived all the same: its late report is ours, not a change outside HeatSmart
         this.remember(ref.deviceId, target, PENDING_WINDOW_MS);
-        this.log(`[setpoint] write to ${dev.name} failed: ${(err as Error).message}`);
+        this.log(`[setpoint] write to ${this.label(ref.deviceId, zone.name)} failed: ${(err as Error).message}`);
         result.skipped.push({ deviceId: ref.deviceId, reason: 'error' });
       }
     }
     return result;
+  }
+
+  /**
+   * A thermostat as the log names it: its name and room, since several often keep the same default name ("Eve Thermo 20EBP1701").
+   * The room is the HeatSmart room when it is known, otherwise the Homey zone the device is in.
+   */
+  private label(deviceId: string, room?: string): string {
+    const dev = this.gateway.getDevice(deviceId);
+    if (!dev) return deviceId;
+    const where = room ?? this.gateway.getZones().find((z) => z.id === dev.zoneId)?.name;
+    return where ? `${dev.name} (${where})` : dev.name;
   }
 
   private remember(deviceId: string, value: number, windowMs: number): void {
@@ -156,7 +167,7 @@ export class SetpointWriter {
     times.push(now);
     this.retries.set(deviceId, times);
     this.retryAt.set(deviceId, now + REVERT_RETRY_AFTER_MS);
-    this.log(`[setpoint] ${deviceId} went back to ${value} after we set ${c.value}: not a change by hand, writing again`);
+    this.log(`[setpoint] ${this.label(deviceId)} went back to ${value} after we set ${c.value}: not a change by hand, writing again`);
     return true;
   }
 
@@ -173,7 +184,7 @@ export class SetpointWriter {
       try {
         if (this.gateway.getDevice(deviceId)) await this.gateway.setCapability(deviceId, 'target_temperature', original);
       } catch (err) {
-        this.log(`[setpoint] restore of ${deviceId} failed: ${(err as Error).message}`);
+        this.log(`[setpoint] restore of ${this.label(deviceId)} failed: ${(err as Error).message}`);
       }
       delete this.rt.originals[deviceId];
       delete this.rt.lastWrite[deviceId];

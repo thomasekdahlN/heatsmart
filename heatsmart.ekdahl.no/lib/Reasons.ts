@@ -1,5 +1,5 @@
 import { CalcStep, Decision, Lang, Reason, ZoneState } from './types';
-import { formatNumber, t } from './i18n';
+import { formatNumber, t, weekdayName } from './i18n';
 
 /**
  * Translates a single reason; params named "mode" are localized state names.
@@ -22,7 +22,7 @@ export function renderReason(lang: Lang, reason: Reason, short = true): string {
   }
   const vars: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(reason.params ?? {})) {
-    vars[k] = k === 'mode' && typeof v === 'string' ? t(lang, `state.${v}`) : typeof v === 'number' ? num(lang, v) : v;
+    vars[k] = k === 'mode' && typeof v === 'string' ? t(lang, `state.${v}`) : k === 'day' && typeof v === 'number' ? weekdayName(lang, v) : typeof v === 'number' ? num(lang, v) : v;
   }
   return t(lang, `reason.${reason.code}`, vars);
 }
@@ -64,7 +64,7 @@ export function renderDecision(lang: Lang, d: Decision): RenderedDecision {
   if (waiting) parts.push(renderReason(lang, waiting));
   // what the sum already says is not repeated in the list of reasons: the plan (named after who decided it), the
   // weather, price, window, preheating, power limit, manual value and the limits
-  const inSum = new Set(['base', 'weather.offset', 'clamp.min', 'clamp.max', 'preheat', 'preheat.plan', 'sun.coast', 'price.cheap', 'price.expensive', 'window.open', 'window.drop', 'shed.capacity', 'manual.target', 'override.boost']);
+  const inSum = new Set(['base', 'weather.offset', 'clamp.min', 'clamp.houseMin', 'clamp.max', 'preheat', 'preheat.plan', 'sun.coast', 'price.cheap', 'price.expensive', 'window.open', 'window.drop', 'shed.capacity', 'manual.target', 'override.boost']);
   // "Someone is home" and the motion reasons are what the name of the plan ("Home plan", "Motion plan") already says
   const implied = (r: Reason) => (r.code === 'rule.house' && r.params?.source !== 'forced') || /^rule\.micro\.(active|recent|idle|never|holiday)$/.test(r.code);
   const full = d.reasons.filter((r, i) => !inSum.has(r.code) && !(i === 0 && implied(r))).map((r) => renderReason(lang, r));

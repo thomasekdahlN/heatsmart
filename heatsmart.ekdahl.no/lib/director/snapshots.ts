@@ -20,7 +20,7 @@ export interface ZoneSnapshot {
   warnings: string[];
   roomTemp: number | null;
   thermostats: Array<{ deviceId: string; name: string; target: number | null; available: boolean }>;
-  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'learned' | 'preset'; coast: 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; S: number; sunSegments: number; presetK: number; presetH: number; usable: boolean; spanDays: number; needDays: number } | null;
+  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'learned' | 'preset'; coast: 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; S: number; sunSegments: number; presetK: number; presetH: number; usable: boolean; spanDays: number; needDays: number; preheatFactor: number; preheatRuns: number; checkFailed: boolean } | null;
 }
 
 export interface HouseSnapshot {
@@ -44,6 +44,8 @@ export interface HouseSnapshot {
   expectedArrival: number | null;
   /** who is coming (a person id), or null when it is not said */
   expectedArrivalPerson: string | null;
+  /** dates (today and later) the house uses another day's calendar: local date, the weekday whose calendar applies, and whether it is today */
+  dayCalendars: Array<{ date: string; day: number; today: boolean }>;
 }
 
 export interface HouseSink {

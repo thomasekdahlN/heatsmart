@@ -1,4 +1,4 @@
-import { DEFAULT_COP_CURVES, DEFAULT_HEATING_TYPE, isHeatingType, migrateHeatingType, PLANT_TYPES } from './heatingTypes';
+import { AIR_TO_AIR_COP_CURVE, DEFAULT_COP_CURVES, DEFAULT_HEATING_TYPE, isHeatingType, migrateHeatingType, PLANT_TYPES } from './heatingTypes';
 import { FACINGS } from './solar/sun';
 import {
   CapacityConfig,
@@ -8,6 +8,7 @@ import {
   CopPoint,
   HeatingType,
   PersonConfig,
+  PlantType,
   PresenceRule,
   PriceConfig,
   PriceZone,
@@ -100,16 +101,25 @@ export function defaultCalendars(weekdays: number[] = defaultHomeTemps(), weeken
 }
 
 /**
- * The three away levels, in degrees below the Home calendar of the hour. Away (work, school: back the same day) is shallow
- * because a room that has cooled takes hours to come back, a floor most of all; a trip (a day or two) can go deeper because
- * the arrival is usually known and the preheat has time; holiday is deep but stays well above frost and damp.
+ * The two short away levels, in degrees below the Home calendar of the hour. They follow the calendar so the room stays close
+ * to what is wanted and can come back quickly, since nobody has to say when they are home again. Away (work, school: back the
+ * same day) is shallow because a room that has cooled takes hours to come back, a floor most of all; a trip (a day or two)
+ * can go deeper because the arrival is usually known and the preheat has time.
  */
-export const DEFAULT_AWAY_OFFSETS = { away: -1, trip: -2, holiday: -4 } as const;
+export const DEFAULT_AWAY_OFFSETS = { away: -1, trip: -2 } as const;
+/**
+ * Holiday is one fixed temperature, day and night: over a long stay away there is nothing to gain from following the calendar
+ * up and down every day, only heat to lose. It is deep but stays well above frost and damp; with an arrival date the rooms are
+ * warmed up in time for it.
+ */
+export const DEFAULT_HOLIDAY_TEMP = 16;
 /** Deepest setback that can be set. */
 export const MAX_AWAY_OFFSET = 15;
+/** The lowest temperature HeatSmart asks any room for, unless the user lowers it. */
+export const DEFAULT_ABSOLUTE_MIN_TEMP = 10;
 
 export function defaultSetpoints(): Setpoints {
-  return { calendars: defaultCalendars(), ...DEFAULT_AWAY_OFFSETS };
+  return { calendars: defaultCalendars(), ...DEFAULT_AWAY_OFFSETS, holiday: DEFAULT_HOLIDAY_TEMP };
 }
 
 export function defaultClimate(): ClimateConfig {
@@ -136,13 +146,14 @@ export function defaultConfig(): Config {
     climate: defaultClimate(),
     windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
     notifications: { devices: true, windows: true, shed: true, preheat: true },
+    absoluteMinTemp: DEFAULT_ABSOLUTE_MIN_TEMP,
     manualOverrideHours: 4,
     modeOverrideHours: 4,
     boostHours: 4,
     overridesVersion: 2,
     capacity: defaultCapacity(),
     price: defaultPrice(),
-    savings: { plantType: 'airToWater', copCurve: DEFAULT_COP_CURVES.airToWater.map((p) => ({ ...p })) },
+    savings: { plantType: 'airToWater', copCurves: defaultCurves(), airCopCurve: AIR_TO_AIR_COP_CURVE.map((p) => ({ ...p })) },
     onboarded: false,
   };
 }
@@ -180,13 +191,12 @@ export function defaultZone(id: string, name: string, heatingType: HeatingType =
     motionDeviceIds: [],
     tempSensorId: null,
     rule: { type: 'house' },
-    setpointsVersion: 3,
+    setpointsVersion: 4,
     setpoints: defaultSetpoints(),
     minTemp: 10,
     maxTemp: 26,
     windowSetpoint: null,
     facing: 'none',
-    weather: { scale: 1 },
     shed: defaultShed(),
   };
 }
@@ -326,40 +336,67 @@ function sanitizeSetpoints(s: any, version?: number): Setpoints {
     const weekdays = sanitizeTemps(s?.home, d.calendars[0].temps);
     calendars = defaultCalendars(weekdays, sanitizeTemps(s?.homeWeekend, weekdays));
   }
-  const legacy = !(version !== undefined && version >= 3) && (s?.away !== undefined || s?.holiday !== undefined);
-  if (!legacy) return { calendars, away: offsetValue(s?.away, d.away), trip: offsetValue(s?.trip, d.trip), holiday: offsetValue(s?.holiday, d.holiday) };
-  // Away and holiday used to be absolute temperatures (earlier still, 24 hourly ones). They become degrees below the Home
-  // calendar, measured against its weekly average, so the room is held at about the same temperatures as before. Untouched
-  // earlier defaults (away 18, holiday 14, later 17 and 12) are converted like any other value. The trip level is new: it
-  // gets the middle of the two.
-  const migrate = !(version !== undefined && version >= 2);
   const reference = averageHomeTemp(calendars);
-  const away = Math.min(0, roundHalf(singleValue(s?.away, 17, 18, migrate) - reference));
-  const holiday = Math.min(0, roundHalf(singleValue(s?.holiday, 12, 14, migrate) - reference));
+  if (version !== undefined && version >= 4) return { calendars, away: offsetValue(s?.away, d.away), trip: offsetValue(s?.trip, d.trip), holiday: holidayTemp(s?.holiday) };
+  const legacy = !(version !== undefined && version >= 3) && (s?.away !== undefined || s?.holiday !== undefined);
+  // 3: all three levels were degrees below the Home calendar. Holiday becomes the temperature that gave on average (the
+  // calendar's weekly average plus the setback), to the half degree; the user can adjust it from there.
+  if (!legacy) {
+    const holiday = s?.holiday === undefined ? d.holiday : holidayTemp(roundHalf(reference + offsetValue(s.holiday, -4)));
+    return { calendars, away: offsetValue(s?.away, d.away), trip: offsetValue(s?.trip, d.trip), holiday };
+  }
+  // Before 3, away and holiday were absolute temperatures (earlier still, 24 hourly ones). Away becomes degrees below the Home
+  // calendar, measured against its weekly average, so the room is held at about the same temperatures as before; holiday
+  // stays the temperature it was. Untouched earlier defaults (away 18, holiday 14, later 17 and 12) are converted like any
+  // other value. The trip level is new: it gets the middle of the two.
+  const migrate = !(version !== undefined && version >= 2);
+  const awayTemp = singleValue(s?.away, 17, 18, migrate);
+  const holiday = holidayTemp(roundHalf(singleValue(s?.holiday, 12, 14, migrate)));
+  const away = Math.min(0, roundHalf(awayTemp - reference));
   return {
     calendars,
     away: offsetValue(away, d.away),
-    trip: offsetValue(Math.min(0, roundHalf((away + holiday) / 2)), d.trip),
-    holiday: offsetValue(holiday, d.holiday),
+    trip: offsetValue(Math.min(0, roundHalf((away + Math.min(0, holiday - reference)) / 2)), d.trip),
+    holiday,
   };
+}
+
+/** The fixed Holiday temperature, °C. */
+function holidayTemp(raw: unknown): number {
+  return num(raw, DEFAULT_HOLIDAY_TEMP, 5, 25);
 }
 
 /**
  * The heat pump and its COP curve. Before 1.11 there was one COP number (default 3): a number that was changed is kept as a
  * flat curve (what the user chose), the untouched default becomes the curve of an air-to-water heat pump.
  */
-function sanitizeSavings(raw: any): Config['savings'] {
-  const plantType = PLANT_TYPES.includes(raw?.plantType) ? (raw.plantType as Config['savings']['plantType']) : 'airToWater';
-  const given = Array.isArray(raw?.copCurve)
-    ? raw.copCurve
+function sanitizeCurve(raw: any): CopPoint[] {
+  return Array.isArray(raw)
+    ? raw
         .filter((p: any) => p && typeof p === 'object')
         .map((p: any) => ({ t: num(p.t, 0, -40, 40), cop: num(p.cop, 3, 1, 8) }))
         .sort((a: CopPoint, b: CopPoint) => a.t - b.t)
     : [];
-  if (given.length) return { plantType, copCurve: given };
+}
+
+function defaultCurves(): Record<PlantType, CopPoint[]> {
+  return { airToWater: DEFAULT_COP_CURVES.airToWater.map((p) => ({ ...p })), ground: DEFAULT_COP_CURVES.ground.map((p) => ({ ...p })), electricBoiler: DEFAULT_COP_CURVES.electricBoiler.map((p) => ({ ...p })) };
+}
+
+/** Each kind of plant keeps its own curve. 1.11 saved one curve (copCurve) for the chosen plant, and before that one number (copHydronic): both go to the chosen plant. */
+function sanitizeSavings(raw: any): Config['savings'] {
+  const plantType = PLANT_TYPES.includes(raw?.plantType) ? (raw.plantType as PlantType) : 'airToWater';
+  const airCopCurve = sanitizeCurve(raw?.airCopCurve);
+  const copCurves = defaultCurves();
+  for (const t of PLANT_TYPES) {
+    const c = sanitizeCurve(raw?.copCurves?.[t]);
+    if (c.length) copCurves[t] = c;
+  }
+  const single = sanitizeCurve(raw?.copCurve);
   const old = typeof raw?.copHydronic === 'number' && Number.isFinite(raw.copHydronic) ? Math.min(8, Math.max(1, raw.copHydronic)) : null;
-  if (old !== null && Math.abs(old - 3) > 0.01) return { plantType, copCurve: [{ t: 0, cop: old }] };
-  return { plantType, copCurve: DEFAULT_COP_CURVES[plantType].map((p) => ({ ...p })) };
+  if (single.length) copCurves[plantType] = single;
+  else if (old !== null && Math.abs(old - 3) > 0.01) copCurves[plantType] = [{ t: 0, cop: old }];
+  return { plantType, copCurves, airCopCurve: airCopCurve.length ? airCopCurve : AIR_TO_AIR_COP_CURVE.map((p) => ({ ...p })) };
 }
 
 export function sanitizeZone(z: any): ZoneConfig {
@@ -388,15 +425,12 @@ export function sanitizeZone(z: any): ZoneConfig {
     motionDeviceIds: strArray(z?.motionDeviceIds),
     tempSensorId: typeof z?.tempSensorId === 'string' && z.tempSensorId ? z.tempSensorId : null,
     rule: sanitizeRule(z?.rule),
-    setpointsVersion: 3,
+    setpointsVersion: 4,
     setpoints: sanitizeSetpoints(z?.setpoints, z?.setpointsVersion),
     minTemp,
     maxTemp,
     windowSetpoint: z?.windowSetpoint == null ? null : num(z.windowSetpoint, 12, 5, 25),
     facing: oneOf(z?.facing, FACINGS, 'none'),
-    weather: {
-      scale: num(z?.weather?.scale, 1, 0, 2),
-    },
     shed: {
       enabled: bool(z?.shed?.enabled, true),
       priority: z?.shed?.priority == null ? null : num(z.shed.priority, 1, 0, 100),
@@ -545,6 +579,7 @@ export function sanitizeConfig(raw: any): Config {
       defaultsVersion: 2,
       setpoint: num(raw?.windows?.setpoint, d.windows.setpoint, 5, 20),
     },
+    absoluteMinTemp: num(raw?.absoluteMinTemp, d.absoluteMinTemp, 5, 20),
     ...overrideDurations(raw, d),
     capacity: sanitizeCapacity(raw?.capacity),
     price: sanitizePrice(raw?.price),

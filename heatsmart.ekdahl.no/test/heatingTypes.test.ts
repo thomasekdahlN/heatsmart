@@ -130,13 +130,21 @@ describe('heating types', () => {
     expect(copAt(AIR_TO_AIR_COP_CURVE, -15)).toBeCloseTo(2, 6);
   });
 
-  it('the single COP of earlier versions: a changed value is kept as a flat curve, the default 3 becomes the air-to-water curve', () => {
-    expect(sanitizeConfig({ savings: { copHydronic: 3 } }).savings).toEqual({ plantType: 'airToWater', copCurve: DEFAULT_COP_CURVES.airToWater });
-    expect(sanitizeConfig({ savings: { copHydronic: 3.8 } }).savings).toEqual({ plantType: 'airToWater', copCurve: [{ t: 0, cop: 3.8 }] });
-    expect(sanitizeConfig({}).savings.copCurve).toEqual(DEFAULT_COP_CURVES.airToWater);
-    expect(sanitizeConfig({ savings: { plantType: 'ground' } }).savings).toEqual({ plantType: 'ground', copCurve: DEFAULT_COP_CURVES.ground });
-    const own = sanitizeConfig({ savings: { plantType: 'airToWater', copCurve: [{ t: 7, cop: 4 }, { t: -10, cop: 0.2 }, { t: 'x', cop: 2 }] } }).savings.copCurve;
-    expect(own).toEqual([{ t: -10, cop: 1 }, { t: 0, cop: 2 }, { t: 7, cop: 4 }]); // sorted, limited to 1-8, a bad number is 0 °C
+  it('each plant kind keeps its own COP curve; the single curve and number of earlier versions go to the chosen plant', () => {
+    const d = DEFAULT_COP_CURVES;
+    expect(sanitizeConfig({}).savings).toEqual({ plantType: 'airToWater', copCurves: d, airCopCurve: AIR_TO_AIR_COP_CURVE });
+    expect(sanitizeConfig({ savings: { copHydronic: 3 } }).savings.copCurves).toEqual(d);
+    expect(sanitizeConfig({ savings: { copHydronic: 3.8 } }).savings.copCurves).toEqual({ ...d, airToWater: [{ t: 0, cop: 3.8 }] });
+    expect(sanitizeConfig({ savings: { plantType: 'ground', copHydronic: 3.8 } }).savings.copCurves).toEqual({ ...d, ground: [{ t: 0, cop: 3.8 }] });
+    expect(sanitizeConfig({ savings: { plantType: 'ground', copCurve: [{ t: 0, cop: 4.4 }] } }).savings.copCurves).toEqual({ ...d, ground: [{ t: 0, cop: 4.4 }] });
+    const own = sanitizeConfig({ savings: { copCurves: { ground: [{ t: 7, cop: 4 }, { t: -10, cop: 0.2 }, { t: 'x', cop: 2 }] } } }).savings.copCurves;
+    expect(own.ground).toEqual([{ t: -10, cop: 1 }, { t: 0, cop: 2 }, { t: 7, cop: 4 }]); // sorted, limited to 1-8, a bad number is 0 °C
+    expect(own.airToWater).toEqual(d.airToWater); // the others keep theirs
     expect(sanitizeConfig({ savings: { plantType: 'nope' } }).savings.plantType).toBe('airToWater');
+    // the air-to-air curve is the user's own when given (sorted, limited), the built-in one otherwise
+    expect(sanitizeConfig({ savings: { airCopCurve: [{ t: 5, cop: 9 }, { t: -5, cop: 2 }] } }).savings.airCopCurve).toEqual([{ t: -5, cop: 2 }, { t: 5, cop: 8 }]);
+    expect(sanitizeConfig({ savings: { airCopCurve: [] } }).savings.airCopCurve).toEqual(AIR_TO_AIR_COP_CURVE);
+    expect(electricityCop('airToAir', 0, [], false, [{ t: 0, cop: 2 }])).toBe(2);
   });
+
 });

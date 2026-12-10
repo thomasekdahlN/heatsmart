@@ -8,7 +8,7 @@ import { electricityCop } from './heatingTypes';
 import { ClimateService } from './climate/ClimateService';
 import { defaultConfig, sanitizeConfig, SETTINGS_KEYS } from './config';
 import { ConfigStore, mergeConfig } from './director/ConfigStore';
-import { homeSetpointAt } from './engine/setpoints';
+import { DayCalendars, homeSetpointAt } from './engine/setpoints';
 import { zoneThermal } from './engine/thermal';
 import { sunReport } from './learning/sunReport';
 import { EventLog } from './EventLog';
@@ -22,14 +22,15 @@ import { RoomManager, SavedZone } from './director/rooms';
 import { DirectorEvent, HouseSink, HouseSnapshot, ZoneSnapshot } from './director/snapshots';
 import { Timers, withTimeout } from './director/timeout';
 import { DeviceGateway } from './gateway/DeviceGateway';
-import { t } from './i18n';
+import { localeOf, t, weekdayName } from './i18n';
 import { renderReason } from './Reasons';
 import { ForcedHouse, PersonRuntime } from './presence/PresenceModel';
 import { arrivalAppliesTo, heldByArrival } from './arrival';
 import { computeStays, nextArrival } from './presence/schedule';
 import { SolarService, SolarStatus } from './solar/SolarService';
+import { facingDegrees } from './solar/sun';
 import { HeaterRuntime } from './waterHeater';
-import { formatAgoCompact, formatWhen, isoWeek, localParts } from './time';
+import { dateKey, formatAgoCompact, formatWhen, isoWeek, localParts } from './time';
 import { Config, Lang, Mode, ZoneModeChoice } from './types';
 
 interface Store {
@@ -45,6 +46,8 @@ interface PersistedRuntime {
   forced: ForcedHouse | null;
   expectedArrival: number | null;
   expectedArrivalPerson: string | null;
+  /** dates the whole house uses another day's calendar (local "YYYY-MM-DD" → weekday, 0 = Sunday); a date is dropped once it has passed */
+  dayCalendars: DayCalendars;
   zones: Record<string, SavedZone>;
   actuator: SetpointWriterRuntime;
   heaters: Record<string, HeaterRuntime>;
@@ -140,6 +143,7 @@ export class Director {
       forced: raw.forced ?? null,
       expectedArrival: typeof raw.expectedArrival === 'number' && Number.isFinite(raw.expectedArrival) ? raw.expectedArrival : null,
       expectedArrivalPerson: typeof raw.expectedArrivalPerson === 'string' ? raw.expectedArrivalPerson : null,
+      dayCalendars: sanitizeDayCalendars(raw.dayCalendars),
       zones: raw.zones ?? {},
       // the saved key keeps its old name "actuator" so that stored original setpoints survive the rename
       actuator: { originals: raw.actuator?.originals ?? {}, lastWrite: raw.actuator?.lastWrite ?? {} },
@@ -169,6 +173,7 @@ export class Director {
       getConfig: () => this.config,
       getHouse: () => this.presence.house,
       getPersons: () => this.presence.persons,
+      getDayCalendars: () => this.rt.dayCalendars,
       getShed: (id) => this.guard.getShed(id),
       runtime: this.rt,
       now: () => this.now(),
@@ -394,6 +399,39 @@ export class Director {
     return true;
   }
 
+  /**
+   * Flow action, widget and settings page: the whole house uses the calendar of another day of the week (0 = Sunday) on one
+   * date ("YYYY-MM-DD", local), e.g. Saturday's on a weekday at home. Only that date: the normal week is back at midnight.
+   * `weekday` null forgets the date. False for a date that has passed or is not a date.
+   */
+  setDayCalendar(date: string, weekday: number | null): boolean {
+    const tz = this.deps.getTimezone();
+    const today = dateKey(localParts(this.now(), tz));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today) return false;
+    if (weekday !== null && !(Number.isInteger(weekday) && weekday >= 0 && weekday <= 6)) return false;
+    const before = this.rt.dayCalendars[date];
+    if (weekday === null) delete this.rt.dayCalendars[date];
+    else this.rt.dayCalendars[date] = weekday;
+    if ((before ?? null) !== weekday) {
+      const lang = this.lang();
+      const [y, m, d] = date.split('-').map(Number);
+      const when = date === today ? t(lang, 'day.today') : formatDay(lang, y, m, d);
+      this.eventLog.add('house', weekday === null ? t(lang, 'log.dayCalendar.cleared', { when }) : t(lang, 'log.dayCalendar', { when, day: weekdayName(lang, weekday) }));
+    }
+    this.persist(false);
+    this.requestTick(0);
+    return true;
+  }
+
+  /** The dates (today and later) the house uses another day's calendar, in order. */
+  getDayCalendars(): Array<{ date: string; day: number; today: boolean }> {
+    const today = dateKey(localParts(this.now(), this.deps.getTimezone()));
+    return Object.entries(this.rt.dayCalendars)
+      .filter(([date]) => date >= today)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, day]) => ({ date, day, today: date === today }));
+  }
+
   /** Flow action: expect an arrival at a given time (ms) so the room preheats for it. */
   setArrival(zoneId: string, at: number): boolean {
     return this.rooms.setArrival(zoneId, at);
@@ -548,6 +586,7 @@ export class Director {
       savingsTodayKwh: this.ledger.summary(this.now(), this.deps.getTimezone()).today.kwh,
       expectedArrival: this.presence.expectedArrival,
       expectedArrivalPerson: this.presence.expectedArrivalPerson,
+      dayCalendars: this.getDayCalendars(),
     };
   }
 
@@ -584,6 +623,7 @@ export class Director {
       if (!quick) await this.refreshInputs(now);
       this.presence.update(now);
       const tz = this.deps.getTimezone();
+      this.pruneDayCalendars(now, tz);
       const arrivals: Record<string, number | null> = {};
       for (const p of this.config.persons) arrivals[p.id] = nextArrival(p, now, tz);
       this.rooms.beginRound();
@@ -642,7 +682,12 @@ export class Director {
     await this.step('outdoor temperature', () => this.withTimeout(this.deps.climate.update(), SERVICE_TIMEOUT_MS, 'weather service'));
     await this.updateSolar();
     await this.step('prices', () => this.withTimeout(this.deps.price.update(), SERVICE_TIMEOUT_MS, 'price service'));
-    this.deps.learning.analyzeIfDue(this.config.zones); // always learning
+    // always learning; a room with a direction learns from the sun history, which later forecasts have corrected
+    const solar = this.deps.solar;
+    this.deps.learning.analyzeIfDue(this.config.zones, false, (zone) => {
+      const deg = facingDegrees(zone.facing);
+      return solar && deg !== null ? (ms: number) => solar.historyKw(ms, deg) : null;
+    });
   }
 
   private pushHouse(): void {
@@ -740,13 +785,19 @@ export class Director {
       const d = this.rooms.decision(z.id);
       if (!z.enabled || !d) continue;
       // heat that is not electricity (a wood, pellet or gas fire) saves no electricity
-      const cop = electricityCop(z.heatingType, outdoor, this.config.savings.copCurve, z.shed.nominalKw !== null);
+      const cop = electricityCop(z.heatingType, outdoor, this.config.savings.copCurves[this.config.savings.plantType], z.shed.nominalKw !== null, this.config.savings.airCopCurve);
       if (cop === null) continue;
-      const step = savingsStep({ baseline: homeSetpointAt(z, now, tz), target: d.target, dtHours, nominalKw: z.shed.nominalKw ?? 1, cop, nokPerKwh: price });
+      const step = savingsStep({ baseline: homeSetpointAt(z, now, tz, this.rt.dayCalendars), target: d.target, dtHours, nominalKw: z.shed.nominalKw ?? 1, cop, nokPerKwh: price });
       kwh += step.kwh;
       nok += step.nok;
     }
     this.ledger.add(now, tz, kwh, nok);
+  }
+
+  /** A day that used another day's calendar is over at midnight: its date is forgotten. */
+  private pruneDayCalendars(now: number, tz: string): void {
+    const today = dateKey(localParts(now, tz));
+    for (const date of Object.keys(this.rt.dayCalendars)) if (date < today) delete this.rt.dayCalendars[date];
   }
 
   // ───────────────────────── persistence ─────────────────────────
@@ -758,4 +809,19 @@ export class Director {
     this.lastPersisted = json;
     this.deps.store.set(SETTINGS_KEYS.runtime, this.rt);
   }
+}
+
+/** The saved dates with another day's calendar: only real dates with a weekday 0-6. */
+function sanitizeDayCalendars(raw: unknown): DayCalendars {
+  const out: DayCalendars = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [date, day] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date) && typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6) out[date] = day;
+  }
+  return out;
+}
+
+/** A date for the log: "Wednesday 3 December" in the language. */
+function formatDay(lang: Lang, year: number, month: number, day: number): string {
+  return new Intl.DateTimeFormat(localeOf(lang), { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }

@@ -13,6 +13,30 @@ export interface ThermalParams extends Seed {
   H: number;
   /** warming per kW/m² of sunlight (°C/h), 0 until it has been learned */
   S: number;
+  /**
+   * how long this room's preheats have really taken against what the model said (1 = as the model, 1.5 = half as long
+   * again). Learned from every preheat (see LearningService.recordPreheat); missing = 1.
+   */
+  factor?: number;
+}
+
+/**
+ * The longest preheat. A water floor in concrete that has been at the holiday level for days needs a day or more to get
+ * back in the cold (simulated: about 21 hours from 17 to 21 °C at -15 °C), so 12 hours was too short.
+ */
+export const MAX_PREHEAT_HOURS = 48;
+
+/**
+ * An air-to-air heat pump gives less heat in the cold: about 1 % per °C below 0 °C (Nordic models, for example 5.8 kW at
+ * -7 °C and 5.0 kW at -20 °C), never below 70 %. The learned H is a winter average, near 0 °C, so 0 °C is 1.
+ */
+export function airPumpCapacity(outdoor: number): number {
+  return Math.max(0.7, 1 + 0.01 * Math.min(0, outdoor));
+}
+
+/** The model as it is at this outdoor temperature: an air-to-air heat pump's heat output follows the cold. */
+function atOutdoor(zone: ZoneConfig, m: ThermalParams, outdoor: number): ThermalParams {
+  return heatingProfile(zone.heatingType).power === 'airPump' ? { ...m, H: m.H * airPumpCapacity(outdoor) } : m;
 }
 
 export interface LearnedThermal {
@@ -28,29 +52,41 @@ export function seedModel(heatingType: HeatingType): RoomModel {
   return { k, H: heatGainFromHeatUpHours(seed.heatUpHours, k) };
 }
 
-/** The learned model, or the thermal storage choice until there is enough data. */
-export function zoneThermal(zone: ZoneConfig, learned?: LearnedThermal | null): ThermalParams {
+/** The learned model, or the thermal storage choice until there is enough data; `factor` is the room's preheat correction. */
+export function zoneThermal(zone: ZoneConfig, learned?: LearnedThermal | null, factor = 1): ThermalParams {
   const seed = seedModel(zone.heatingType);
   const k = learned?.k ?? seed.k;
   const H = learned?.H ?? seed.H;
-  return { k, H, S: learned?.S ?? 0, coastHours: coastHoursFromK(k), heatUpHours: heatUpHoursFrom({ k, H }) ?? 24 };
+  return { k, H, S: learned?.S ?? 0, coastHours: coastHoursFromK(k), heatUpHours: heatUpHoursFrom({ k, H }) ?? 24, factor };
 }
 
 /**
- * How long before an arrival the room must start heating, in ms: the time the room model needs to take the room from its
- * actual temperature to the wanted one with today's outdoor temperature, plus 10 % and 15 minutes of margin.
+ * The hours the room model says a preheat takes, from the actual temperature to the wanted one with today's outdoor
+ * temperature: the model alone, before the room's correction factor and the margin (this is what a preheat is measured
+ * against afterwards). 0 when the room is warm enough.
  */
-export function preheatLeadMs(zone: ZoneConfig, roomTemp: number, wantedTemp: number, outdoor: number | null, thermal?: ThermalParams, sun?: { solar: SolarFn; nowMs: number }): number {
+export function preheatModelHours(zone: ZoneConfig, roomTemp: number, wantedTemp: number, outdoor: number | null, thermal?: ThermalParams, sun?: { solar: SolarFn; nowMs: number }): number {
   if (wantedTemp - roomTemp <= 0.2) return 0;
-  const m = thermal ?? zoneThermal(zone);
+  const tout = outdoor ?? 5;
+  const m = atOutdoor(zone, thermal ?? zoneThermal(zone), tout);
   // with a forecast and a learned sun term the room is simulated hour by hour, so sunshine on the way shortens the lead
-  // (the simulation stops at 12 hours: when it does not get there, the plain model tells "longer than that" from "never")
-  const hours = (sun && m.S > 0 ? hoursToReachWithSun(m, roomTemp, wantedTemp, outdoor ?? 5, sun.nowMs, sun.solar) : null) ?? hoursToReach(m, roomTemp, wantedTemp, outdoor ?? 5);
+  // (when the simulation does not get there, the plain model tells "longer than that" from "never")
+  const hours = (sun && m.S > 0 ? hoursToReachWithSun(m, roomTemp, wantedTemp, tout, sun.nowMs, sun.solar, MAX_PREHEAT_HOURS) : null) ?? hoursToReach(m, roomTemp, wantedTemp, tout);
   // When the model says the room never gets there (a cold day, or a learned model that is too pessimistic), the lead is the
   // room's preset heat-up rate (hours per 2 °C; the model's own is the 24 h placeholder when it cannot reach) times the size
-  // of the step, not a flat 12 hours: a 0.5 °C step must not start the night before
+  // of the step, not the longest preheat: a 0.5 °C step must not start the night before
   const fallback = Math.max(0.25, (wantedTemp - roomTemp) / 2) * thermalSeed(zone.heatingType).heatUpHours;
-  const capped = Math.min(12, hours === null ? fallback : hours);
+  return Math.min(MAX_PREHEAT_HOURS, hours === null ? fallback : hours);
+}
+
+/**
+ * How long before an arrival the room must start heating, in ms: the model's hours (above), times what this room's
+ * preheats have really taken against the model, plus 10 % and 15 minutes of margin; never more than 48 hours.
+ */
+export function preheatLeadMs(zone: ZoneConfig, roomTemp: number, wantedTemp: number, outdoor: number | null, thermal?: ThermalParams, sun?: { solar: SolarFn; nowMs: number }): number {
+  const hours = preheatModelHours(zone, roomTemp, wantedTemp, outdoor, thermal, sun);
+  if (hours <= 0) return 0;
+  const capped = Math.min(MAX_PREHEAT_HOURS, hours * (thermal?.factor ?? 1));
   return Math.round(capped * 3600000 * 1.1) + 15 * 60000;
 }
 
@@ -66,11 +102,13 @@ export const RECOVERY_HOURS = 4;
  * With the outdoor temperature unknown 5 °C is assumed.
  */
 export function maxSetbackC(zone: ZoneConfig, wanted: number, outdoor: number | null, thermal?: ThermalParams, hours = RECOVERY_HOURS): number {
-  const m = thermal ?? zoneThermal(zone);
+  const tout = outdoor ?? 5;
+  const m = atOutdoor(zone, thermal ?? zoneThermal(zone), tout);
+  const factor = thermal?.factor ?? 1;
   let best = 0;
   for (let d = 0.5; d <= 15; d += 0.5) {
-    const h = hoursToReach(m, wanted - d, wanted, outdoor ?? 5);
-    if (h === null || h > hours) break;
+    const h = hoursToReach(m, wanted - d, wanted, tout);
+    if (h === null || h * factor > hours) break;
     best = d;
   }
   return best;

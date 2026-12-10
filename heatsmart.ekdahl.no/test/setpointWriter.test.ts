@@ -129,3 +129,25 @@ describe('SetpointWriter write economy', () => {
     expect(writer.isRevert('t1', 18)).toBe(false);
   });
 });
+
+describe('SetpointWriter log', () => {
+  it('names the room with the thermostat, since several often share a default name', async () => {
+    const gw = new FakeGateway();
+    gw.addZone('homey-a', 'Wohnzimmer');
+    gw.addZone('homey-b', 'Bad');
+    gw.addThermostat('a', 'homey-a', 18);
+    gw.addThermostat('b', 'homey-b', 18);
+    for (const id of ['a', 'b']) gw.devices.get(id)!.name = 'Eve Thermo 20EBP1701';
+    const lines: string[] = [];
+    const writer = new SetpointWriter(gw, { originals: {}, lastWrite: {} }, (m) => lines.push(m), () => 1_000_000_000);
+    gw.failWrites = true;
+    await writer.apply({ id: 'room', name: 'Stue', thermostats: [{ deviceId: 'a', enabled: true }] } as unknown as ZoneConfig, 21, true);
+    gw.failWrites = false;
+    await writer.apply({ id: 'room2', name: 'Bad', thermostats: [{ deviceId: 'b', enabled: true }] } as unknown as ZoneConfig, 22, true);
+    writer.isRevert('b', 18);
+    expect(lines).toEqual([
+      '[setpoint] write to Eve Thermo 20EBP1701 (Stue) failed: write failed',
+      '[setpoint] Eve Thermo 20EBP1701 (Bad) went back to 18 after we set 22: not a change by hand, writing again',
+    ]);
+  });
+});

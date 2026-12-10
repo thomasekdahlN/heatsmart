@@ -62,7 +62,7 @@ export const DEFAULT_COP_CURVES: Record<PlantType, CopPoint[]> = {
   electricBoiler: [{ t: 0, cop: 1 }],
 };
 
-/** An air-to-air heat pump in a room: the same shape as air-to-water, a little lower in the cold (it heats air, not a floor). */
+/** An air-to-air heat pump in a room (the default of the editable curve): the same shape as air-to-water, a little lower in the cold (it heats air, not a floor). */
 export const AIR_TO_AIR_COP_CURVE: CopPoint[] = [
   { t: -25, cop: 1.4 },
   { t: -20, cop: 1.7 },
@@ -159,10 +159,10 @@ export function storageComfortCost(coastHours: number): number {
  * heat pump, both at the outdoor temperature; 1 for electric heating; null when the room's heat is not electricity at all (a
  * wood, pellet or gas fire without a given heat output).
  */
-export function electricityCop(type: HeatingType, outdoor: number | null, plantCurve: CopPoint[], nominalKwGiven: boolean): number | null {
+export function electricityCop(type: HeatingType, outdoor: number | null, plantCurve: CopPoint[], nominalKwGiven: boolean, airCurve: CopPoint[] = AIR_TO_AIR_COP_CURVE): number | null {
   const p = heatingProfile(type).power;
   if (p === 'plant') return copAt(plantCurve, outdoor);
-  if (p === 'airPump') return copAt(AIR_TO_AIR_COP_CURVE, outdoor);
+  if (p === 'airPump') return copAt(airCurve, outdoor);
   if (p === 'fuel') return nominalKwGiven ? 1 : null;
   return 1;
 }

@@ -1,11 +1,11 @@
 import { coastHoursFromK, heatUpHoursFrom, RoomModel } from './model';
+import { Row, Samples } from './samples';
 
-/**
- * Thermal learning from logged samples.
- * Row = [minutes since epoch, room temp ×10, wanted temp ×2, outdoor ×10 or null, heat code, sunlight on the windows in W/m² or null]
- * heat code: 0 not heating, 1 heating, 2 excluded (window open etc.), 3 no heating signal (inferred from wanted temperature)
- */
-export type Row = [number, number, number, number | null, number, (number | null)?];
+/** Thermal learning from logged samples (see Row in samples.ts). */
+export type { Row } from './samples';
+
+/** Sunlight on a room's windows at a time (kW/m², by minutes since epoch) to use instead of the one stored with the sample; null keeps that one. */
+export type SunAt = (minute: number) => number | null;
 
 export interface Fit {
   k: number;
@@ -25,7 +25,17 @@ export interface Fit {
   idleDays: number;
   heatDays: number;
   sunDays: number;
-  /** enough of both kinds of data for the result to replace the preset */
+  /**
+   * how well the model fitted without the last week tells that week's warming (°C/h, root mean square), and how well the preset
+   * does; null when there was too little data to check
+   */
+  fitError: number | null;
+  presetError: number | null;
+  /** the fit ran into the limits of a believable room (a sensor that does not see the heating, or noise) */
+  atLimit: boolean;
+  /** there is enough data (a month, both kinds, enough days); `usable` also needs the check */
+  enough: boolean;
+  /** enough of both kinds of data, and a check on the last week that it beats the preset, for the result to replace the preset */
   usable: boolean;
 }
 
@@ -39,8 +49,8 @@ const HALF_LIFE_MIN = 14 * 24 * 60;
 const PRIOR_WEIGHT = 10;
 /**
  * The model is only trusted after a month of data: the samples have to span 28 days (the sliding window holds 30), with 96
- * separate half-hours (48 hours) of heating and of idling, on at least 10 different days each. A week of a room's behaviour is
- * one week's weather and one week's habits.
+ * separate half-hours (48 hours) of heating (heat on at least half of the half-hour) and of idling, on at least 10 different
+ * days each. A week of a room's behaviour is one week's weather and one week's habits.
  */
 export const MIN_SPAN_DAYS = 28;
 const MIN_PER_KIND = 96;
@@ -52,6 +62,18 @@ const MIN_DAYS_PER_KIND = 10;
 const MIN_SUNNY_WINDOWS = 120;
 const MIN_SUN_DAYS = 14;
 const MAX_S = 8;
+/** A half-hour counts as heating when the heat is on at least half of it. */
+const HEAT_SHARE = 0.5;
+/** The limits of a believable room. */
+const K_MIN = 0.002;
+const K_MAX = 0.5;
+const H_MIN = 0.05;
+const H_MAX = 6;
+/** The last week is kept back to check the fit; it needs 2 days of usable half-hours to say anything. */
+const HOLDOUT_DAYS = 7;
+const MIN_HOLDOUT_WINDOWS = 96;
+/** The learned model may be at most 10 % worse than the preset on that week (the preset can be right by chance). */
+const HOLDOUT_TOLERANCE = 1.1;
 
 /** Solves the 3×3 system a·x = b (Gaussian elimination); null if it is singular. */
 function solve3(a: number[][], b: number[]): number[] | null {
@@ -76,42 +98,46 @@ function solve3(a: number[][], b: number[]): number[] | null {
 }
 
 /** Is the room heating in this sample? true/false, or null if it cannot be told. */
-function heatingOf(row: Row): number | null {
-  const code = row[4];
+function heatingOf(rows: Samples, i: number): number | null {
+  const code = rows.code(i);
   if (code === 1) return 1;
   if (code === 0) return 0;
   if (code === 3) {
-    const t = row[1] / 10;
-    const wanted = row[2] / 2;
+    const t = rows.temp10(i) / 10;
+    const wanted = rows.wanted2(i) / 2;
     if (wanted - t >= 0.3) return 1; // clearly below the wanted temperature: the thermostat heats
     if (t - wanted >= 0.1) return 0; // above it: it does not
   }
   return null;
 }
 
-/**
- * Weighted, regularised least squares on 30-minute windows:
- *   ΔT/Δt = H · (share of the window the room was heating) − k · (T − Tout) + S · (sunlight on the windows, kW/m²)
- * T is the actual indoor temperature, Tout the outdoor temperature and the wanted temperature decides whether the room is
- * heating when no heating signal exists. Recent data weighs more; the preset acts as a prior until there is enough data.
- */
-export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
-  let s_uu = 0, s_ux = 0, s_xx = 0, s_uy = 0, s_xy = 0;
-  let s_uz = 0, s_xz = 0, s_zz = 0, s_zy = 0;
-  let idle = 0;
-  let heat = 0;
-  let sunny = 0;
-  const idleDays = new Set<number>();
-  const heatDays = new Set<number>();
-  const sunDays = new Set<number>();
+/** One 30-minute window: the share of it with heat on, −(T − Tout), sunlight (kW/m²), the warming (°C/h), its weight and day. */
+interface Win {
+  u: number;
+  x: number;
+  z: number;
+  y: number;
+  w: number;
+  t: number;
+  day: number;
+}
+
+/** The windows of a series of samples; consecutive windows do not overlap. */
+function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt): Win[] {
+  const out: Win[] = [];
   const n = rows.length;
+  const sunOf = (q: number): number => {
+    const v = sunAt?.(rows.minute(q));
+    return v != null ? v : (rows.sun(q) ?? 0) / 1000;
+  };
   // consecutive windows do not overlap: an overlapping window would count the same samples again and make the fit look surer
   // than it is (and "enough data" come too early); a stretch that cannot be used is stepped over one sample at a time
   for (let i = 0; i < n - 1; ) {
-    const r0 = rows[i];
+    const t0 = rows.minute(i);
+    const temp0 = rows.temp10(i);
     let j = i + 1;
-    while (j < n && rows[j][0] - r0[0] < WINDOW_MIN) j++;
-    if (j >= n || rows[j][0] - r0[0] > MAX_WINDOW_MIN) {
+    while (j < n && rows.minute(j) - t0 < WINDOW_MIN) j++;
+    if (j >= n || rows.minute(j) - t0 > MAX_WINDOW_MIN) {
       i++;
       continue;
     }
@@ -121,15 +147,15 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
     let zSum = 0;
     let cnt = 0;
     for (let q = i; q < j; q++) {
-      const u = heatingOf(rows[q]);
-      const out = rows[q][3];
-      if (u === null || out === null || rows[q + 1][0] - rows[q][0] > 12) {
+      const u = heatingOf(rows, q);
+      const out = rows.outdoor10(q);
+      if (u === null || out === null || rows.minute(q + 1) - rows.minute(q) > 12) {
         ok = false;
         break;
       }
       uSum += u;
-      xSum += -(rows[q][1] / 10 - out / 10);
-      zSum += (rows[q][5] ?? 0) / 1000;
+      xSum += -(rows.temp10(q) / 10 - out / 10);
+      zSum += sunOf(q);
       cnt++;
     }
     if (!ok || cnt === 0) {
@@ -137,12 +163,25 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
       continue;
     }
     i = j;
-    const dtH = (rows[j][0] - r0[0]) / 60;
-    const y = (rows[j][1] - r0[1]) / 10 / dtH;
-    const u = uSum / cnt;
-    const x = xSum / cnt;
-    const z = zSum / cnt;
-    const w = Math.pow(0.5, Math.max(0, nowMin - r0[0]) / HALF_LIFE_MIN);
+    const dtH = (rows.minute(j) - t0) / 60;
+    out.push({
+      u: uSum / cnt,
+      x: xSum / cnt,
+      z: zSum / cnt,
+      y: (rows.temp10(j) - temp0) / 10 / dtH,
+      w: Math.pow(0.5, Math.max(0, nowMin - t0) / HALF_LIFE_MIN),
+      t: t0,
+      day: Math.floor(t0 / 1440),
+    });
+  }
+  return out;
+}
+
+/** The regularised least squares on a set of windows, with the limits a believable room keeps to; S is not yet gated. */
+function solveWindows(wins: Win[], prior: RoomModel): { H: number; k: number; S: number; atLimit: boolean } {
+  let s_uu = 0, s_ux = 0, s_xx = 0, s_uy = 0, s_xy = 0;
+  let s_uz = 0, s_xz = 0, s_zz = 0, s_zy = 0;
+  for (const { u, x, z, y, w } of wins) {
     s_uu += w * u * u;
     s_ux += w * u * x;
     s_xx += w * x * x;
@@ -152,19 +191,6 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
     s_xz += w * x * z;
     s_zz += w * z * z;
     s_zy += w * z * y;
-    const day = Math.floor(r0[0] / 1440);
-    if (z > 0.1) {
-      sunny++;
-      sunDays.add(day);
-    }
-    if (u <= 0.2) {
-      idle++;
-      idleDays.add(day);
-    }
-    if (u >= 0.8) {
-      heat++;
-      heatDays.add(day);
-    }
   }
   // ridge towards the prior: H is of order 0.5 with u ≈ 0.5, k·x² of order 400 with x ≈ 20 °C
   const lamH = PRIOR_WEIGHT * 0.5;
@@ -186,24 +212,95 @@ export function fitModel(rows: Row[], prior: RoomModel, nowMin: number): Fit {
     k = sol[1];
     S = sol[2];
   }
-  S = sunny >= MIN_SUNNY_WINDOWS && sunDays.size >= MIN_SUN_DAYS ? Math.min(MAX_S, Math.max(0, S)) : 0;
-  k = Math.min(0.5, Math.max(0.002, k));
-  H = Math.min(6, Math.max(0.05, H));
+  // a fit that runs into the limits is not a room but noise or a sensor that does not see the heating
+  const atLimit = !sol || k <= K_MIN || k >= K_MAX || H <= H_MIN || H >= H_MAX;
+  k = Math.min(K_MAX, Math.max(K_MIN, k));
+  H = Math.min(H_MAX, Math.max(H_MIN, H));
   if (H <= 20 * k * 1.05) H = Math.max(H, 20 * k * 1.05 + 0.02); // a room that could never warm up is not believable
-  const model = { k, H };
+  return { H, k, S: Math.min(MAX_S, Math.max(0, S)), atLimit };
+}
+
+/** Root mean square error (°C/h) of a model's warming over windows. */
+function rmsError(wins: Win[], m: { H: number; k: number; S: number }): number {
+  let e = 0;
+  for (const v of wins) e += (v.y - (m.H * v.u + m.k * v.x + m.S * v.z)) ** 2;
+  return Math.sqrt(e / wins.length);
+}
+
+/**
+ * Weighted, regularised least squares on 30-minute windows:
+ *   ΔT/Δt = H · (share of the window the room was heating) − k · (T − Tout) + S · (sunlight on the windows, kW/m²)
+ * T is the actual indoor temperature, Tout the outdoor temperature and the wanted temperature decides whether the room is
+ * heating when no heating signal exists. Recent data weighs more; the preset acts as a prior until there is enough data.
+ *
+ * Before the result replaces the preset it is checked on data it has not seen: the model is fitted again without the last
+ * week, and that fit has to tell the last week's warming and cooling at least about as well as the preset does.
+ */
+export function fitModel(samples: Row[] | Samples, prior: RoomModel, nowMin: number, sunAt?: SunAt): Fit {
+  const rows = samples instanceof Samples ? samples : Samples.from(samples);
+  const wins = windowsOf(rows, nowMin, sunAt);
+  const idleDays = new Set<number>();
+  const heatDays = new Set<number>();
+  const sunDays = new Set<number>();
+  let idle = 0;
+  let heat = 0;
+  let sunny = 0;
+  for (const v of wins) {
+    if (v.z > 0.1) {
+      sunny++;
+      sunDays.add(v.day);
+    }
+    if (v.u <= 0.2) {
+      idle++;
+      idleDays.add(v.day);
+    }
+    // a quick room (a panel heater) reaches its target in minutes and then switches on and off, so a half-hour with the heat
+    // on most of the time is heating; asking for 80 % left such rooms on the preset for good
+    if (v.u >= HEAT_SHARE) {
+      heat++;
+      heatDays.add(v.day);
+    }
+  }
+  const sunOk = sunny >= MIN_SUNNY_WINDOWS && sunDays.size >= MIN_SUN_DAYS;
+  const all = solveWindows(wins, prior);
+  const S = sunOk ? all.S : 0;
+  const { H, k } = all;
+  const n = rows.length;
+  const spanDays = n > 1 ? (rows.minute(n - 1) - rows.minute(0)) / 1440 : 0;
+  const enough = n > 1 && spanDays >= MIN_SPAN_DAYS && idle >= MIN_PER_KIND && heat >= MIN_PER_KIND && idleDays.size >= MIN_DAYS_PER_KIND && heatDays.size >= MIN_DAYS_PER_KIND;
+
+  // the check on the last week
+  let fitError: number | null = null;
+  let presetError: number | null = null;
+  let checked = true;
+  if (enough) {
+    const cut = rows.minute(n - 1) - HOLDOUT_DAYS * 1440;
+    const train = wins.filter((v) => v.t < cut);
+    const test = wins.filter((v) => v.t >= cut);
+    if (test.length >= MIN_HOLDOUT_WINDOWS && train.length >= MIN_PER_KIND) {
+      const early = solveWindows(train, prior);
+      fitError = rmsError(test, { H: early.H, k: early.k, S: sunOk ? early.S : 0 });
+      presetError = rmsError(test, { H: prior.H, k: prior.k, S: 0 });
+      checked = fitError <= presetError * HOLDOUT_TOLERANCE;
+    }
+  }
   return {
     k,
     H,
     coastHours: Math.min(72, Math.max(0.5, coastHoursFromK(k))),
-    heatUpHours: heatUpHoursFrom(model),
+    heatUpHours: heatUpHoursFrom({ k, H }),
     S,
     sunSamples: sunny,
     idleSamples: idle,
     heatSamples: heat,
-    spanDays: n > 1 ? (rows[n - 1][0] - rows[0][0]) / 1440 : 0,
+    spanDays,
     idleDays: idleDays.size,
     heatDays: heatDays.size,
     sunDays: sunDays.size,
-    usable: n > 1 && (rows[n - 1][0] - rows[0][0]) / 1440 >= MIN_SPAN_DAYS && idle >= MIN_PER_KIND && heat >= MIN_PER_KIND && idleDays.size >= MIN_DAYS_PER_KIND && heatDays.size >= MIN_DAYS_PER_KIND,
+    fitError: fitError === null ? null : Math.round(fitError * 1000) / 1000,
+    presetError: presetError === null ? null : Math.round(presetError * 1000) / 1000,
+    atLimit: all.atLimit,
+    enough,
+    usable: enough && checked && !all.atLimit,
   };
 }

@@ -103,13 +103,17 @@ export class HeaterController {
       if (shed) {
         if (!rt.offByUs) {
           if (!on) continue; // somebody switched it off already
-          if (await this.set(h, false)) {
-            rt.offByUs = true;
-            rt.offSince = now;
-            rt.offNowKw = cap.currentKw;
-            rt.offAvgKw = cap.projectedKw;
-            rt.offLimitKw = cap.limitKw;
-            this.d.saveState?.();
+          // A command to a relay can time out after it has reached it (Z-Wave is slow). If that were not remembered, the tank would
+          // stay off for good and look as if somebody had switched it off by hand: so a failed command counts as ours too. If it
+          // did not go through, the next round tries again, and switching on a heater that is on does no harm.
+          const done = await this.set(h, false);
+          rt.offByUs = true;
+          rt.offSince = now;
+          rt.offNowKw = cap.currentKw;
+          rt.offAvgKw = cap.projectedKw;
+          rt.offLimitKw = cap.limitKw;
+          this.d.saveState?.();
+          if (done) {
             const f = (n: number | null) => (n === null ? '–' : formatNumber(lang, n));
             this.d.eventLog.add('heater', t(lang, 'heater.log.off', { name: this.name(), now: f(cap.currentKw), avg: f(cap.projectedKw), limit: f(cap.limitKw) }));
           }

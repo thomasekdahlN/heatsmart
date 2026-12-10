@@ -8,7 +8,7 @@ import { fitModel, Row } from '../lib/learning/analyze';
 import { LearningService } from '../lib/learning/LearningService';
 import { PriceService } from '../lib/price/PriceService';
 import { MIN_CALL_INTERVAL_MS, SolarService } from '../lib/solar/SolarService';
-import { facingDegrees, sunPosition, verticalIrradiance } from '../lib/solar/sun';
+import { albedoFor, facingDegrees, sunPosition, verticalIrradiance } from '../lib/solar/sun';
 import { ZoneConfig } from '../lib/types';
 import { FakeGateway } from './helpers/fakeGateway';
 import { at, ctx, TZ } from './helpers/ctx';
@@ -31,13 +31,24 @@ describe('where the sun is and what reaches a window', () => {
     expect(morning.azimuth).toBeLessThan(120);
   });
 
-  it('lets a south window have the beam at noon, a north window only the sky, and nothing direct at night', () => {
+  it('lets a south window have the beam at noon, a north window only the sky and the ground, and nothing direct at night', () => {
+    const rad = Math.PI / 180;
+    // the ground reflects 20 % of the light on it (direct on the ground plus diffuse), and a window sees half the ground
+    const ground = 0.5 * 0.2 * (800 * Math.sin(53.5 * rad) + 100);
     const south = verticalIrradiance(800, 100, 53.5, 180, facingDegrees('s') as number);
     const north = verticalIrradiance(800, 100, 53.5, 180, facingDegrees('n') as number);
-    expect(south).toBeCloseTo(800 * Math.cos((53.5 * Math.PI) / 180) + 50, 0);
-    expect(north).toBeCloseTo(50, 5);
-    expect(verticalIrradiance(0, 40, -5, 0, 180)).toBeCloseTo(20, 5);
+    expect(south).toBeCloseTo(800 * Math.cos(53.5 * rad) + 50 + ground, 5);
+    expect(north).toBeCloseTo(50 + ground, 5);
+    expect(verticalIrradiance(0, 40, -5, 0, 180)).toBeCloseTo(20 + 0.1 * 40, 5);
     expect(facingDegrees('none')).toBeNull();
+    // snow on the ground: a north window gets three times the reflected light
+    expect(verticalIrradiance(800, 100, 53.5, 180, 0, albedoFor(10)) - 50).toBeCloseTo(3 * ground, 5);
+    expect(albedoFor(null)).toBe(0.2);
+    expect(albedoFor(1)).toBe(0.2);
+    // a sun just above the horizon is mostly behind terrain and houses: its beam fades in from 1° to 5°
+    expect(verticalIrradiance(500, 0, 0.5, 180, 180)).toBeCloseTo(0.5 * 0.2 * 500 * Math.sin(0.5 * rad), 5);
+    expect(verticalIrradiance(500, 0, 3, 180, 180)).toBeLessThan(0.6 * 500);
+    expect(verticalIrradiance(500, 0, 6, 180, 180)).toBeGreaterThan(0.99 * 500 * Math.cos(6 * rad));
     expect(facingDegrees('w')).toBe(270);
   });
 });
@@ -92,12 +103,15 @@ describe('using the sun', () => {
     expect(preheatLeadMs(zone, 17, 21, 5, { ...sunny, S: 0 }, { solar: () => 0.5, nowMs: now })).toBe(without); // no learned sun term: as before
   });
 
-  it('a slow room that the sun simulation does not get there within 12 h still gets the full 12 h lead', () => {
+  it('a slow room gets the time the model says, up to 48 h, with or without the sun simulation', () => {
     // a light electric floor (quick starting values), but a learned room that is very slow: about 37 h for 17 → 21 °C at 0 °C outside
     const quick = defaultZone('q', 'Q', 'electricLight');
     const slow = zoneThermal(quick, { k: 0.01, H: 0.3, S: 1 });
+    const plain = Math.log((0.3 - 0.17) / (0.3 - 0.21)) / 0.01;
     const lead = preheatLeadMs(quick, 17, 21, 0, slow, { solar: () => 0, nowMs: now });
-    expect(lead).toBe(Math.round(12 * 3600000 * 1.1) + 15 * 60000);
+    expect(lead / 3600000).toBeCloseTo(plain * 1.1 + 0.25, 0);
+    // beyond 48 h it is cut (10 → 21 °C: about 80 h)
+    expect(preheatLeadMs(quick, 10, 21, 0, slow, { solar: () => 0, nowMs: now })).toBe(Math.round(48 * 3600000 * 1.1) + 15 * 60000);
   });
 
   it('lowers the target by what the sun will do, never more than 1 °C, and only in Home', () => {

@@ -17,6 +17,11 @@
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
     .grow { flex: 1 1 160px; }
+    /* one person on one line: name, state, then the note, which is cut with … when the line is full */
+    .person { flex-wrap: nowrap; }
+    .person b { flex: 0 0 auto; }
+    .person .badge { flex: 0 0 auto; white-space: nowrap; }
+    .person .muted { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .muted { color: var(--muted); font-size: 12px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: var(--line); }
     .badge.warn { background: var(--warn); color: #fff; }
@@ -111,6 +116,7 @@
     #zoombody { width: 100%; height: 100%; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
     #zoomcross { position: absolute; width: 0; border-left: 1px dashed currentColor; opacity: .5; pointer-events: none; }
     #zoomtip { position: absolute; padding: 6px 9px; border-radius: 8px; background: rgba(30,30,30,.92); color: #fff; font-size: 12px; line-height: 1.35; pointer-events: none; max-width: 300px; white-space: normal; }
+    #zoomcross.band { border-left: 0; background: currentColor; opacity: .12; }
     #zoomtip[hidden], #zoomcross[hidden] { display: none; }
     .toast { position: fixed; left: 14px; right: 14px; bottom: 14px; background: #333; color: #fff; padding: 10px 14px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
     .toast.show { opacity: 1; }
