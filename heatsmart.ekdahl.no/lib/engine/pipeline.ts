@@ -68,6 +68,8 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 const STALE_TEMP_HOURS = 8;
 /** A started preheat is always kept in its last hour, even when the room is warm already. */
 const HOLD_UNTIL_LAST_MS = 3600000;
+/** A started preheat is let go only when the room model says it need not start for more than this yet (no on and off). */
+const HOLD_SLACK_MS = 3600000;
 /**
  * How far ahead the sun is looked at: 3 hours, longer for a room that keeps its heat (half its hours to lose 2 °C, at most 8):
  * a water floor in concrete has to stop heating hours before the sun comes, or the floor's stored heat and the sun add up.
@@ -248,13 +250,17 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // what a preheat aims at: the wanted Home temperature with the weather offset (step 4 adds it to a preheating room), within
   // the room's minimum and maximum
   const aimOf = (wanted: number) => Math.min(zone.maxTemp, Math.max(zone.minTemp, wanted + weatherOffset));
-  // A preheat that has started is kept until its time (see PreheatHold), but not when the room is already warm more than an
-  // hour before it: then the room would sit at the comfort temperature for hours (a room that warms much faster than its
-  // starting values say, until it has been learned). It is let go, the room coasts, and the preheat starts again when the
-  // room model says it is needed. In the last hour it is always kept, so the room does not dip just before the time.
-  const warmEarly = (wanted: number, until: number) => ctx.roomTemp !== null && ctx.roomTemp >= aimOf(wanted) - 0.2 && until - now > HOLD_UNTIL_LAST_MS;
   const sun = ctx.solarKw ? { solar: ctx.solarKw, nowMs: now } : undefined;
   const outdoorNow = ctx.outdoor.stale ? null : ctx.outdoor.temp;
+  // A preheat that has started is kept until its time (see PreheatHold), so it does not switch off and on as the lead time
+  // shrinks. But each round it is worked out again from the room's temperature now, and it is let go when the room is ahead:
+  // when the room model says the preheat need not start for more than an hour yet. That covers a room that is warm long
+  // before its time (it would sit at the comfort temperature for hours) and a preheat that started too early (a colder room
+  // in the night, a bigger step, the outdoor temperature missing for a while), which would otherwise heat for hours until
+  // its time. The room coasts and the preheat starts again when the model says. In the last hour it is always kept, so the
+  // room does not dip just before the time.
+  const aheadOfTime = (wanted: number, until: number) =>
+    ctx.roomTemp !== null && until - now > HOLD_UNTIL_LAST_MS && now < until - preheatLeadMs(zone, ctx.roomTemp, aimOf(wanted), outdoorNow, ctx.thermal, sun) - HOLD_SLACK_MS;
   // a new preheat records where it starts and what the model says it takes, so the room can learn how right that was; a
   // preheat that is kept carries what it started with
   const newHold = (kind: PreheatHold['kind'], until: number, wanted: number, current: number): PreheatHold => {
@@ -275,7 +281,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
       const lead = preheatLeadMs(zone, current, aimOf(homeTarget), outdoorNow, ctx.thermal, sun);
       // once started, the preheat is kept until the arrival: the lead time shrinks as the room warms, and a room that warms
       // faster than the model says would otherwise switch off and on again
-      const kept = ctx.preheatHold?.kind === 'arrival' && ctx.preheatHold.until === arrival && Math.abs(ctx.preheatHold.wanted - homeTarget) < 0.05 && !warmEarly(homeTarget, arrival);
+      const kept = ctx.preheatHold?.kind === 'arrival' && ctx.preheatHold.until === arrival && Math.abs(ctx.preheatHold.wanted - homeTarget) < 0.05 && !aheadOfTime(homeTarget, arrival);
       if ((lead > 0 && now >= arrival - lead) || kept) {
         hold = newHold('arrival', arrival, homeTarget, current);
         target = homeTarget;
@@ -307,7 +313,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
     // a preheat that has started is kept until the table steps up (see PreheatHold), as long as the table still asks for it
     // and the room is not warm long before that
     const kept = ctx.preheatHold;
-    if (!best && kept && kept.kind === 'plan' && kept.until > now && kept.wanted > target + 0.2 && homeAt(kept.until) >= kept.wanted - 0.05 && !warmEarly(kept.wanted, kept.until)) {
+    if (!best && kept && kept.kind === 'plan' && kept.until > now && kept.wanted > target + 0.2 && homeAt(kept.until) >= kept.wanted - 0.05 && !aheadOfTime(kept.wanted, kept.until)) {
       best = { at: kept.until, wanted: kept.wanted };
     }
     if (best) {

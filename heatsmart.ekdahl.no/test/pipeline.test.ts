@@ -283,6 +283,35 @@ describe('pipeline: a preheat that has started is kept until its time', () => {
     expect(evaluateZone(ctx({ now: wednesday(4, 30), roomTemp: 18.5 }))).toMatchObject({ state: 'preheat', target: 21 });
   });
 
+  it('is let go when it started too early: worked out again from the room now, the start is hours away', () => {
+    // started in the night for 06:00 (a colder room, a bigger step); at 01:00 the room is at 19.5 and needs far less than 5 hours
+    const hold = { kind: 'plan' as const, until: wednesday(6), wanted: 21, startedAt: wednesday(0), fromTemp: 17, modelHours: 6, aim: 21 };
+    const panel = { heatingType: 'panel' as const };
+    const early = evaluateZone(ctx({ now: wednesday(1), roomTemp: 19.5, preheatHold: hold }, panel));
+    expect(early).toMatchObject({ state: 'home', target: 19, preheatHold: null });
+    // the same as a restart (no hold) works out
+    expect(evaluateZone(ctx({ now: wednesday(1), roomTemp: 19.5 }, panel))).toMatchObject({ state: 'home', target: 19 });
+    // a slow room that is behind is kept: the model says it needs all the time that is left
+    const slow = evaluateZone(ctx({ now: wednesday(1), roomTemp: 18, preheatHold: hold }, { heatingType: 'hydronic' }));
+    expect(slow).toMatchObject({ state: 'preheat', target: 21 });
+    expect(slow.preheatHold).toMatchObject({ startedAt: wednesday(0), fromTemp: 17 });
+  });
+
+  it('is kept when the room is only a little ahead, so it does not switch off and on', () => {
+    // electric floor: about 1.7 hours for 19.5 → 21; at 04:00 the start would be at about 04:20, less than an hour away
+    const hold = { kind: 'plan' as const, until: wednesday(6), wanted: 21 };
+    expect(evaluateZone(ctx({ now: wednesday(4), roomTemp: 19.5 }, { heatingType: 'electric' }))).toMatchObject({ state: 'home' });
+    expect(evaluateZone(ctx({ now: wednesday(4), roomTemp: 19.5, preheatHold: hold }, { heatingType: 'electric' }))).toMatchObject({ state: 'preheat', target: 21 });
+  });
+
+  it('a preheat for an arrival that started too early is let go too, and kept in its last hour', () => {
+    const arrival = wednesday(16);
+    const base = { house: away, arrivalOverride: arrival };
+    const hold = { kind: 'arrival' as const, until: arrival, wanted: 21 };
+    expect(evaluateZone(ctx({ ...base, now: wednesday(8), roomTemp: 19.5, preheatHold: hold })).state).toBe('away');
+    expect(evaluateZone(ctx({ ...base, now: wednesday(15, 30), roomTemp: 20.9, preheatHold: hold })).state).toBe('preheat');
+  });
+
   it('says which rooms the power guard may not lower: Holiday, an open window, boost, Always on, a temperature set by hand', () => {
     const holiday = { mode: 'holiday' as const, since: 1, source: 'persons' as const };
     expect(evaluateZone(ctx({ now: wednesday(12), roomTemp: 20 })).shedExempt).toBe(false);

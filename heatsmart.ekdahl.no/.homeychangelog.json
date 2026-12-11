@@ -293,5 +293,8 @@
   },
   "2.3.2": {
     "en": "The log names the room of a thermostat that does not answer, so thermostats that share a default name can be told apart."
+  },
+  "2.3.3": {
+    "en": "A preheat that started too early is now let go when the room does not need it yet, instead of heating for hours until its time."
   }
 }
