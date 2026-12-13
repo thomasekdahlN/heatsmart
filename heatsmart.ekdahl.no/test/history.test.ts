@@ -21,12 +21,13 @@ describe('four months of history, rolling', () => {
     return { svc, feed, now: () => clock, saved: () => saved, advance: (ms: number) => void (clock += ms), flush: () => svc.saveIfDue(true) };
   }
 
-  it('keeps 5-minute samples for a sliding month and squeezes older ones into hourly summaries', () => {
+  it('keeps 10-minute samples for the days chosen and squeezes older ones into hourly summaries', () => {
     const t = learning();
-    // day d: temperature 20 + d/10, heating on 15 minutes of every hour, sun only at noon
-    t.feed(40, (d, h) => ({ temp: 20 + d / 10, target: 21, outdoor: 2, heating: ((t.now() / 60000) % 60) < 15, sun: h === 12 ? 300 : 0 }));
-    const recent = t.svc.recent('z', 24 * 30);
-    expect(recent.length).toBeLessThanOrEqual(9000);
+    t.svc.setRetentionDays(30);
+    // day d: temperature 20 + d/10, heating on 30 minutes of every hour, sun only at noon
+    t.feed(40, (d, h) => ({ temp: 20 + d / 10, target: 21, outdoor: 2, heating: ((t.now() / 60000) % 60) < 30, sun: h === 12 ? 300 : 0 }));
+    const recent = t.svc.recent('z', 24 * 40);
+    expect(recent.length).toBeLessThanOrEqual(30 * 144 + 6);
     expect(recent[0].t).toBeGreaterThanOrEqual(t.now() - 30 * DAY - HOUR);
     expect(recent[0].t).toBeLessThan(t.now() - 29 * DAY); // and really about a month back
     const history = t.svc.history('z');
@@ -36,8 +37,8 @@ describe('four months of history, rolling', () => {
     expect(old.temp).toBeCloseTo(20, 1);
     expect(old.target).toBe(21);
     expect(old.outdoor).toBe(2);
-    expect(old.heatShare).toBeGreaterThanOrEqual(20);
-    expect(old.heatShare).toBeLessThanOrEqual(30); // heat on 15 of 60 minutes
+    expect(old.heatShare).toBeGreaterThanOrEqual(45);
+    expect(old.heatShare).toBeLessThanOrEqual(55); // heat on 30 of 60 minutes
   });
 
   it('drops summaries older than four months, and stays small', () => {

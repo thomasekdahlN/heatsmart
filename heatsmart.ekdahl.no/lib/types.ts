@@ -216,6 +216,15 @@ export interface WaterHeaterConfig {
   maxOffMinutes: number;
 }
 
+/** Valve exercise: a water-heated room whose heat has not been on for `days` days gets its valve opened for 15 minutes. */
+export interface ValveExerciseSettings {
+  enabled: boolean;
+  /** run when the heat has not been on for this many days (3–30) */
+  days: number;
+  /** from this hour of the day (local, 0–21) */
+  hour: number;
+}
+
 export interface Config {
   version: 1;
   persons: PersonConfig[];
@@ -240,6 +249,13 @@ export interface Config {
    * window, the power guard, the price and the sun. Lower it only if a room really should go colder.
    */
   absoluteMinTemp: number;
+  /**
+   * How many days each room's 10-minute samples are kept (30–90): the model uses the last 30, the rest is for looking back at
+   * what a room did (a stuck valve). Older days are kept as hourly summaries.
+   */
+  learningDays: number;
+  /** moving the valves of water-heated rooms that have not opened for a while (engine/valveExercise.ts) */
+  valveExercise: ValveExerciseSettings;
   manualOverrideHours: number;
   modeOverrideHours: number;
   boostHours: number;
@@ -295,6 +311,7 @@ export interface HouseState {
 
 export type ReasonCode =
   | 'base'
+  | 'valve.exercise'
   | 'rule.house'
   | 'rule.people.home'
   | 'rule.people.notHome'
@@ -333,7 +350,11 @@ export type ReasonCode =
   | 'warn.noThermostat'
   | 'warn.thermostatUnavailable'
   | 'warn.deviceUnavailable'
+  | 'warn.writeFailing'
+  | 'warn.writeFlaky'
   | 'warn.motionStuck'
+  | 'warn.valveOpen'
+  | 'warn.valveClosed'
   | 'warn.windowLong';
 
 export interface Reason {

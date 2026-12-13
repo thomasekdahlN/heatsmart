@@ -122,6 +122,18 @@
     .toast.show { opacity: 1; }
     .savebar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: Canvas; border-top: 1px solid var(--line); display: none; gap: 8px; align-items: center; }
     .savebar.show { display: flex; }
+    /* the room list and a room's page: a row that opens something, with a short value and a chevron */
+    .navlist { padding: 2px 12px; }
+    .navrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 13px 0; border-top: 1px solid var(--line); cursor: pointer; color: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
+    .navrow:first-child { border-top: 0; }
+    .navrow:active { background: var(--card); }
+    .navrow:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
+    .navrow .nt { font-weight: 600; }
+    .navrow .ns { text-align: right; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chev { color: var(--muted); font-size: 22px; line-height: 1; }
+    .backbar { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; }
+    .backbar .back { cursor: pointer; padding: 8px 10px 8px 0; color: var(--sel); font-size: 15px; white-space: nowrap; }
+    .backbar .bt { font-size: 16px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     table { border-collapse: collapse; width: 100%; }
     td, th { padding: 4px 6px; text-align: left; vertical-align: middle; }
     .curve-table { margin: 8px 0; max-width: 420px; }

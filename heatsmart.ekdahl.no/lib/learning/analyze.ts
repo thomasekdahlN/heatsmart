@@ -40,6 +40,8 @@ export interface Fit {
 }
 
 const WINDOW_MIN = 30;
+/** A half-hour with a gap longer than this between two samples (one 10-minute sample late, not one missing) is not used. */
+const MAX_SAMPLE_GAP_MIN = 22;
 const MAX_WINDOW_MIN = 40;
 // the fit looks at a sliding month; newer data counts more (half-life two weeks: the oldest day still counts about a fifth of the newest)
 const HALF_LIFE_MIN = 14 * 24 * 60;
@@ -53,6 +55,11 @@ const PRIOR_WEIGHT = 10;
  * days each. A week of a room's behaviour is one week's weather and one week's habits.
  */
 export const MIN_SPAN_DAYS = 28;
+/**
+ * The model is fitted on the last 30 days (a sliding month), also when more days of samples are kept: the extra days are for
+ * looking back at what a room did (a stuck valve), not for the model, which follows the season.
+ */
+export const FIT_DAYS = 30;
 const MIN_PER_KIND = 96;
 const MIN_DAYS_PER_KIND = 10;
 /**
@@ -123,7 +130,7 @@ interface Win {
 }
 
 /** The windows of a series of samples; consecutive windows do not overlap. */
-function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt): Win[] {
+function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt, from = 0): Win[] {
   const out: Win[] = [];
   const n = rows.length;
   const sunOf = (q: number): number => {
@@ -132,7 +139,7 @@ function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt): Win[] {
   };
   // consecutive windows do not overlap: an overlapping window would count the same samples again and make the fit look surer
   // than it is (and "enough data" come too early); a stretch that cannot be used is stepped over one sample at a time
-  for (let i = 0; i < n - 1; ) {
+  for (let i = from; i < n - 1; ) {
     const t0 = rows.minute(i);
     const temp0 = rows.temp10(i);
     let j = i + 1;
@@ -149,7 +156,7 @@ function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt): Win[] {
     for (let q = i; q < j; q++) {
       const u = heatingOf(rows, q);
       const out = rows.outdoor10(q);
-      if (u === null || out === null || rows.minute(q + 1) - rows.minute(q) > 12) {
+      if (u === null || out === null || rows.minute(q + 1) - rows.minute(q) > MAX_SAMPLE_GAP_MIN) {
         ok = false;
         break;
       }
@@ -238,7 +245,8 @@ function rmsError(wins: Win[], m: { H: number; k: number; S: number }): number {
  */
 export function fitModel(samples: Row[] | Samples, prior: RoomModel, nowMin: number, sunAt?: SunAt): Fit {
   const rows = samples instanceof Samples ? samples : Samples.from(samples);
-  const wins = windowsOf(rows, nowMin, sunAt);
+  const from = rows.countBefore(nowMin - FIT_DAYS * 1440);
+  const wins = windowsOf(rows, nowMin, sunAt, from);
   const idleDays = new Set<number>();
   const heatDays = new Set<number>();
   const sunDays = new Set<number>();
@@ -266,8 +274,8 @@ export function fitModel(samples: Row[] | Samples, prior: RoomModel, nowMin: num
   const S = sunOk ? all.S : 0;
   const { H, k } = all;
   const n = rows.length;
-  const spanDays = n > 1 ? (rows.minute(n - 1) - rows.minute(0)) / 1440 : 0;
-  const enough = n > 1 && spanDays >= MIN_SPAN_DAYS && idle >= MIN_PER_KIND && heat >= MIN_PER_KIND && idleDays.size >= MIN_DAYS_PER_KIND && heatDays.size >= MIN_DAYS_PER_KIND;
+  const spanDays = n - from > 1 ? (rows.minute(n - 1) - rows.minute(from)) / 1440 : 0;
+  const enough = n - from > 1 && spanDays >= MIN_SPAN_DAYS && idle >= MIN_PER_KIND && heat >= MIN_PER_KIND && idleDays.size >= MIN_DAYS_PER_KIND && heatDays.size >= MIN_DAYS_PER_KIND;
 
   // the check on the last week
   let fitError: number | null = null;

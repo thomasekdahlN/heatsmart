@@ -1,0 +1,61 @@
+{
+  "title": {
+    "en": "A valve looks stuck",
+    "no": "En ventil ser ut til å henge",
+    "nl": "Een klep lijkt vast te zitten"
+  },
+  "titleFormatted": {
+    "en": "A valve looks stuck in [[zone]]",
+    "no": "En ventil ser ut til å henge i [[zone]]",
+    "nl": "Een klep lijkt vast te zitten in [[zone]]"
+  },
+  "hint": {
+    "en": "For water-heated rooms (floor heating, radiators): the room stays too warm with the heat off (stuck open), or does not warm with the heat on (stuck closed), for hours.",
+    "no": "For vannbårne rom (gulvvarme, radiatorer): rommet holder seg for varmt med varmen av (henger åpen), eller blir ikke varmere med varmen på (henger lukket), i flere timer.",
+    "nl": "Voor kamers met watergedragen verwarming (vloerverwarming, radiatoren): de kamer blijft urenlang te warm terwijl de verwarming uit staat (blijft open hangen), of warmt niet op terwijl ze aan staat (blijft dicht hangen)."
+  },
+  "args": [
+    {
+      "type": "autocomplete",
+      "name": "zone",
+      "required": false,
+      "placeholder": {
+        "en": "Any room",
+        "no": "Hvilket som helst rom",
+        "nl": "Elke kamer"
+      }
+    }
+  ],
+  "tokens": [
+    {
+      "name": "zone",
+      "type": "string",
+      "title": {
+        "en": "Room",
+        "no": "Rom",
+        "nl": "Kamer"
+      },
+      "example": "Bedroom"
+    },
+    {
+      "name": "kind",
+      "type": "string",
+      "title": {
+        "en": "How it is stuck",
+        "no": "Hvordan den henger",
+        "nl": "Hoe hij vastzit"
+      },
+      "example": "stuck open"
+    },
+    {
+      "name": "gap",
+      "type": "number",
+      "title": {
+        "en": "Off the wanted temperature (°C)",
+        "no": "Avvik fra ønsket temperatur (°C)",
+        "nl": "Afwijking van de gewenste temperatuur (°C)"
+      },
+      "example": 1.8
+    }
+  ]
+}

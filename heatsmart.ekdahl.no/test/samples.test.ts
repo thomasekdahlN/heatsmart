@@ -109,12 +109,33 @@ describe('Learning data on file', () => {
     expect(again.spanDays('z')).toBeCloseTo(svc.spanDays('z'), 6);
   });
 
-  it('a month of samples for a room is a small file', () => {
+  it('keeps 60 days of 10-minute samples by default, the days chosen (30–90) otherwise, and the model looks at the last 30', () => {
+    const now = { t: Date.UTC(2026, 10, 1) };
+    const svc = new LearningService({ read: () => null, write: () => {} }, () => now.t);
+    for (let i = 0; i < 70 * 144; i++) {
+      now.t += 10 * 60000;
+      svc.sample('z', { roomTemp: 20 + (i % 144 < 72 ? 1 : 0), target: 21, outdoor: -3, heating: i % 144 < 72, sun: 0 });
+    }
+    const kept = svc.recent('z', 70 * 24);
+    expect(kept.length).toBeGreaterThan(60 * 144 - 8);
+    expect(kept.length).toBeLessThanOrEqual(60 * 144 + 6);
+    expect(svc.spanDays('z')).toBeCloseTo(30, 0);
+    // what left the 60 days is in the hourly summaries
+    expect(svc.history('z', 120).length).toBeGreaterThan(69 * 24);
+    // fewer days: the older samples move to the summaries at the next sample; and never fewer than 30 or more than 90
+    svc.setRetentionDays(10);
+    now.t += 10 * 60000;
+    svc.sample('z', { roomTemp: 20, target: 21, outdoor: -3, heating: false, sun: 0 });
+    expect(svc.recent('z', 70 * 24).length).toBeLessThanOrEqual(30 * 144 + 6);
+    expect(svc.history('z', 120).length).toBeGreaterThan(69 * 24);
+  });
+
+  it('two months of samples for a room is a small file', () => {
     const now = { t: Date.UTC(2026, 11, 1) };
     let saved = '';
     const svc = new LearningService({ read: () => null, write: (s) => void (saved = s) }, () => now.t);
-    for (let i = 0; i < 30 * 288; i++) {
-      now.t += 5 * 60000;
+    for (let i = 0; i < 60 * 144; i++) {
+      now.t += 10 * 60000;
       svc.sample('z', { roomTemp: 20, target: 21, outdoor: -3, heating: true, sun: 100 });
     }
     svc.saveIfDue(true);

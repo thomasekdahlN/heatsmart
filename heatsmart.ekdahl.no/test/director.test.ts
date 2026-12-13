@@ -669,6 +669,27 @@ describe('Director', () => {
     director.stop();
   });
 
+  it('warns on the room and logs once when a thermostat does not answer, and logs when it answers again', async () => {
+    const { gw, director } = setup();
+    gw.failWrites = true;
+    await director.start();
+    await vi.advanceTimersByTimeAsync(11 * 60000); // retried twice, every 5 minutes
+    expect(director.getSnapshot('living')!.warnings.some((w) => /does not answer when its temperature is set/.test(w))).toBe(true);
+    const failed = director.getLog().filter((e) => e.kind === 'device' && /did not answer when set to 21°C \(write failed\)/.test(e.text));
+    expect(failed).toHaveLength(1);
+    expect(failed[0].text.startsWith('Living room: ')).toBe(true);
+    gw.failWrites = false;
+    await vi.advanceTimersByTimeAsync(6 * 60000);
+    expect(gw.getDevice('t1')!.values.target_temperature).toBe(21);
+    expect(director.getLog().some((e) => e.kind === 'device' && /answers again after \d+ min and [2-9] tries without an answer/.test(e.text))).toBe(true);
+    await vi.advanceTimersByTimeAsync(2 * 60000);
+    // three missed writes in a day: still pointed out, as a weak link, not as a thermostat that does not answer now
+    const warnings = director.getSnapshot('living')!.warnings;
+    expect(warnings.some((w) => /does not answer when/.test(w))).toBe(false);
+    expect(warnings.some((w) => /did not answer \d+ times in the last day/.test(w))).toBe(true);
+    director.stop();
+  });
+
   it('emits flow events on house and zone changes', async () => {
     const { gw, director, events } = setup((c) => {
       c.persons = [{ id: 'p', name: 'Pat', source: { type: 'manual', id: 'p' }, countsForHouse: true, schedule: [], exceptions: [] }];

@@ -104,7 +104,7 @@ function bins(rows: SunSample[], m: SunModel): SunBin[] {
     let sun = 0;
     for (let q = i; q < j; q++) {
       const r = rows[q];
-      if (r.outdoor === null || r.sun === null || rows[q + 1].t - r.t > 12 * 60000) {
+      if (r.outdoor === null || r.sun === null || rows[q + 1].t - r.t > 22 * 60000) {
         ok = false;
         break;
       }

@@ -119,6 +119,7 @@ describe('the room learns from its preheats in the app', () => {
   afterEach(() => vi.useRealTimers());
 
   function build() {
+    const logs: string[] = [];
     const gw = new FakeGateway();
     gw.addZone('living', 'Living');
     gw.addThermostat('t1', 'living', 18, 20);
@@ -140,10 +141,23 @@ describe('the room learns from its preheats in the app', () => {
       timers,
       getTimezone: () => TZ,
       getLang: () => 'en',
-      log: () => {},
+      log: (m: string) => void logs.push(m),
     });
-    return { gw, director, learning };
+    return { gw, director, learning, logs };
   }
+
+  it('the log says what a preheat that starts was worked out from, once', async () => {
+    const { gw, director, logs } = build();
+    await director.start();
+    gw.emit('t1', 'measure_temperature', 18);
+    director.setExpectedArrival(Date.now() + 2 * HOUR);
+    await vi.advanceTimersByTimeAsync(10 * 60000);
+    expect(director.getSnapshot('living')?.state).toBe('preheat');
+    const lines = logs.filter((l) => l.startsWith('[preheat]'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[preheat\] Living: starts for the arrival at 14:00 \(21\.0 °C, aim 21\.0 °C\) from 18\.0 °C, outdoor unknown \(5 °C assumed\): preset model, 5\.0 h per 2 °C says \d+\.\d h, × 1\.00 learned from earlier preheats, with margin \d+\.\d h$/);
+    director.stop();
+  });
 
   it('a room that gets there much faster than its model: the next preheat starts later', async () => {
     const { gw, director, learning } = build();

@@ -47,9 +47,30 @@ export function echoTolerance(step: number | undefined): number {
   return Math.max(0.1, s / 2 + 0.01);
 }
 
+/** A failed write is tried again after this long. */
+export const WRITE_RETRY_MS = 5 * 60000;
+/** How far back failed writes are counted for a thermostat that often does not answer. */
+export const WRITE_FAILURE_WINDOW_MS = 24 * 3600000;
+
+/** A thermostat that has not answered a write yet: since the first write it missed, how many it missed, the last error. */
+export interface WriteTrouble {
+  since: number;
+  tries: number;
+  error: string;
+}
+
+/** A thermostat that stopped answering writes, or answers again (for the log). */
+export type WriteEvent =
+  | { kind: 'failed'; deviceId: string; name: string; value: number; error: string }
+  | { kind: 'answered'; deviceId: string; name: string; since: number; tries: number };
+
 /** Writes target temperatures to the real thermostats: rounding, hysteresis, rate limiting, restore. */
 export class SetpointWriter {
   private failedUntil = new Map<string, number>();
+  /** a thermostat whose last write failed, until a write goes through or it holds what we wanted (memory only) */
+  private trouble = new Map<string, WriteTrouble>();
+  /** when writes failed per device over the last day (memory only) */
+  private failures = new Map<string, number[]>();
   /** every value written lately per device and until when its report counts as ours (memory only) */
   private recent = new Map<string, Array<{ value: number; until: number }>>();
   /** the last change we made per device and what the thermostat held before it (memory only) */
@@ -63,7 +84,41 @@ export class SetpointWriter {
     private readonly rt: SetpointWriterRuntime,
     private readonly log: (msg: string) => void,
     private readonly now: () => number = Date.now,
+    private readonly onWrite?: (e: WriteEvent) => void,
   ) {}
+
+  /** The write problem a thermostat has now, or null when its last write went through. */
+  troubleOf(deviceId: string): WriteTrouble | null {
+    return this.trouble.get(deviceId) ?? null;
+  }
+
+  /** How many writes to a thermostat failed over the last day. */
+  failuresLastDay(deviceId: string): number {
+    const cutoff = this.now() - WRITE_FAILURE_WINDOW_MS;
+    return (this.failures.get(deviceId) ?? []).filter((t) => t >= cutoff).length;
+  }
+
+  /** The thermostat took a write, or holds what we wanted: a problem it had is over. */
+  private answered(deviceId: string): void {
+    const tr = this.trouble.get(deviceId);
+    if (!tr) return;
+    this.trouble.delete(deviceId);
+    this.onWrite?.({ kind: 'answered', deviceId, name: this.gateway.getDevice(deviceId)?.name ?? deviceId, since: tr.since, tries: tr.tries });
+  }
+
+  private failed(deviceId: string, value: number, error: string): void {
+    const now = this.now();
+    const cutoff = now - WRITE_FAILURE_WINDOW_MS;
+    this.failures.set(deviceId, [...(this.failures.get(deviceId) ?? []).filter((t) => t >= cutoff), now].slice(-100));
+    const tr = this.trouble.get(deviceId);
+    if (tr) {
+      tr.tries++;
+      tr.error = error;
+      return;
+    }
+    this.trouble.set(deviceId, { since: now, tries: 1, error });
+    this.onWrite?.({ kind: 'failed', deviceId, name: this.gateway.getDevice(deviceId)?.name ?? deviceId, value, error });
+  }
 
   /**
    * `urgent` bypasses hysteresis and rate limit (state changes, manual input, windows). Slow drifts of the target
@@ -84,6 +139,7 @@ export class SetpointWriter {
       const diff = typeof current === 'number' ? Math.abs(current - target) : Infinity;
       if (diff < 0.01) {
         this.retryAt.delete(ref.deviceId);
+        this.answered(ref.deviceId); // a write that timed out but arrived all the same
         result.skipped.push({ deviceId: ref.deviceId, reason: 'in-sync' });
         continue;
       }
@@ -112,9 +168,11 @@ export class SetpointWriter {
         this.lastChange.set(ref.deviceId, { value: target, before: typeof current === 'number' ? current : null, at: this.now() });
         this.retryAt.delete(ref.deviceId);
         this.remember(ref.deviceId, target, ECHO_WINDOW_MS);
+        this.answered(ref.deviceId);
         result.wrote++;
       } catch (err) {
-        this.failedUntil.set(ref.deviceId, this.now() + 5 * 60000); // do not hammer an unreachable thermostat
+        this.failedUntil.set(ref.deviceId, this.now() + WRITE_RETRY_MS); // do not hammer an unreachable thermostat
+        this.failed(ref.deviceId, target, (err as Error).message);
         // it may have arrived all the same: its late report is ours, not a change outside HeatSmart
         this.remember(ref.deviceId, target, PENDING_WINDOW_MS);
         this.log(`[setpoint] write to ${this.label(ref.deviceId, zone.name)} failed: ${(err as Error).message}`);
@@ -193,6 +251,8 @@ export class SetpointWriter {
       this.retryAt.delete(deviceId);
       this.retries.delete(deviceId);
       this.failedUntil.delete(deviceId);
+      this.trouble.delete(deviceId);
+      this.failures.delete(deviceId);
     }
   }
 }

@@ -59,6 +59,7 @@ export type DirectorEvent =
   | { type: 'solar'; status: 'down' | 'up'; error: string | null }
   /** a room has begun to preheat; `time` is when it is to be warm (as text, in the Homey time zone) */
   | { type: 'preheatStarted'; zoneId: string; zone: string; target: number; time: string }
+  | { type: 'valveStuck'; zoneId: string; zone: string; kind: 'open' | 'closed'; gap: number }
   /** somebody gave the time they will be home (`personId` null: the house); `at` in ms */
   | { type: 'arrivalSet'; at: number; personId: string | null; person: string | null; text: string }
   /** somebody came home or left; `peopleHome` is how many are home afterwards */

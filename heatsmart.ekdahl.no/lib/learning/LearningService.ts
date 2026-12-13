@@ -1,4 +1,4 @@
-import { fitModel, MIN_SPAN_DAYS, Row } from './analyze';
+import { FIT_DAYS, fitModel, MIN_SPAN_DAYS, Row } from './analyze';
 import { Samples } from './samples';
 import { seedModel, LearnedThermal } from '../engine/thermal';
 import { ZoneConfig } from '../types';
@@ -50,12 +50,14 @@ export interface PreheatRecord {
 const PREHEAT_RECORD_VERSION = 2;
 
 interface ZoneData {
-  /** 5-minute samples of the last 30 days (a sliding month): what the model is fitted on; saved as Row[] */
+  /** 10-minute samples (5-minute ones from before 2.4.0) of the days kept; the model is fitted on the last 30 (a sliding month) */
   rows: Samples;
   /** hourly summaries of everything older, up to 4 months back */
   hourly?: HourRow[];
   learned?: LearnedInfo;
   preheat?: PreheatRecord;
+  /** when the room's valve was last exercised (ms; see engine/valveExercise.ts) */
+  exercisedAt?: number;
 }
 
 /** Sunlight on a room's windows at a time (kW/m²), from the kept sun history; null when it is not known. */
@@ -67,15 +69,25 @@ export const PREHEAT_FACTOR_MAX = 2.5;
 /** How much one preheat moves the factor (the first one counts half). */
 const PREHEAT_WEIGHT = 0.35;
 
-/** Samples every 5 minutes are kept this long (a sliding month); older ones are squeezed into hourly summaries. */
-const RETENTION_MS = 30 * 86400000;
-/** 30 days of 5-minute samples are 8640 rows */
-const MAX_ROWS = 9000;
+/**
+ * Samples are kept this many days (the owner chooses, see config.learningDays); older ones are squeezed into hourly summaries.
+ * The model uses the last 30 days (FIT_DAYS), so fewer are never kept; the rest is there to look back at what a room did, for
+ * example when a valve has stuck.
+ */
+export const RETENTION_DAYS_DEFAULT = 60;
+export const RETENTION_DAYS_MIN = 30;
+export const RETENTION_DAYS_MAX = 90;
+/** 90 days of 10-minute samples are 12960 rows: never more than that per room, also with older 5-minute samples among them */
+const MAX_ROWS = 13500;
 /** Days of data the learning needs before its model replaces the thermal storage choice (see analyze.ts). */
 export const LEARN_DAYS_NEEDED = MIN_SPAN_DAYS;
 /** The hourly summaries are kept this long (a rolling window of four months). */
 export const ARCHIVE_DAYS = 120;
-const SAMPLE_EVERY_MS = 5 * 60000;
+/**
+ * A sample every 10 minutes. Tested on the owner's house against 5 minutes: the share of each half-hour with the heat on and the
+ * 3-hour warming the valve check uses came out the same, and 10 minutes holds twice the days in the same memory.
+ */
+export const SAMPLE_EVERY_MS = 10 * 60000;
 /** A room that has left the settings loses its learned data after this long without samples. */
 const GONE_AFTER_MS = 30 * 86400000;
 const ANALYZE_EVERY_MS = 3600000; // refit every hour: the model keeps following the room and the seasons
@@ -94,13 +106,14 @@ export interface SampleInput {
   sun?: number | null;
 }
 
-/** Logs 5-minute samples per room and fits heat-up and cooling behaviour. */
+/** Logs 10-minute samples per room and fits heat-up and cooling behaviour. */
 export class LearningService {
   private zones: Record<string, ZoneData> = {};
   private lastSample = new Map<string, number>();
   private lastAnalyzed = 0;
   private lastSaved = 0;
   private dirty = false;
+  private retentionDays = RETENTION_DAYS_DEFAULT;
 
   constructor(private readonly storage: BlobStorage, private readonly now: () => number = Date.now, private readonly log: (m: string) => void = () => {}) {
     try {
@@ -128,7 +141,12 @@ export class LearningService {
     }
   }
 
-  /** Adds a sample if 5 minutes have passed since the last one for this room. */
+  /** How many days of samples are kept (30–90); fewer days move the older samples to the hourly summaries at the next sample. */
+  setRetentionDays(days: number): void {
+    if (Number.isFinite(days)) this.retentionDays = Math.min(RETENTION_DAYS_MAX, Math.max(RETENTION_DAYS_MIN, Math.round(days)));
+  }
+
+  /** Adds a sample if 10 minutes have passed since the last one for this room. */
   sample(zoneId: string, input: SampleInput): void {
     const now = this.now();
     if (now - (this.lastSample.get(zoneId) ?? 0) < SAMPLE_EVERY_MS - 5000) return;
@@ -137,13 +155,13 @@ export class LearningService {
     const z = (this.zones[zoneId] ??= { rows: new Samples() });
     z.rows.push([Math.floor(now / 60000), Math.round(input.roomTemp * 10), Math.round(input.target * 2), input.outdoor === null ? null : Math.round(input.outdoor * 10), input.excluded ? 2 : input.heating === null ? 3 : input.heating ? 1 : 0, input.sun == null ? null : Math.round(input.sun)]);
     // the cut falls on a whole hour, so samples move to the hourly summaries a full hour at a time
-    const cutoff = Math.floor((now - RETENTION_MS) / 3600000) * 60;
+    const cutoff = Math.floor((now - this.retentionDays * 86400000) / 3600000) * 60;
     const drop = Math.max(z.rows.countBefore(cutoff), z.rows.length - MAX_ROWS);
     if (drop > 0) this.archive(z, z.rows.dropFirst(drop), now);
     this.dirty = true;
   }
 
-  /** Squeezes samples that are leaving the 30-day window into hourly summaries and drops summaries older than 4 months. */
+  /** Squeezes samples that are leaving the kept days into hourly summaries and drops summaries older than 4 months. */
   private archive(z: ZoneData, old: Row[], now: number): void {
     const hourly = (z.hourly ??= []);
     const lastHour = hourly.length ? hourly[hourly.length - 1][0] : -1;
@@ -174,7 +192,7 @@ export class LearningService {
     if (hourly.length && hourly[0][0] < first) z.hourly = hourly.filter((h) => h[0] >= first);
   }
 
-  /** Hourly history of a room for as far back as it is kept (four months): the summaries plus the newest 5-minute samples by the hour. */
+  /** Hourly history of a room for as far back as it is kept (four months): the summaries plus the newest samples by the hour. */
   history(zoneId: string, days = ARCHIVE_DAYS): Array<{ t: number; temp: number; target: number; outdoor: number | null; heatShare: number | null; sun: number | null }> {
     const z = this.zones[zoneId];
     if (!z) return [];
@@ -215,7 +233,7 @@ export class LearningService {
     this.pruneGone(zoneConfigs, now);
     for (const cfg of zoneConfigs) {
       const z = this.zones[cfg.id];
-      if (!z || z.rows.length < 40) continue;
+      if (!z || z.rows.length < 20) continue; // a few hours of samples first
       const sun = sunFor?.(cfg) ?? null;
       // the kept sun history is read as the fit goes, not copied into a second month of samples
       const fit = fitModel(z.rows, seedModel(cfg.heatingType), Math.floor(now / 60000), sun ? (minute) => sun(minute * 60000) : undefined);
@@ -227,10 +245,12 @@ export class LearningService {
     }
   }
 
-  /** How many days of samples a room has (first to last), for showing how far it is from a model of its own. */
+  /** How many days of samples a room has (first to last, within the month the model is fitted on), for showing how far it is from a model of its own. */
   spanDays(zoneId: string): number {
     const rows = this.zones[zoneId]?.rows;
-    return rows && rows.length > 1 ? (rows.minute(rows.length - 1) - rows.minute(0)) / 1440 : 0;
+    if (!rows || rows.length < 2) return 0;
+    const from = rows.countBefore(Math.floor(this.now() / 60000) - FIT_DAYS * 1440);
+    return rows.length - from > 1 ? (rows.minute(rows.length - 1) - rows.minute(from)) / 1440 : 0;
   }
 
   /**
@@ -261,6 +281,36 @@ export class LearningService {
     for (let i = rows.countBefore(cutoff); i < rows.length; i++) recent.push(rows.row(i));
     return recent
       .map((r) => ({ t: r[0] * 60000, temp: r[1] / 10, target: r[2] / 2, outdoor: r[3] === null ? null : r[3] / 10, heating: r[4] === 1 ? true : r[4] === 0 ? false : null, sun: typeof r[5] === 'number' ? r[5] : null }));
+  }
+
+  /**
+   * When the room's heat was last on, from what is kept: the samples (the heating signal, or without one the room clearly below
+   * what it should be), then the hourly summaries. With no heat at all in what is kept, the start of what is kept: the room has
+   * been watched that long without its valve opening. null when nothing is kept yet.
+   */
+  lastHeatAt(zoneId: string): number | null {
+    const z = this.zones[zoneId];
+    if (!z) return null;
+    const rows = z.rows;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const code = rows.code(i);
+      if (code === 1 || (code === 3 && rows.wanted2(i) / 2 - rows.temp10(i) / 10 >= 0.3)) return rows.minute(i) * 60000;
+    }
+    const hourly = z.hourly ?? [];
+    for (let i = hourly.length - 1; i >= 0; i--) if ((hourly[i][4] ?? 0) > 0) return (hourly[i][0] + 1) * 3600000;
+    if (hourly.length) return hourly[0][0] * 3600000;
+    return rows.length ? rows.minute(0) * 60000 : null;
+  }
+
+  /** When the room's valve was last exercised; null when never. */
+  exercisedAt(zoneId: string): number | null {
+    return this.zones[zoneId]?.exercisedAt ?? null;
+  }
+
+  markExercised(zoneId: string, at: number): void {
+    const z = (this.zones[zoneId] ??= { rows: new Samples() });
+    z.exercisedAt = at;
+    this.dirty = true;
   }
 
   getLearned(zoneId: string): LearnedInfo | null {

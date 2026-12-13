@@ -84,9 +84,13 @@ export function preheatModelHours(zone: ZoneConfig, roomTemp: number, wantedTemp
  * preheats have really taken against the model, plus 10 % and 15 minutes of margin; never more than 48 hours.
  */
 export function preheatLeadMs(zone: ZoneConfig, roomTemp: number, wantedTemp: number, outdoor: number | null, thermal?: ThermalParams, sun?: { solar: SolarFn; nowMs: number }): number {
-  const hours = preheatModelHours(zone, roomTemp, wantedTemp, outdoor, thermal, sun);
+  return leadFromModelHours(preheatModelHours(zone, roomTemp, wantedTemp, outdoor, thermal, sun), thermal?.factor ?? 1);
+}
+
+/** The lead time in ms from the model's hours and the room's correction factor (see preheatLeadMs); 0 when no preheat is needed. */
+export function leadFromModelHours(hours: number, factor = 1): number {
   if (hours <= 0) return 0;
-  const capped = Math.min(MAX_PREHEAT_HOURS, hours * (thermal?.factor ?? 1));
+  const capped = Math.min(MAX_PREHEAT_HOURS, hours * factor);
   return Math.round(capped * 3600000 * 1.1) + 15 * 60000;
 }
 

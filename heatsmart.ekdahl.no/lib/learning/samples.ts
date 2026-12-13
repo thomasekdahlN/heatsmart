@@ -1,5 +1,5 @@
 /**
- * One 5-minute sample: [minutes since epoch, room temp ×10, wanted temp ×2, outdoor ×10 or null, heat code, sunlight on the
+ * One sample (every 10 minutes; every 5 before 2.4.0): [minutes since epoch, room temp ×10, wanted temp ×2, outdoor ×10 or null, heat code, sunlight on the
  * windows in W/m² or null]. Heat code: 0 not heating, 1 heating, 2 left out of the learning (window open etc.), 3 no signal.
  */
 export type Row = [number, number, number, number | null, number, (number | null)?];
@@ -25,7 +25,7 @@ const NONE = -32768;
 const clamp16 = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v)));
 
 /**
- * A room's month of 5-minute samples in typed columns: about 14 bytes a sample instead of the ~100 of an array per sample.
+ * A room's samples in typed columns: about 14 bytes a sample instead of the ~100 of an array per sample.
  * Twelve rooms keep 100 000 samples, and on a Homey with 40 apps the 12 MB saved (and the garbage of copying them every hour)
  * is the difference between HeatSmart being the app Homey stops when it runs out of memory, or not.
  * Samples are kept in time order; the oldest leave from the front.

@@ -1,5 +1,7 @@
 import { AIR_TO_AIR_COP_CURVE, DEFAULT_COP_CURVES, DEFAULT_HEATING_TYPE, isHeatingType, migrateHeatingType, PLANT_TYPES } from './heatingTypes';
 import { FACINGS } from './solar/sun';
+import { RETENTION_DAYS_DEFAULT, RETENTION_DAYS_MAX, RETENTION_DAYS_MIN } from './learning/LearningService';
+import { VALVE_EXERCISE_DAYS_MAX, VALVE_EXERCISE_DAYS_MIN, VALVE_EXERCISE_DEFAULTS, VALVE_EXERCISE_HOUR_MAX } from './engine/valveExercise';
 import {
   CapacityConfig,
   ClimateConfig,
@@ -147,6 +149,8 @@ export function defaultConfig(): Config {
     windows: { openDelaySec: 120, closeDelaySec: 120, setpoint: 12, defaultsVersion: 2 },
     notifications: { devices: true, windows: true, shed: true, preheat: true },
     absoluteMinTemp: DEFAULT_ABSOLUTE_MIN_TEMP,
+    learningDays: RETENTION_DAYS_DEFAULT,
+    valveExercise: { ...VALVE_EXERCISE_DEFAULTS },
     manualOverrideHours: 4,
     modeOverrideHours: 4,
     boostHours: 4,
@@ -580,6 +584,12 @@ export function sanitizeConfig(raw: any): Config {
       setpoint: num(raw?.windows?.setpoint, d.windows.setpoint, 5, 20),
     },
     absoluteMinTemp: num(raw?.absoluteMinTemp, d.absoluteMinTemp, 5, 20),
+    learningDays: Math.round(num(raw?.learningDays, d.learningDays, RETENTION_DAYS_MIN, RETENTION_DAYS_MAX)),
+    valveExercise: {
+      enabled: bool(raw?.valveExercise?.enabled, d.valveExercise.enabled),
+      days: Math.round(num(raw?.valveExercise?.days, d.valveExercise.days, VALVE_EXERCISE_DAYS_MIN, VALVE_EXERCISE_DAYS_MAX)),
+      hour: Math.round(num(raw?.valveExercise?.hour, d.valveExercise.hour, 0, VALVE_EXERCISE_HOUR_MAX)),
+    },
     ...overrideDurations(raw, d),
     capacity: sanitizeCapacity(raw?.capacity),
     price: sanitizePrice(raw?.price),

@@ -1,4 +1,4 @@
-let H, S = { sun: {}, tz: '', tab: 'overview', status: null, config: null, saved: null, disc: null, log: [], strings: {}, lang: 'en', openRoom: null, openPerson: null, openWhy: {}, armed: null, curves: null, history: {}, wiz: { step: 0, rooms: {}, users: {}, devices: {}, price: null, meter: '', limit: 10 } };
+let H, S = { sun: {}, tz: '', tab: 'overview', status: null, config: null, saved: null, disc: null, log: [], strings: {}, lang: 'en', openRoom: null, roomSection: null, openPerson: null, openWhy: {}, armed: null, curves: null, history: {}, wiz: { step: 0, rooms: {}, users: {}, devices: {}, price: null, meter: '', limit: 10 } };
 const T = (k, v) => { let s = S.strings[k] || k; if (v) s = s.replace(/\{(\w+)\}/g, (m, n) => (n in v ? v[n] : m)); return s; };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const api = (m, p, b) => new Promise((res, rej) => H.api(m, p, b, (e, r) => (e ? rej(e) : res(r))));
@@ -669,7 +669,11 @@ function viewRooms() {
   const cfg = S.config; let html = ``;
   // sorted for display only: the index stays the room's place in the config, which the fields are bound to
   const indexed = cfg.zones.map((z, i) => [z, i]).sort(byName);
-  indexed.forEach(([z, i]) => { if (z.thermostats.length > 0 && z.enabled) html += roomCard(z, i); }); // never a room without a thermostat
+  // a room open: its own page (or one of its sections); otherwise the list of rooms
+  const open = S.openRoom && indexed.find(([z]) => z.id === S.openRoom && z.thermostats.length > 0 && z.enabled);
+  if (open) return S.roomSection ? roomSectionPage(open[0], open[1], S.roomSection) : roomPage(open[0], open[1]);
+  S.openRoom = null; S.roomSection = null;
+  html += roomList(indexed); // never a room without a thermostat
   const off = indexed.filter(([z]) => z.thermostats.length > 0 && !z.enabled);
   const free = zoneOptions().filter((d) => !cfg.zones.some((z) => z.id === d.id)).sort(byName);
   html += `<h2>${esc(T('ui.addRoom'))}</h2>`;
@@ -724,19 +728,31 @@ function setbackSection(z, i, snap) {
   return h + `<div class="muted">${esc(T('ui.setback.help'))}</div>`;
 }
 
-function roomCard(z, i) {
-  const open = S.openRoom === z.id; const disc = S.disc.zones.find((d) => d.id === z.id); const dd = (S.disc.zoneDevices || {})[z.id] || { contacts: [], motion: [], tempSensors: [] };
-  const p = `zones.${i}`;
-  let h = `<div class="card"><div class="row"><b class="grow" data-act="toggleRoom" data-id="${esc(z.id)}" style="cursor:pointer">${open ? '▾' : '▸'} ${esc(z.name)}</b></div>`;
-  const snap = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
-  if (snap && snap.enabled) {
-    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>`;
-    h += `<div class="row">${['auto', 'home', 'away', 'trip', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : snap.modeChoice === 'auto' && snap.zoneMode === m ? 'eff' : ''}" aria-pressed="${snap.modeChoice === m}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}<span class="badge">${esc(T('ui.modeNow', { state: snap.stateLabel }))}</span></div><div class="muted">${esc(T('ui.modeLegend'))}</div>`;
-  }
-  if (!open) return h + '</div>';
+/** The sections of a room's page, in order: [id, title key, summary]. Each one opens its own page, so the long form is never one long scroll. */
+const ROOM_SECTIONS = [['heating', 'ui.heating'], ['devices', 'ui.room.sec.devices'], ['rule', 'ui.room.sec.rule'], ['plan', 'ui.comfort'], ['away', 'ui.setback.title'], ['learn', 'ui.room.sec.learn'], ['power', 'ui.shed'], ['limits', 'ui.limits']];
+const roomSnap = (z) => (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
+/** One short line of what is set in a section, shown on its row so you can see the setup without opening anything. */
+function roomSummary(id, z) {
+  const snap = roomSnap(z); const dd = (S.disc.zoneDevices || {})[z.id] || { contacts: [] };
+  if (id === 'heating') return [T('ui.type.' + z.heatingType), z.facing && z.facing !== 'none' ? T('ui.facing.' + z.facing) : ''].filter(Boolean).join(' · ');
+  if (id === 'devices') return T('ui.room.sum.devices', { t: z.thermostats.filter((t) => t.enabled).length, c: z.contacts.filter((c) => c.kind !== '' && dd.contacts.some((d) => d.id === c.deviceId)).length });
+  if (id === 'rule') return T('ui.rule.' + z.rule.type);
+  if (id === 'plan') return z.setpoints.calendars.length > 1 ? T('ui.room.sum.calendars', { n: z.setpoints.calendars.length }) : averageHome(z).toFixed(1) + '°C';
+  if (id === 'away') return `${z.setpoints.away}° · ${z.setpoints.trip}° · ${z.setpoints.holiday}°`;
+  if (id === 'learn') return snap && snap.learned ? T(snap.learned.usable ? 'ui.src.learned' : 'ui.src.preset') : '';
+  if (id === 'power') return T(z.shed.enabled ? 'ui.room.on' : 'ui.room.off');
+  if (id === 'limits') return `${z.minTemp}–${z.maxTemp}°C`;
+  return '';
+}
+/** What is in one section (the same fields as before; the page title replaces the old headings). */
+function roomSection(id, z, i) {
+  const disc = S.disc.zones.find((d) => d.id === z.id); const dd = (S.disc.zoneDevices || {})[z.id] || { contacts: [], motion: [], tempSensors: [] };
+  const p = `zones.${i}`; const snap = roomSnap(z); let h = '';
+  if (id === 'heating') {
   const types = HEATING_TYPES.map((t) => [t, T('ui.type.' + t)]);
-  h += `<h3>${esc(T('ui.heating'))}</h3>${fr(esc(T('ui.heatingType')), sel(p + '.heatingType', z.heatingType, types))}<div class="muted">${esc(T('ui.heatingType.help'))}</div>`;
+  h += `${fr(esc(T('ui.heatingType')), sel(p + '.heatingType', z.heatingType, types))}<div class="muted">${esc(T('ui.heatingType.help'))}</div>`;
   h += fr(esc(T('ui.facing')), sel(p + '.facing', z.facing || 'none', ['none', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].map((f) => [f, T('ui.facing.' + f)])));
+  } else if (id === 'devices') {
   h += `<h3>${esc(T('ui.thermostats'))}</h3>`;
   h += z.thermostats.map((t, k) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return frBox(`data-bind="${p}.thermostats.${k}.enabled" data-type="bool"`, `${esc(info ? devLabel(info) : T('ui.deviceGone'))}${info ? ` <span class="muted">${esc(T('ui.family.' + info.family))}</span>` : ''}`, t.enabled); }).join('') || `<div class="muted">${esc(T('ui.none'))}</div>`;
   // heaters, radiators, fireplaces and heat pumps in the room that are not used yet: ticking one adds it (thermostats are added on their own)
@@ -750,21 +766,50 @@ function roomCard(z, i) {
   // the thermostat of the room is listed by its own name, like the sensors
   const thermostatNames = z.thermostats.filter((t) => t.enabled).map((t) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return info ? devLabel(info) : ''; }).filter(Boolean).join(', ') || T('ui.useThermostat');
   h += fr(esc(T('ui.tempSensor')), sel(p + '.tempSensorId', z.tempSensorId || '', [['', thermostatNames], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr'));
-  h += `<h3>${esc(T('ui.whenHeat'))}</h3>` + ruleEditor(z, i);
-  h += `<h3>${esc(T('ui.comfort'))}</h3>`;
-  h += ``;
+  } else if (id === 'rule') {
+  h += ruleEditor(z, i);
+  } else if (id === 'plan') {
   h += z.setpoints.calendars.map((c, k) => tempGrid(z, i, k)).join('') + unassignedDays(z) + `<div class="row"><button data-act="addcal" data-room="${i}">${esc(T('ui.cal.add'))}</button></div>`;
-  h += setbackSection(z, i, snap);
-  if (!z.contacts.some((c) => c.kind !== 'interiorDoor')) h += ``;
+  } else if (id === 'away') {
+  h += setbackSection(z, i, snap).replace(/^<h3>.*?<\/h3>/, '');
+  } else if (id === 'learn') {
   h += `<h3>${esc(T('ui.chart.room'))}</h3>${roomChart(z.id)}`;
   const zs = (S.status && S.status.zones.find((x) => x.id === z.id)) || null;
   h += modelSection(z, zs);
-  h += `<h3>${esc(T('ui.shed'))}</h3>${frChk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}${fr(esc(T('ui.shed.priority')), num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true))}
+  } else if (id === 'power') {
+  h += `${frChk(p + '.shed.enabled', z.shed.enabled, T('ui.shed.enable'))}${fr(esc(T('ui.shed.priority')), num(p + '.shed.priority', z.shed.priority, 'step="0.5" min="0" placeholder="auto"', true))}
     ${fr(esc(T('ui.shed.maxMinutes')), num(p + '.shed.maxMinutes', z.shed.maxMinutes, 'min="10" max="480" step="10"'))}${fr(esc(T('ui.shed.maxDrop')), num(p + '.shed.maxDropC', z.shed.maxDropC, 'min="0.5" max="6" step="0.5"'))}${fr(esc(T('ui.shed.nominal')), num(p + '.shed.nominalKw', z.shed.nominalKw, 'min="0.1" step="0.1" placeholder="auto"', true))}${fr(esc(T('ui.shed.lag')), num(p + '.shed.lagMinutes', z.shed.lagMinutes, 'min="0" max="180" step="5" placeholder="auto"', true))}`;
-  h += `<h3>${esc(T('ui.limits'))}</h3>${fr(esc(T('ui.min')), num(p + '.minTemp', z.minTemp, 'step="0.5"'), '°C')}${z.minTemp < S.config.absoluteMinTemp ? `<div class="muted">${esc(T('ui.min.house', { min: S.config.absoluteMinTemp }))}</div>` : ''}${fr(esc(T('ui.max')), num(p + '.maxTemp', z.maxTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.windowSetpoint')), num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true), '°C')}`;
-  // an unlink icon (the room is not deleted, HeatSmart just stops controlling it); the first tap turns it into "Tap again to confirm" (removing a room hands its thermostats back)
+  } else if (id === 'limits') {
+  h += `${fr(esc(T('ui.min')), num(p + '.minTemp', z.minTemp, 'step="0.5"'), '°C')}${z.minTemp < S.config.absoluteMinTemp ? `<div class="muted">${esc(T('ui.min.house', { min: S.config.absoluteMinTemp }))}</div>` : ''}${fr(esc(T('ui.max')), num(p + '.maxTemp', z.maxTemp, 'step="0.5"'), '°C')}${fr(esc(T('ui.windowSetpoint')), num(p + '.windowSetpoint', z.windowSetpoint, 'step="0.5" placeholder="global"', true), '°C')}`;
+  }
+  return h;
+}
+/** A row that opens something: title, a short value and a chevron. A button, so it works with the keyboard and screen readers. */
+const navRow = (attrs, title, value) => `<div class="navrow" role="button" tabindex="0" ${attrs}><span class="nt">${title}</span><span class="ns">${esc(value || '')}</span><span class="chev" aria-hidden="true">›</span></div>`;
+const backBar = (label, title) => `<div class="backbar"><div class="back" role="button" tabindex="0" data-act="roomBack" aria-label="${esc(T('ui.back'))}"><span aria-hidden="true">‹</span> ${esc(label)}</div>${title ? `<b class="grow bt">${esc(title)}</b>` : ''}</div>`;
+
+/** The list of rooms: one row per room with its state; a tap opens the room's own page. */
+function roomList(indexed) {
+  const rows = indexed.filter(([z]) => z.thermostats.length > 0 && z.enabled).map(([z]) => navRow(`data-act="openRoom" data-id="${esc(z.id)}"`, esc(z.name), ''));
+  return rows.length ? `<div class="card navlist">${rows.join('')}</div>` : '';
+}
+
+/** One room's page: its state and mode buttons on top, then a row per section. */
+function roomPage(z, i) {
+  const snap = roomSnap(z); let h = backBar(T('ui.rooms'), z.name);
+  h += `<div class="card">`;
+  if (snap && snap.enabled) {
+    h += `<div class="row"><span>${snap.roomTemp === null ? '–' : snap.roomTemp.toFixed(1)}°C → <b>${snap.target === null ? '–' : snap.target + '°C'}</b></span>${trend(snap).html}</div><div class="muted">${esc(snap.reasonShort)}</div>`;
+    h += `<div class="row">${['auto', 'home', 'away', 'trip', 'holiday', 'boost'].map((m) => `<button class="chip ${snap.modeChoice === m ? 'on' : snap.modeChoice === 'auto' && snap.zoneMode === m ? 'eff' : ''}" aria-pressed="${snap.modeChoice === m}" data-act="zonemode" data-id="${esc(z.id)}" data-v="${m}">${esc(T('ui.mode.' + m))}</button>`).join('')}<span class="badge">${esc(T('ui.modeNow', { state: snap.stateLabel }))}</span></div><div class="muted">${esc(T('ui.modeLegend'))}</div>`;
+  } else h += `<b>${esc(z.name)}</b>`;
+  h += `</div><h3>${esc(T('ui.room.setup'))}</h3><div class="card navlist">${ROOM_SECTIONS.map(([id, k]) => navRow(`data-act="openSection" data-v="${id}"`, esc(T(k)), roomSummary(id, z))).join('')}</div>`;
   h += `<div class="row">${S.armed === 'room' + i ? `<button class="danger arm" data-act="rmroom" data-room="${i}">${esc(T('ui.confirmRemove'))}</button>` : `<button class="icon neutral" data-act="rmroom" data-room="${i}" title="${esc(T('ui.removeRoom'))}" aria-label="${esc(T('ui.removeRoom'))}">${UNLINK}</button>`}</div>`;
-  return h + '</div>';
+  return h;
+}
+/** One section of one room, on its own page. */
+function roomSectionPage(z, i, id) {
+  const sec = ROOM_SECTIONS.find((s) => s[0] === id); if (!sec) return roomPage(z, i);
+  return backBar(z.name, T(sec[1])) + `<div class="card">${roomSection(id, z, i)}</div>`;
 }
 
 function ruleEditor(z, i) {
@@ -885,7 +930,13 @@ function viewHelp() {
 }
 
 function viewSystem() {
-  return viewClimate() + `<h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
+  return viewClimate() + `<h2>${esc(T('ui.learningDays.title'))}</h2><div class="card">${fr(esc(T('ui.learningDays')), num('learningDays', S.config.learningDays, 'step="1" min="30" max="90"'), T('ui.unit.days'))}
+    <div class="muted">${esc(T('ui.learningDays.help'))}</div></div>
+    <h2>${esc(T('ui.exercise.title'))}</h2><div class="card">${frChk('valveExercise.enabled', S.config.valveExercise.enabled, T('ui.exercise.on'))}
+    ${fr(esc(T('ui.exercise.days')), num('valveExercise.days', S.config.valveExercise.days, 'step="1" min="3" max="30"'), T('ui.unit.days'))}
+    ${fr(esc(T('ui.exercise.hour')), num('valveExercise.hour', S.config.valveExercise.hour, 'step="1" min="0" max="21"'), T('ui.exercise.hourUnit'))}
+    <div class="muted">${esc(T('ui.exercise.help'))}</div></div>
+    <h2>${esc(T('ui.system.setup'))}</h2><div class="card"><div class="row"><button data-act="setup">${esc(T('ui.setup.again'))}</button></div></div>
     <h2>${esc(T('ui.system.backup'))}</h2><div class="card"><div class="row"><button data-act="exportcfg">${esc(T('ui.export.config'))}</button></div>${fr(esc(T('ui.import.config')), '<input type="file" id="importfile" accept="application/json">')}</div>`;
 }
 
@@ -935,6 +986,8 @@ document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 
 document.addEventListener('input', (ev) => { if (ev.target && ev.target.id === 'dayCalDate') S.dayCalDraft = ev.target.value; });
 document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'dayCalDay') S.dayCalDay = ev.target.value; });
 
+document.addEventListener('keydown', (ev) => { const el = ev.target && ev.target.closest && ev.target.closest('[role=button][data-act]'); if (el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); el.click(); } });
+
 document.addEventListener('click', async (ev) => {
   const zb = ev.target.closest('[data-zoom]'); if (zb) { openZoom(zb.dataset.zoom); return; }
   const el = ev.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox' || el.tagName === 'INPUT') return;
@@ -948,11 +1001,13 @@ document.addEventListener('click', async (ev) => {
     if (act === 'dayCalClear') { await api('POST', '/daycalendar', { date: v, day: null }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'house') { await api('POST', '/house-mode', { mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'zonemode') { await api('POST', '/zone-mode', { zoneId: el.dataset.id, mode: v }); await new Promise((r) => setTimeout(r, 1200)); S.status = await api('GET', '/status'); renderView(); return; }
-    if (act === 'toggleRoom') { S.openRoom = S.openRoom === el.dataset.id ? null : el.dataset.id; if (S.openRoom) { syncRoom(S.config.zones.find((z) => z.id === S.openRoom)); renderView(); S.history[S.openRoom] = await api('GET', '/history?zone=' + encodeURIComponent(S.openRoom)).catch(() => []); S.sun[S.openRoom] = await api('GET', '/sun-report?zone=' + encodeURIComponent(S.openRoom)).catch(() => null); } renderView(); return; }
+    if (act === 'openRoom') { const id = el.dataset.id; S.openRoom = id; S.roomSection = null; syncRoom(S.config.zones.find((z) => z.id === id)); renderView(); window.scrollTo(0, 0); const [hist, sun] = await Promise.all([api('GET', '/history?zone=' + encodeURIComponent(id)).catch(() => []), api('GET', '/sun-report?zone=' + encodeURIComponent(id)).catch(() => null)]); S.history[id] = hist; S.sun[id] = sun; if (S.openRoom === id && !isEditing()) renderView(); return; }
+    if (act === 'openSection') { S.roomSection = v; renderView(); window.scrollTo(0, 0); return; }
+    if (act === 'roomBack') { if (S.roomSection) S.roomSection = null; else S.openRoom = null; renderView(); window.scrollTo(0, 0); return; }
     if (act === 'togglePerson') { S.openPerson = S.openPerson === el.dataset.id ? null : el.dataset.id; renderView(); return; }
-    if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; renderView(); renderSaveBar(); return; }
-    if (act === 'enableroom') { const z = S.config.zones.find((x) => x.id === el.dataset.id); if (z) { z.enabled = true; S.openRoom = z.id; } renderView(); renderSaveBar(); return; }
-    if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones[el.dataset.room].enabled = false; S.armed = null; S.openRoom = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
+    if (act === 'addroom') { const d = S.disc.zones.find((x) => x.id === el.dataset.id); const z = newRoom(d); S.config.zones.push(z); S.openRoom = z.id; S.roomSection = null; renderView(); window.scrollTo(0, 0); renderSaveBar(); return; }
+    if (act === 'enableroom') { const z = S.config.zones.find((x) => x.id === el.dataset.id); if (z) { z.enabled = true; S.openRoom = z.id; S.roomSection = null; } renderView(); window.scrollTo(0, 0); renderSaveBar(); return; }
+    if (act === 'rmroom') { if (S.armed === 'room' + el.dataset.room) { S.config.zones[el.dataset.room].enabled = false; S.armed = null; S.openRoom = null; S.roomSection = null; } else { S.armed = 'room' + el.dataset.room; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }
     if (act === 'personpresent') { await api('POST', '/person-present', { personId: el.dataset.personId, present: v === 'true' }); await new Promise((r) => setTimeout(r, 800)); S.status = await api('GET', '/status'); renderView(); return; }
     if (act === 'addperson') { const id = 'p' + uid(); S.config.persons.push({ id, name: T('ui.newPerson'), source: { type: 'manual', id }, countsForHouse: true, schedule: [], exceptions: [] }); S.openPerson = id; renderView(); renderSaveBar(); return; }
     if (act === 'rmperson') { if (S.armed === 'person' + el.dataset.person) { S.config.persons.splice(el.dataset.person, 1); S.armed = null; } else { S.armed = 'person' + el.dataset.person; setTimeout(() => { S.armed = null; renderView(); }, 3000); } renderView(); renderSaveBar(); return; }

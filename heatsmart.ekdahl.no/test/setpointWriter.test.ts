@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SetpointWriter, SetpointWriterRuntime } from '../lib/SetpointWriter';
+import { SetpointWriter, SetpointWriterRuntime, WriteEvent } from '../lib/SetpointWriter';
 import { ZoneConfig } from '../lib/types';
 import { FakeGateway } from './helpers/fakeGateway';
 
@@ -149,5 +149,51 @@ describe('SetpointWriter log', () => {
       '[setpoint] write to Eve Thermo 20EBP1701 (Stue) failed: write failed',
       '[setpoint] Eve Thermo 20EBP1701 (Bad) went back to 18 after we set 22: not a change by hand, writing again',
     ]);
+  });
+});
+
+describe('SetpointWriter: a thermostat that does not answer', () => {
+  it('tells once when writes start failing, counts the tries, and tells when it answers again', async () => {
+    const gw = new FakeGateway();
+    gw.addZone('z', 'Room');
+    gw.addThermostat('t1', 'z', 20);
+    let now = 1_000_000_000;
+    const events: WriteEvent[] = [];
+    const writer = new SetpointWriter(gw, { originals: {}, lastWrite: {} }, () => {}, () => now, (e) => events.push(e));
+    const zone = { id: 'z', thermostats: [{ deviceId: 't1', enabled: true }] } as unknown as ZoneConfig;
+    gw.failWrites = true;
+    await writer.apply(zone, 22, true);
+    now += 60000;
+    await writer.apply(zone, 22, true); // within the retry wait: not tried
+    now += 5 * 60000;
+    await writer.apply(zone, 22, true);
+    expect(events.map((e) => e.kind)).toEqual(['failed']);
+    expect(writer.troubleOf('t1')).toMatchObject({ tries: 2, error: 'write failed' });
+    expect(writer.failuresLastDay('t1')).toBe(2);
+    gw.failWrites = false;
+    now += 5 * 60000;
+    await writer.apply(zone, 22, true);
+    expect(events.map((e) => e.kind)).toEqual(['failed', 'answered']);
+    expect(events[1]).toMatchObject({ tries: 2 });
+    expect(writer.troubleOf('t1')).toBeNull();
+    expect(writer.failuresLastDay('t1')).toBe(2);
+    now += 25 * 3600000;
+    expect(writer.failuresLastDay('t1')).toBe(0);
+  });
+
+  it('a write that timed out but arrived all the same ends the problem', async () => {
+    const gw = new FakeGateway();
+    gw.addZone('z', 'Room');
+    gw.addThermostat('t1', 'z', 20);
+    let now = 1_000_000_000;
+    const events: WriteEvent[] = [];
+    const writer = new SetpointWriter(gw, { originals: {}, lastWrite: {} }, () => {}, () => now, (e) => events.push(e));
+    const zone = { id: 'z', thermostats: [{ deviceId: 't1', enabled: true }] } as unknown as ZoneConfig;
+    gw.failWrites = true;
+    await writer.apply(zone, 22, true);
+    gw.devices.get('t1')!.values.target_temperature = 22; // the thermostat got it when it woke up
+    now += 60000;
+    await writer.apply(zone, 22, true);
+    expect(events.map((e) => e.kind)).toEqual(['failed', 'answered']);
   });
 });

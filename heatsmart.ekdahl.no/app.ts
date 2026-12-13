@@ -270,6 +270,11 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
           .getTriggerCard(e.home ? 'person_came_home' : 'person_left')
           .trigger({ person: e.person, people_home: e.peopleHome })
           .catch((err: Error) => this.error('[flow] person', err.message));
+      } else if (e.type === 'valveStuck') {
+        this.homey.flow
+          .getTriggerCard('valve_stuck')
+          .trigger({ zone: e.zone, kind: t(this.getLang(), e.kind === 'open' ? 'valve.open' : 'valve.closed'), gap: e.gap }, { zoneId: e.zoneId })
+          .catch((err: Error) => this.error('[flow] valve_stuck', err.message));
       } else {
         this.homey.flow
           .getTriggerCard('zone_state_changed')
@@ -316,6 +321,11 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     });
     guard('preheat_started', () => {
       const card = this.homey.flow.getTriggerCard('preheat_started');
+      card.registerRunListener(async (args: any, state: any) => !args.zone || args.zone.id === state.zoneId);
+      card.registerArgumentAutocompleteListener('zone', zoneAutocomplete);
+    });
+    guard('valve_stuck', () => {
+      const card = this.homey.flow.getTriggerCard('valve_stuck');
       card.registerRunListener(async (args: any, state: any) => !args.zone || args.zone.id === state.zoneId);
       card.registerArgumentAutocompleteListener('zone', zoneAutocomplete);
     });

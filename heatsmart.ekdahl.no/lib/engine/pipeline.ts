@@ -62,6 +62,8 @@ export interface EvalContext {
   shed?: { dropC: number; projectedKw: number; limitKw: number } | null;
   /** how much the sun lowered the target in the last decision (°C), so a sun drop that has started is not let go at once */
   sunDropBefore?: number | null;
+  /** the room's valve is being exercised (engine/valveExercise.ts): this temperature until then; null/missing when not */
+  valveExercise?: { target: number; until: number; days: number } | null;
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -437,6 +439,16 @@ export function evaluateZone(ctx: EvalContext): Decision {
     target = zone.maxTemp;
     steps.push({ kind: 'set', value: r1(target), code: 'clamp.max' });
     reasons.push({ code: 'clamp.max', params: { max: zone.maxTemp } });
+  }
+
+  // 9. valve exercise: a water-heated room whose heat has not been on for days gets its valve opened for a few minutes, above
+  // the room maximum on purpose (the room does not get there in 15 minutes); never against an open window or a hand-set value
+  const ex = ctx.valveExercise;
+  if (ex && ex.until > now && state !== 'window' && state !== 'manual' && target < ex.target) {
+    target = ex.target;
+    steps.push({ kind: 'set', value: r1(target), code: 'valveExercise' });
+    reasons.push({ code: 'valve.exercise', params: { days: ex.days, until: formatWhen(ex.until, now, tz) } });
+    headline = reasons.length - 1;
   }
 
   // an open window or a temperature set by hand ends the preheat; the power limit only pauses it

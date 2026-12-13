@@ -296,5 +296,11 @@
   },
   "2.3.3": {
     "en": "A preheat that started too early is now let go when the room does not need it yet, instead of heating for hours until its time."
+  },
+  "2.3.4": {
+    "en": "When a room starts preheating, the log says what it was worked out from (room and outdoor temperature, the aim, the hours the room model gives and what the room has learned), so a preheat that starts early can be explained."
+  },
+  "2.4.0": {
+    "en": "HeatSmart now warns when a valve in a water-heated room looks stuck (with a message, the Problem alarm and a new flow trigger), opens the valves of water-heated rooms that have not heated for a week so they do not seize over the summer, and keeps the rooms' data for 60 days (adjustable). A thermostat that does not answer when its temperature is set is now shown on the Overview and the room, with a line in the log when it stops and starts answering."
   }
 }

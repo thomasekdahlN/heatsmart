@@ -1,11 +1,13 @@
-import { echoTolerance, SetpointWriter, SetpointWriterRuntime } from '../SetpointWriter';
+import { echoTolerance, SetpointWriter, SetpointWriterRuntime, WRITE_RETRY_MS, WriteEvent } from '../SetpointWriter';
 import { heatingSignal, plausibleIndoor, roundToStep } from '../adapters/thermostat';
 import { defaultLagMinutes, ShedZoneInfo } from '../capacity/shedPlanner';
 import { ClimateService } from '../climate/ClimateService';
 import { DropDetector } from '../engine/drop';
 import { evaluateZone } from '../engine/pipeline';
 import { DayCalendars } from '../engine/setpoints';
-import { seedModel, zoneThermal } from '../engine/thermal';
+import { leadFromModelHours, seedModel, ThermalParams, zoneThermal } from '../engine/thermal';
+import { checkValve, newValveState, stepValve, VALVE_WINDOW_H, ValveFinding, ValveKind, valveSettleHours, ValveState } from '../engine/valve';
+import { EXERCISE_MINUTES, exerciseBlock, exerciseDue, exerciseHours, exerciseTarget } from '../engine/valveExercise';
 import { newWindowRuntime, updateWindow, WindowRuntime } from '../engine/window';
 import { EventLog } from '../EventLog';
 import { copAt, heatingProfile, STORES_HEAT_COAST_HOURS } from '../heatingTypes';
@@ -17,13 +19,16 @@ import { Problem } from '../notify';
 import { renderDecision, renderLogReason, renderReason, stateLabel } from '../Reasons';
 import { SolarService } from '../solar/SolarService';
 import { facingDegrees } from '../solar/sun';
-import { formatWhen } from '../time';
+import { dateKey, formatWhen, localParts } from '../time';
 import { Config, Decision, HouseState, Lang, OverrideMode, OverrideTarget, PersonState, PreheatHold, Reason, ZoneConfig, ZoneModeChoice } from '../types';
 import { motionStuckSince } from './sensors';
 import { DirectorEvent, ZoneSnapshot } from './snapshots';
 
 const MIN = 60000;
 const HOUR = 3600000;
+const DAY = 24 * HOUR;
+/** A thermostat that missed this many writes over the last day (each answered in the end) is pointed out: its link is weak. */
+const WRITE_FLAKY_TIMES = 3;
 /** A window or door that has been open this long is probably a sensor that stuck, and is pointed out. */
 const WINDOW_LONG_MS = 12 * HOUR;
 
@@ -42,6 +47,17 @@ export interface ZoneRuntime {
   preheatHold: PreheatHold | null;
   /** the preheat being measured: when the room got there against what the model said (see trackPreheat); not saved */
   preheatRun: PreheatRun | null;
+  /** a valve that looks stuck (water-heated rooms, see engine/valve.ts); not saved */
+  valve: ValveState;
+  /** the last sample the valve was checked on, and what it found */
+  valveSampleT: number | null;
+  valveFinding: ValveFinding | null;
+  /** the stuck valve is shown and has been told (log, flow) */
+  valveTold: boolean;
+  /** the valve exercise that runs now (engine/valveExercise.ts); not saved: a restart ends it */
+  exercise: { target: number; until: number; startedAt: number; days: number; heat: boolean | null } | null;
+  /** the local date an exercise was last said to wait (so it is said once a day) */
+  exerciseWaitDay: string | null;
 }
 
 /** A preheat on its way, to learn from how long it really took. */
@@ -119,7 +135,23 @@ export class RoomManager {
   private targetSeen = new Map<string, number>();
 
   constructor(private readonly d: RoomDeps) {
-    this.writer = new SetpointWriter(d.gateway, d.runtime.actuator, d.log, () => d.now());
+    this.writer = new SetpointWriter(d.gateway, d.runtime.actuator, d.log, () => d.now(), (e) => this.logWrite(e));
+  }
+
+  /**
+   * A thermostat that stops answering when its temperature is set (a Z-Wave or Zigbee timeout), and that answers again: one
+   * line each in the log, not one per try.
+   */
+  private logWrite(e: WriteEvent): void {
+    const lang = this.d.getLang();
+    const zone = this.d.getConfig().zones.find((z) => z.thermostats.some((th) => th.deviceId === e.deviceId));
+    const room = zone ? `${zone.name}: ` : '';
+    if (e.kind === 'failed') {
+      this.d.eventLog.add('device', room + t(lang, 'log.writeFailed', { name: e.name, value: fmtNum(lang, e.value), error: e.error, min: WRITE_RETRY_MS / MIN }));
+    } else {
+      const min = Math.max(1, Math.round((this.d.now() - e.since) / MIN));
+      this.d.eventLog.add('device', room + t(lang, e.tries > 1 ? 'log.writeAnswered.tries' : 'log.writeAnswered', { name: e.name, min, tries: e.tries }));
+    }
   }
 
   // ───────────────────────── a round ─────────────────────────
@@ -339,6 +371,12 @@ export class RoomManager {
         targetRaisedAt: null,
         preheatHold: null,
         preheatRun: null,
+        valve: newValveState(),
+        valveSampleT: null,
+        valveFinding: null,
+        valveTold: false,
+        exercise: null,
+        exerciseWaitDay: null,
       };
       this.zoneRt.set(zoneId, rt);
     }
@@ -370,6 +408,13 @@ export class RoomManager {
     if (thermostats.length === 0) warnings.push({ code: 'warn.noThermostat' });
     else if (usable.length === 0) warnings.push({ code: 'warn.thermostatUnavailable', params: { names: thermostats.map((x) => x.dev?.name ?? x.ref.deviceId).join(', ') } });
     else for (const x of thermostats) if (x.dev && !x.dev.available) warnings.push({ code: 'warn.deviceUnavailable', params: { name: x.dev.name } });
+    // a thermostat that is there but does not answer when its temperature is set (now, or often over the last day)
+    for (const x of usable) {
+      const tr = this.writer.troubleOf(x.ref.deviceId);
+      const n = this.writer.failuresLastDay(x.ref.deviceId);
+      if (tr) warnings.push({ code: 'warn.writeFailing', params: { name: x.dev!.name, since: formatWhen(tr.since, now, tz), min: WRITE_RETRY_MS / MIN } });
+      else if (n >= WRITE_FLAKY_TIMES) warnings.push({ code: 'warn.writeFlaky', params: { name: x.dev!.name, n } });
+    }
     if (this.d.getConfig().persons.length === 0) warnings.push({ code: 'warn.noPersons' });
 
     // room temperature
@@ -446,10 +491,15 @@ export class RoomManager {
     const priceLevel = shiftOn ? this.d.price.level(now) : null;
     if (priceLevel !== 'expensive') rt.coastSince = null;
     if (outdoor.sensorStale && this.d.getConfig().climate.outdoorDeviceId) warnings.push({ code: 'warn.outdoorStale' });
+    const valveWarning = this.valveOf(zone, rt, thermal, now);
+    if (valveWarning) warnings.push(valveWarning);
     for (const w of warnings) {
-      const kind = w.code === 'warn.windowLong' ? 'window' : ['warn.thermostatUnavailable', 'warn.deviceUnavailable', 'warn.motionStuck'].includes(w.code) ? 'device' : null;
+      const kind = w.code === 'warn.windowLong' ? 'window' : ['warn.thermostatUnavailable', 'warn.deviceUnavailable', 'warn.writeFailing', 'warn.motionStuck', 'warn.valveOpen', 'warn.valveClosed'].includes(w.code) ? 'device' : null;
       if (kind) this.problems.push({ key: `${zone.id}|${w.code}|${String(w.params?.name ?? w.params?.names ?? '')}`, kind, text: `${zone.name}: ${renderReason(lang, w)}` });
     }
+
+    const heatingNow = this.zoneHeating(usable.map((x) => x.dev!));
+    const exercise = this.exerciseOf(zone, rt, now, roomTemp, heatingNow, usable.length > 0, rt.window.active || dropActive);
 
     const decision = evaluateZone({
       now,
@@ -482,17 +532,20 @@ export class RoomManager {
       shed: this.d.getShed(zone.id),
       dayCalendars: this.d.getDayCalendars?.() ?? null,
       sunDropBefore: this.lastDecision.get(zone.id)?.sunDrop ?? null,
+      valveExercise: exercise,
     });
     rt.preheatHold = decision.preheatHold ?? null;
-    this.trackPreheat(zone, rt, decision, roomTemp, now, learned ? 'learned' : 'preset');
+    this.trackPreheat(zone, rt, decision, roomTemp, now, learned ? 'learned' : 'preset', { thermal, outdoor: outdoor.stale ? null : outdoor.temp, sun: !!solarFn && !!this.d.solar?.available && thermal.S > 0 });
     if (priceLevel === 'expensive' && rt.coastSince === null && decision.reasons.some((r) => r.code === 'price.expensive')) rt.coastSince = now;
 
+    this.d.learning.setRetentionDays(this.d.getConfig().learningDays);
     this.d.learning.sample(zone.id, {
       roomTemp,
       target: decision.target,
       outdoor: outdoor.stale ? null : outdoor.temp,
-      heating: this.zoneHeating(usable.map((x) => x.dev!)),
-      excluded: rt.window.active || dropActive,
+      heating: heatingNow,
+      // a valve exercise is not the room heating: the learning does not count its few minutes
+      excluded: rt.window.active || dropActive || !!rt.exercise,
       sun: sunNowKw === null ? null : sunNowKw * 1000,
     });
 
@@ -604,7 +657,7 @@ export class RoomManager {
    * preheat starts that much earlier or later. A preheat the power guard held back, or that an open window or a temperature
    * set by hand ended, teaches nothing.
    */
-  private trackPreheat(zone: ZoneConfig, rt: ZoneRuntime, decision: Decision, roomTemp: number | null, now: number, basis: PreheatBasis): void {
+  private trackPreheat(zone: ZoneConfig, rt: ZoneRuntime, decision: Decision, roomTemp: number | null, now: number, basis: PreheatBasis, why?: { thermal: ThermalParams; outdoor: number | null; sun: boolean }): void {
     const hold = decision.preheatHold ?? null;
     const run = rt.preheatRun;
     if (run) {
@@ -638,7 +691,138 @@ export class RoomManager {
     }
     if (!rt.preheatRun && hold && hold.startedAt !== undefined && hold.modelHours !== undefined && hold.fromTemp !== undefined && hold.aim !== undefined && now < hold.until) {
       rt.preheatRun = { until: hold.until, startedAt: hold.startedAt, from: hold.fromTemp, modelHours: hold.modelHours, aim: hold.aim, disturbed: decision.state === 'shed', done: roomTemp !== null && roomTemp >= hold.aim - 0.2, maxTemp: roomTemp ?? hold.fromTemp, maxAt: now };
+      if (hold.startedAt === now && why) this.d.log(this.preheatStartLine(zone, hold, basis, why));
     }
+  }
+
+  /**
+   * Valve exercise (engine/valveExercise.ts): a water-heated room whose heat has not been on for the days set (a summer, a room
+   * kept cool) gets its valve opened for 15 minutes from the hour set, so the valve and its actuator do not seize. In the heating
+   * season the heat comes on every day and it never runs. Every start, wait and end is written in the log with why.
+   */
+  private exerciseOf(zone: ZoneConfig, rt: ZoneRuntime, now: number, roomTemp: number | null, heatingNow: boolean | null, hasThermostat: boolean, window: boolean): { target: number; until: number; days: number } | null {
+    const cfg = this.d.getConfig().valveExercise;
+    const lang = this.d.getLang();
+    const tz = this.d.getTimezone();
+    const block = exerciseBlock({ window, manual: !!rt.manualTarget && rt.manualTarget.until > now, shed: !!this.d.getShed(zone.id) });
+    const ex = rt.exercise;
+    if (ex) {
+      if (heatingNow === true) ex.heat = true;
+      else if (heatingNow === false && ex.heat === null) ex.heat = false;
+      const stop = !cfg.enabled || valveSettleHours(zone.heatingType) === null || !hasThermostat ? 'off' : block;
+      if (now < ex.until && !stop) return { target: ex.target, until: ex.until, days: ex.days };
+      rt.exercise = null;
+      if (stop) {
+        // ended before its time: it is tried again later (today, if there is time, otherwise the next day)
+        this.d.log(`[valve exercise] ${zone.name}: stopped early (${stop}); tried again later`);
+        this.d.eventLog.add('zone', t(lang, 'log.exercise.stopped', { zone: zone.name, why: t(lang, `log.exercise.why.${stop}`) }));
+        return null;
+      }
+      this.d.learning.markExercised(zone.id, now);
+      const result = ex.heat === true ? 'heat' : ex.heat === false ? 'noHeat' : 'noSignal';
+      this.d.log(`[valve exercise] ${zone.name}: done after ${EXERCISE_MINUTES} min; the thermostat ${result === 'heat' ? 'called for heat, so the valve opened' : result === 'noHeat' ? 'did not call for heat (its own maximum, or a floor limit?)' : 'does not say whether it heats'}; next in ${cfg.days} days unless the heat comes on before`);
+      this.d.eventLog.add('zone', t(lang, `log.exercise.done.${result}`, { zone: zone.name, days: cfg.days }));
+      return null;
+    }
+    if (!cfg.enabled || valveSettleHours(zone.heatingType) === null || !hasThermostat || heatingNow === true) return null;
+    const parts = localParts(now, tz);
+    // only looked at in the hours it may start (and the scan of the kept samples only then)
+    if (!exerciseHours(cfg, parts.hour)) return null;
+    const lastHeat = this.d.learning.lastHeatAt(zone.id);
+    const lastDone = this.d.learning.exercisedAt(zone.id);
+    const lastMoved = lastHeat === null ? lastDone : Math.max(lastHeat, lastDone ?? 0);
+    if (!exerciseDue(cfg, parts.hour, now, lastMoved)) return null;
+    const idleDays = Math.floor((now - (lastMoved as number)) / DAY);
+    const moved = lastDone !== null && lastDone >= (lastHeat ?? 0) ? 'exercise' : 'heat';
+    if (block) {
+      const today = dateKey(parts);
+      if (rt.exerciseWaitDay !== today) {
+        rt.exerciseWaitDay = today;
+        this.d.log(`[valve exercise] ${zone.name}: due (${idleDays} days without the valve opening) but waits: ${block}`);
+        this.d.eventLog.add('zone', t(lang, 'log.exercise.wait', { zone: zone.name, days: idleDays, why: t(lang, `log.exercise.why.${block}`) }));
+      }
+      return null;
+    }
+    const target = exerciseTarget(roomTemp);
+    rt.exercise = { target, until: now + EXERCISE_MINUTES * MIN, startedAt: now, days: idleDays, heat: null };
+    const since = formatWhen(lastMoved as number, now, tz);
+    this.d.log(
+      `[valve exercise] ${zone.name}: the valve has not opened for ${idleDays} days (${moved === 'heat' ? 'heat last on' : 'last exercised'} ${since}; the limit is ${cfg.days} days): ` +
+        `${target} °C for ${EXERCISE_MINUTES} min so the thermostat opens it and it does not seize`,
+    );
+    this.d.eventLog.add('zone', t(lang, `log.exercise.start.${moved}`, { zone: zone.name, days: idleDays, since, limit: cfg.days, target, min: EXERCISE_MINUTES }));
+    return { target, until: rt.exercise.until, days: idleDays };
+  }
+
+  /** When the log last said that several water-heated rooms looked stuck at once (so it says it once, not every round). */
+  private valvePlantLogged: Record<ValveKind, number> = { open: 0, closed: 0 };
+
+  /**
+   * A valve that sticks in a water-heated room (engine/valve.ts): checked on each new sample (every 10 minutes), told when it has held
+   * for an hour (a warning on the room, which is also a notification and the Problem alarm, a line in the log and the flow
+   * trigger), let go when it has been gone for two hours. When half or more of the water-heated rooms (at least two, of at
+   * least three) look stuck the same way at once, it is not one valve but the heat source (the heat pump, the water
+   * temperature, the mixing valve): no room is warned, and the log says so once.
+   */
+  private valveOf(zone: ZoneConfig, rt: ZoneRuntime, thermal: ThermalParams, now: number): Reason | null {
+    const settle = valveSettleHours(zone.heatingType);
+    if (settle === null) {
+      if (rt.valve.kind !== null || rt.valveTold) Object.assign(rt, { valve: newValveState(), valveFinding: null, valveTold: false });
+      return null;
+    }
+    const samples = this.d.learning.recent(zone.id, settle + VALVE_WINDOW_H + 0.5);
+    const lastT = samples.length ? samples[samples.length - 1].t : null;
+    if (lastT === null || now - lastT > 20 * 60000) rt.valveFinding = null;
+    else if (lastT !== rt.valveSampleT) rt.valveFinding = checkValve(zone.heatingType, thermal.H, thermal.S, samples, now);
+    rt.valveSampleT = lastT;
+    stepValve(rt.valve, rt.valveFinding, now);
+    const kind = rt.valve.kind;
+    let plantWide = false;
+    if (kind !== null) {
+      const plant = this.d.getConfig().zones.filter((z) => z.enabled && valveSettleHours(z.heatingType) !== null);
+      const same = plant.filter((z) => {
+        const v = z.id === zone.id ? rt.valve : this.zoneRt.get(z.id)?.valve;
+        return !!v && v.kind === kind && v.lastSeen !== null && now - v.lastSeen < 30 * 60000;
+      });
+      plantWide = plant.length >= 3 && same.length >= Math.max(2, Math.ceil(plant.length / 2));
+      if (plantWide && rt.valve.alerted && now - this.valvePlantLogged[kind] > 12 * HOUR) {
+        this.valvePlantLogged[kind] = now;
+        this.d.log(`[valve] ${same.map((z) => z.name).join(', ')} all look like a valve stuck ${kind} at once: more likely the heat source (heat pump, water temperature, mixing valve) than one valve; no room is warned`);
+      }
+    }
+    const show = rt.valve.alerted && !plantWide && rt.valve.last !== null;
+    const f = rt.valve.last;
+    if (show && !rt.valveTold && f) {
+      this.d.log(
+        `[valve] ${zone.name}: looks stuck ${f.kind}: ${f.gapC.toFixed(1)} °C ${f.kind === 'open' ? 'above' : 'below'} the wanted temperature with the heat ${f.kind === 'open' ? 'off' : 'on'} for ${f.hours.toFixed(1)} h;` +
+          ` it changes ${f.slope.toFixed(2)} °C/h where such a room ${f.kind === 'open' ? 'cools' : 'warms'} ${f.expected.toFixed(2)} °C/h ${f.kind === 'open' ? 'with the heat off' : 'before heating'} (heat from the valve about ${Math.round(f.share * 100)} % of full)`,
+      );
+      this.d.emit?.({ type: 'valveStuck', zoneId: zone.id, zone: zone.name, kind: f.kind, gap: f.gapC });
+    } else if (!show && rt.valveTold) {
+      this.d.log(`[valve] ${zone.name}: ${plantWide ? 'no longer warned: several rooms look the same, so it is the heat source' : 'the room behaves as it should again'}`);
+    }
+    rt.valveTold = show;
+    if (!show || !f) return null;
+    const hours = Math.round((f.hours + (now - (rt.valve.since ?? now)) / HOUR) * 10) / 10;
+    return { code: f.kind === 'open' ? 'warn.valveOpen' : 'warn.valveClosed', params: { gap: Math.round(f.gapC * 10) / 10, hours } };
+  }
+
+  /**
+   * What a preheat that starts now was worked out from, for the log: when a room heats too early or too late, this says why
+   * (a cold night, a high aim, a slow learned model or a large correction factor).
+   */
+  private preheatStartLine(zone: ZoneConfig, hold: { kind: 'plan' | 'arrival'; until: number; wanted: number; fromTemp?: number; modelHours?: number; aim?: number }, basis: PreheatBasis, why: { thermal: ThermalParams; outdoor: number | null; sun: boolean }): string {
+    const tz = this.d.getTimezone();
+    const f1 = (n: number) => n.toFixed(1);
+    const factor = why.thermal.factor ?? 1;
+    const leadH = leadFromModelHours(hold.modelHours ?? 0, factor) / HOUR;
+    const what = hold.kind === 'arrival' ? 'the arrival' : 'the plan';
+    const model = `${basis === 'learned' ? 'learned' : 'preset'} model, ${f1(why.thermal.heatUpHours)} h per 2 °C`;
+    return (
+      `[preheat] ${zone.name}: starts for ${what} at ${formatWhen(hold.until, this.d.now(), tz)} (${f1(hold.wanted)} °C, aim ${f1(hold.aim ?? hold.wanted)} °C)` +
+      ` from ${f1(hold.fromTemp ?? NaN)} °C, outdoor ${why.outdoor === null ? 'unknown (5 °C assumed)' : `${f1(why.outdoor)} °C`}:` +
+      ` ${model}${why.sun ? ' and the sun forecast' : ''} says ${f1(hold.modelHours ?? 0)} h, × ${factor.toFixed(2)} learned from earlier preheats, with margin ${f1(leadH)} h`
+    );
   }
 
 
