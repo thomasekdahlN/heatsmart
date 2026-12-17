@@ -104,8 +104,8 @@ describe('using the sun', () => {
   });
 
   it('a slow room gets the time the model says, up to 48 h, with or without the sun simulation', () => {
-    // a light electric floor (quick starting values), but a learned room that is very slow: about 37 h for 17 → 21 °C at 0 °C outside
-    const quick = defaultZone('q', 'Q', 'electricLight');
+    // a water floor in a wooden floor (no ceiling on its warm-up), learned very slow: about 37 h for 17 → 21 °C at 0 °C outside
+    const quick = defaultZone('q', 'Q', 'hydronicLight');
     const slow = zoneThermal(quick, { k: 0.01, H: 0.3, S: 1 });
     const plain = Math.log((0.3 - 0.17) / (0.3 - 0.21)) / 0.01;
     const lead = preheatLeadMs(quick, 17, 21, 0, slow, { solar: () => 0, nowMs: now });

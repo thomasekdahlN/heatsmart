@@ -19,6 +19,8 @@ export interface LearnedInfo extends LearnedThermal {
   usable: boolean;
   /** there was a month of data, but the model did not beat the preset on the last week, or ran into the limits */
   checkFailed?: boolean;
+  /** the room's full heating power from its meter (W); the learning counts the share of it as how much the room heated */
+  fullPowerW?: number | null;
   updatedAt: number;
 }
 
@@ -104,6 +106,8 @@ export interface SampleInput {
   excluded?: boolean;
   /** sunlight on this room's windows, W/m²; null when the room has no direction or there is no forecast */
   sun?: number | null;
+  /** the room's heating power in W, averaged since the last sample; null when the room has no meter */
+  powerW?: number | null;
 }
 
 /** Logs 10-minute samples per room and fits heat-up and cooling behaviour. */
@@ -146,19 +150,20 @@ export class LearningService {
     if (Number.isFinite(days)) this.retentionDays = Math.min(RETENTION_DAYS_MAX, Math.max(RETENTION_DAYS_MIN, Math.round(days)));
   }
 
-  /** Adds a sample if 10 minutes have passed since the last one for this room. */
-  sample(zoneId: string, input: SampleInput): void {
+  /** Adds a sample if 10 minutes have passed since the last one for this room; true when the time for a sample had come. */
+  sample(zoneId: string, input: SampleInput): boolean {
     const now = this.now();
-    if (now - (this.lastSample.get(zoneId) ?? 0) < SAMPLE_EVERY_MS - 5000) return;
+    if (now - (this.lastSample.get(zoneId) ?? 0) < SAMPLE_EVERY_MS - 5000) return false;
     this.lastSample.set(zoneId, now);
-    if (input.roomTemp === null) return;
+    if (input.roomTemp === null) return true;
     const z = (this.zones[zoneId] ??= { rows: new Samples() });
-    z.rows.push([Math.floor(now / 60000), Math.round(input.roomTemp * 10), Math.round(input.target * 2), input.outdoor === null ? null : Math.round(input.outdoor * 10), input.excluded ? 2 : input.heating === null ? 3 : input.heating ? 1 : 0, input.sun == null ? null : Math.round(input.sun)]);
+    z.rows.push([Math.floor(now / 60000), Math.round(input.roomTemp * 10), Math.round(input.target * 2), input.outdoor === null ? null : Math.round(input.outdoor * 10), input.excluded ? 2 : input.heating === null ? 3 : input.heating ? 1 : 0, input.sun == null ? null : Math.round(input.sun), input.powerW == null ? null : Math.round(input.powerW)]);
     // the cut falls on a whole hour, so samples move to the hourly summaries a full hour at a time
     const cutoff = Math.floor((now - this.retentionDays * 86400000) / 3600000) * 60;
     const drop = Math.max(z.rows.countBefore(cutoff), z.rows.length - MAX_ROWS);
     if (drop > 0) this.archive(z, z.rows.dropFirst(drop), now);
     this.dirty = true;
+    return true;
   }
 
   /** Squeezes samples that are leaving the kept days into hourly summaries and drops summaries older than 4 months. */
@@ -240,7 +245,7 @@ export class LearningService {
       // The window slides: in a season without heating the last month may no longer hold enough of both kinds. A model that was
       // good keeps being used until a new month that qualifies replaces it (the room does not forget its winter in summer).
       if (!fit.usable && z.learned?.usable) continue;
-      z.learned = { k: fit.usable ? fit.k : null, H: fit.usable ? fit.H : null, S: fit.usable ? fit.S : null, sunSamples: fit.sunSamples, heatUpHours: fit.usable ? fit.heatUpHours : null, coastHours: fit.usable ? fit.coastHours : null, idleSamples: fit.idleSamples, heatSamples: fit.heatSamples, usable: fit.usable, checkFailed: fit.enough && !fit.usable, updatedAt: now };
+      z.learned = { k: fit.usable ? fit.k : null, H: fit.usable ? fit.H : null, S: fit.usable ? fit.S : null, sunSamples: fit.sunSamples, heatUpHours: fit.usable ? fit.heatUpHours : null, coastHours: fit.usable ? fit.coastHours : null, idleSamples: fit.idleSamples, heatSamples: fit.heatSamples, usable: fit.usable, checkFailed: fit.enough && !fit.usable, fullPowerW: fit.fullPowerW, updatedAt: now };
       this.dirty = true;
     }
   }

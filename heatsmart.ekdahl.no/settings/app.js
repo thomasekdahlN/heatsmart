@@ -427,6 +427,8 @@ function tempColor(v, lo, hi) {
 const WEEK_DAYS = [1, 2, 3, 4, 5, 6, 0]; // Monday first, 0 = Sunday
 /** The kinds of heating, in the order of lib/heatingTypes.ts. */
 const HEATING_TYPES = ['panel', 'electric', 'electricLight', 'airToAir', 'hydronic', 'hydronicLight', 'radiator', 'fireplace', 'other'];
+/** heating that draws its power in the room (see lib/director/roomPower.ts): only there does a meter of the room's heating say anything */
+const ROOM_POWER_TYPES = ['panel', 'electric', 'electricLight', 'airToAir', 'other'];
 const DEFAULT_HEATING_TYPE = 'panel';
 /** What heats the water, and the COP curve each starts with (lib/heatingTypes.ts). */
 const PLANT_TYPES = ['airToWater', 'ground', 'electricBoiler'];
@@ -532,6 +534,8 @@ function modelSection(z, snap) {
   let out = `<h3>${esc(T('ui.model.title'))}</h3>`;
   if (!l.usable) out += `<div class="muted">${esc(l.checkFailed ? T('ui.model.checkFailed') : T('ui.model.collecting', { days: Math.min(l.spanDays, l.needDays).toFixed(0), need: l.needDays }))}</div>`;
   out += `<div class="row"><span class="badge ${l.usable ? 'ok' : ''}">${esc(src)}</span><span class="muted">${esc(T('ui.learned', { up: l.heatUpHours, coast: l.coastHours, upSrc: T('ui.src.' + l.source.heatUp), coastSrc: T('ui.src.' + l.source.coast) }))}</span></div>`;
+  if (l.capped) out += `<div class="row"><span class="badge warn">!</span><span class="muted">${esc(T('ui.model.capped', { said: l.capped.saidHours === null ? T('ui.model.cappedNever') : T('ui.model.cappedHours', { h: l.capped.saidHours }), cap: l.capped.capHours, type: T('ui.type.' + z.heatingType) }))}</span></div>`;
+  if (l.power) out += `<div class="muted">${esc(T('ui.model.power', { src: T('ui.model.power.' + l.power.source), now: l.power.nowW === null ? '–' : l.power.nowW, full: l.power.fullW === null ? T('ui.model.power.learning') : l.power.fullW + ' W' }))}</div>`;
   if (l.S > 0) out += `<div class="muted">${esc(T('ui.model.sun', { s: l.S.toFixed(1), n: l.sunSegments }))}</div>`;
   out += `<div class="muted">${esc(T('ui.model.params', { k: l.k.toFixed(3), H: l.H.toFixed(2), a: l.heatSegments, b: l.idleSegments }))}</div>`;
   // the preheat correction is only worth a line when it is clear: near 1 it only says that the model is right
@@ -766,6 +770,13 @@ function roomSection(id, z, i) {
   // the thermostat of the room is listed by its own name, like the sensors
   const thermostatNames = z.thermostats.filter((t) => t.enabled).map((t) => { const info = disc && disc.thermostats.find((x) => x.id === t.deviceId); return info ? devLabel(info) : ''; }).filter(Boolean).join(', ') || T('ui.useThermostat');
   h += fr(esc(T('ui.tempSensor')), sel(p + '.tempSensorId', z.tempSensorId || '', [['', thermostatNames], ...dd.tempSensors.map((d) => [d.id, devLabel(d)])], 'nullstr'));
+  if (ROOM_POWER_TYPES.includes(z.heatingType)) {
+    // the room's own devices first: a heat pump's meter is usually the heat pump itself, a circuit meter may sit anywhere
+    const room = (S.disc.zones.find((x) => x.id === z.id) || {}).name;
+    const meters = (S.disc.energyDevices || []).slice().sort((a, b) => (b.zone === room) - (a.zone === room) || a.name.localeCompare(b.name));
+    h += fr(esc(T('ui.powerMeter')), sel(p + '.powerDeviceId', z.powerDeviceId || '', [['', T('ui.powerMeter.none')], ...meters.map((d) => [d.id, devLabel(d, true)])], 'nullstr'));
+    h += `<div class="muted">${esc(T('ui.powerMeter.hint'))}</div>`;
+  }
   } else if (id === 'rule') {
   h += ruleEditor(z, i);
   } else if (id === 'plan') {
@@ -1046,7 +1057,7 @@ function newRoom(d) {
   return { id, name: d.name, enabled: true, setpointsVersion: 4, heatingType: type, coastHours: null, heatUpHours: null,
     thermostats: d.thermostats.map((t) => ({ deviceId: t.id, enabled: true })),
     contacts: dd.contacts.filter((c) => c.suggestedKind && c.suggestedKind !== 'interiorDoor').map((c) => ({ deviceId: c.id, kind: c.suggestedKind })),
-    motionDeviceIds: dd.motion.map((m) => m.id), tempSensorId: null, rule: { type: 'house' }, setpoints: sp,
+    motionDeviceIds: dd.motion.map((m) => m.id), tempSensorId: null, powerDeviceId: null, rule: { type: 'house' }, setpoints: sp,
     minTemp: 10, maxTemp: 26, windowSetpoint: null, facing: 'none', shed: { enabled: true, priority: null, maxMinutes: 180, defaultsVersion: 2, maxDropC: 2, nominalKw: null, lagMinutes: null } };
 }
 /** The app drops removed devices and activates new thermostats on its own: follow that, keeping any unsaved edits. */
@@ -1061,6 +1072,7 @@ function adoptServerDevices(server) {
     z.contacts = z.contacts.filter((c) => s.contacts.some((x) => x.deviceId === c.deviceId));
     z.motionDeviceIds = z.motionDeviceIds.filter((m) => s.motionDeviceIds.includes(m));
     if (z.tempSensorId && z.tempSensorId !== s.tempSensorId && s.tempSensorId === null) z.tempSensorId = null;
+    if (z.powerDeviceId && z.powerDeviceId !== s.powerDeviceId && !s.powerDeviceId) z.powerDeviceId = null;
   }
   // a power limit set by a flow in the meantime is taken over too, unless it is being edited here
   if (JSON.stringify(S.config.capacity.limitsKw) === JSON.stringify(S.saved.capacity.limitsKw)) S.config.capacity.limitsKw = clone(server.capacity.limitsKw);

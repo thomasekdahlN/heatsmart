@@ -33,6 +33,11 @@ export interface Fit {
   presetError: number | null;
   /** the fit ran into the limits of a believable room (a sensor that does not see the heating, or noise) */
   atLimit: boolean;
+  /**
+   * the room's full heating power (W) as its meter showed it: the share of it in each sample is how much the room heated.
+   * null when the room has no meter, or too few samples with power to tell
+   */
+  fullPowerW: number | null;
   /** there is enough data (a month, both kinds, enough days); `usable` also needs the check */
   enough: boolean;
   /** enough of both kinds of data, and a check on the last week that it beats the preset, for the result to replace the preset */
@@ -104,9 +109,38 @@ function solve3(a: number[][], b: number[]): number[] | null {
   return x;
 }
 
-/** Is the room heating in this sample? true/false, or null if it cannot be told. */
-function heatingOf(rows: Samples, i: number): number | null {
+/**
+ * A room's full heating power from its meter. A heat pump that turns itself down as the room nears its temperature draws a
+ * fraction of it, and that fraction is how much it heated (not "on"). Most of the time it runs below full power, so the full
+ * power is what it reaches on a day it has to work (warming up in the morning): the upper quartile of the highest 10-minute
+ * average of each day. One odd reading (a start-up burst) is one day's highest and does not move it.
+ */
+const POWER_MIN_W = 50;
+const POWER_MIN_SAMPLES = 36; // six hours of heating
+const POWER_MIN_DAYS = 3;
+const POWER_FULL_QUANTILE = 0.75;
+export function fullPowerOf(rows: Samples, from = 0): number | null {
+  const dayMax = new Map<number, number>();
+  let n = 0;
+  for (let i = from; i < rows.length; i++) {
+    const p = rows.power(i);
+    if (p === null || p < POWER_MIN_W || rows.code(i) === 2) continue;
+    n++;
+    const day = Math.floor(rows.minute(i) / 1440);
+    if (p > (dayMax.get(day) ?? 0)) dayMax.set(day, p);
+  }
+  if (n < POWER_MIN_SAMPLES || dayMax.size < POWER_MIN_DAYS) return null;
+  const maxes = [...dayMax.values()].sort((a, b) => a - b);
+  const full = maxes[Math.min(maxes.length - 1, Math.floor(maxes.length * POWER_FULL_QUANTILE))];
+  return full >= 2 * POWER_MIN_W ? full : null;
+}
+
+/** Is the room heating in this sample? 0–1 (a share of full power when the room has a meter), or null if it cannot be told. */
+function heatingOf(rows: Samples, i: number, fullW: number | null = null): number | null {
   const code = rows.code(i);
+  if (code === 2) return null;
+  const p = fullW === null ? null : rows.power(i);
+  if (p !== null && fullW !== null) return p < 0.05 * fullW ? 0 : Math.min(1, p / fullW);
   if (code === 1) return 1;
   if (code === 0) return 0;
   if (code === 3) {
@@ -130,7 +164,7 @@ interface Win {
 }
 
 /** The windows of a series of samples; consecutive windows do not overlap. */
-function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt, from = 0): Win[] {
+function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt, from = 0, fullW: number | null = null): Win[] {
   const out: Win[] = [];
   const n = rows.length;
   const sunOf = (q: number): number => {
@@ -154,7 +188,7 @@ function windowsOf(rows: Samples, nowMin: number, sunAt?: SunAt, from = 0): Win[
     let zSum = 0;
     let cnt = 0;
     for (let q = i; q < j; q++) {
-      const u = heatingOf(rows, q);
+      const u = heatingOf(rows, q, fullW);
       const out = rows.outdoor10(q);
       if (u === null || out === null || rows.minute(q + 1) - rows.minute(q) > MAX_SAMPLE_GAP_MIN) {
         ok = false;
@@ -237,8 +271,8 @@ function rmsError(wins: Win[], m: { H: number; k: number; S: number }): number {
 /**
  * Weighted, regularised least squares on 30-minute windows:
  *   ΔT/Δt = H · (share of the window the room was heating) − k · (T − Tout) + S · (sunlight on the windows, kW/m²)
- * T is the actual indoor temperature, Tout the outdoor temperature and the wanted temperature decides whether the room is
- * heating when no heating signal exists. Recent data weighs more; the preset acts as a prior until there is enough data.
+ * T is the actual indoor temperature, Tout the outdoor temperature. With a meter the share is the power over the room's full
+ * power; otherwise the thermostat says on or off, and without that the wanted temperature decides whether the room is heating. Recent data weighs more; the preset acts as a prior until there is enough data.
  *
  * Before the result replaces the preset it is checked on data it has not seen: the model is fitted again without the last
  * week, and that fit has to tell the last week's warming and cooling at least about as well as the preset does.
@@ -246,7 +280,8 @@ function rmsError(wins: Win[], m: { H: number; k: number; S: number }): number {
 export function fitModel(samples: Row[] | Samples, prior: RoomModel, nowMin: number, sunAt?: SunAt): Fit {
   const rows = samples instanceof Samples ? samples : Samples.from(samples);
   const from = rows.countBefore(nowMin - FIT_DAYS * 1440);
-  const wins = windowsOf(rows, nowMin, sunAt, from);
+  const fullW = fullPowerOf(rows, from);
+  const wins = windowsOf(rows, nowMin, sunAt, from, fullW);
   const idleDays = new Set<number>();
   const heatDays = new Set<number>();
   const sunDays = new Set<number>();
@@ -308,6 +343,7 @@ export function fitModel(samples: Row[] | Samples, prior: RoomModel, nowMin: num
     fitError: fitError === null ? null : Math.round(fitError * 1000) / 1000,
     presetError: presetError === null ? null : Math.round(presetError * 1000) / 1000,
     atLimit: all.atLimit,
+    fullPowerW: fullW,
     enough,
     usable: enough && checked && !all.atLimit,
   };

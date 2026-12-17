@@ -131,9 +131,10 @@ export class DeviceReconciler {
       const contacts = [...z.contacts.filter((c) => exists(c.deviceId)), ...addedContacts];
       const motionDeviceIds = [...z.motionDeviceIds.filter(exists), ...addedMotion];
       const tempSensorId = z.tempSensorId && !exists(z.tempSensorId) ? null : z.tempSensorId;
-      if (added.length === 0 && addedContacts.length === 0 && addedMotion.length === 0 && thermostats.length === z.thermostats.length && contacts.length === z.contacts.length && motionDeviceIds.length === z.motionDeviceIds.length && tempSensorId === z.tempSensorId) return z;
+      const powerDeviceId = z.powerDeviceId && !exists(z.powerDeviceId) ? null : z.powerDeviceId ?? null;
+      if (added.length === 0 && addedContacts.length === 0 && addedMotion.length === 0 && thermostats.length === z.thermostats.length && contacts.length === z.contacts.length && motionDeviceIds.length === z.motionDeviceIds.length && tempSensorId === z.tempSensorId && powerDeviceId === (z.powerDeviceId ?? null)) return z;
       changed = true;
-      const gone = z.thermostats.filter((t) => !exists(t.deviceId) || moved(z, t)).length + (z.contacts.length - contacts.length) + (z.motionDeviceIds.length - motionDeviceIds.length) + (tempSensorId !== z.tempSensorId ? 1 : 0);
+      const gone = z.thermostats.filter((t) => !exists(t.deviceId) || moved(z, t)).length + (z.contacts.length - contacts.length) + (z.motionDeviceIds.length - motionDeviceIds.length) + (tempSensorId !== z.tempSensorId ? 1 : 0) + (powerDeviceId !== (z.powerDeviceId ?? null) ? 1 : 0);
       if (gone > 0) this.d.log(`[director] ${z.name}: ${gone} removed device(s) dropped`);
       // a thermostat that is swapped is first removed and later added: the room keeps its settings, calendar and learning and
       // waits for the new one (which is taken in use as soon as it is placed in the room in Homey)
@@ -145,7 +146,7 @@ export class DeviceReconciler {
       }
       if (addedContacts.length + addedMotion.length > 0) this.d.log(`[director] ${z.name}: ${addedContacts.length + addedMotion.length} new sensor(s) added`);
       if (added.length > 0) this.d.log(`[director] ${z.name}: ${added.length} new thermostat(s) added and active`);
-      return { ...z, thermostats, contacts, motionDeviceIds, tempSensorId };
+      return { ...z, thermostats, contacts, motionDeviceIds, tempSensorId, powerDeviceId };
     });
     const fresh = this.newRooms(all, configured, taken, sensors);
     if (fresh.length) changed = true;

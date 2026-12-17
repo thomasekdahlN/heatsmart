@@ -33,6 +33,8 @@ export interface HeatingProfile {
   lagMinutes: number;
   /** electricity (kW) while heating when nothing is measured and no heat output is given */
   defaultKw: number;
+  /** heats the air directly (a heater, a heat pump, thin cables, a stove): its warm-up time has a ceiling, see maxHeatUpHours */
+  quick?: boolean;
 }
 
 export const PLANT_TYPES: readonly PlantType[] = ['airToWater', 'ground', 'electricBoiler'];
@@ -109,13 +111,13 @@ export const DEFAULT_HEATING_TYPE: HeatingType = 'panel';
 
 const PROFILES: Record<HeatingType, HeatingProfile> = {
   // electric panel heater / wall heater (panelovn): heats the air directly, quick to warm
-  panel: { seed: { heatUpHours: 0.6, coastHours: 4 }, power: 'direct', lagMinutes: 1, defaultKw: 1 },
+  panel: { seed: { heatUpHours: 0.6, coastHours: 4 }, power: 'direct', lagMinutes: 1, defaultKw: 1, quick: true },
   // electric floor heating in concrete or under tile on a screed (a bathroom): the floor has to warm first, and keeps it
   electric: { seed: { heatUpHours: 1.5, coastHours: 6 }, power: 'direct', lagMinutes: 2, defaultKw: 1 },
   // electric floor heating as thin mats or cables under parquet, laminate or vinyl: quick, stores little
-  electricLight: { seed: { heatUpHours: 0.75, coastHours: 2.5 }, power: 'direct', lagMinutes: 2, defaultKw: 1 },
+  electricLight: { seed: { heatUpHours: 0.75, coastHours: 2.5 }, power: 'direct', lagMinutes: 2, defaultKw: 1, quick: true },
   // air-to-air heat pump: a fan blows warm air, quick; the compressor winds down within minutes
-  airToAir: { seed: { heatUpHours: 0.5, coastHours: 4 }, power: 'airPump', lagMinutes: 5, defaultKw: 0.8 },
+  airToAir: { seed: { heatUpHours: 0.5, coastHours: 4 }, power: 'airPump', lagMinutes: 5, defaultKw: 0.8, quick: true },
   // water floor heating in a concrete slab or screed: slow both ways, stores the most
   hydronic: { seed: { heatUpHours: 5, coastHours: 12 }, power: 'plant', lagMinutes: 30, defaultKw: 0.4 },
   // water floor heating in a wooden floor on heat spreader plates (common in timber houses): much quicker than concrete
@@ -123,7 +125,7 @@ const PROFILES: Record<HeatingType, HeatingProfile> = {
   // water radiators: quicker than a floor, slower than electric (low water temperatures from a heat pump)
   radiator: { seed: { heatUpHours: 1.25, coastHours: 6 }, power: 'plant', lagMinutes: 15, defaultKw: 0.4 },
   // a fireplace or stove that Homey can control (pellets, gas or electric)
-  fireplace: { seed: { heatUpHours: 0.75, coastHours: 4 }, power: 'fuel', lagMinutes: 10, defaultKw: 0 },
+  fireplace: { seed: { heatUpHours: 0.75, coastHours: 4 }, power: 'fuel', lagMinutes: 10, defaultKw: 0, quick: true },
   // anything else: in between
   other: { seed: { heatUpHours: 1.5, coastHours: 5 }, power: 'direct', lagMinutes: 5, defaultKw: 0.5 },
 };
@@ -134,6 +136,21 @@ export function isHeatingType(v: unknown): v is HeatingType {
 
 export function heatingProfile(type: HeatingType): HeatingProfile {
   return PROFILES[type] ?? PROFILES[DEFAULT_HEATING_TYPE];
+}
+
+/**
+ * A quick heating type (a panel heater, an air-to-air heat pump, thin floor cables, a stove) warms the air directly, so a room
+ * never really needs many times its starting warm-up time. When learning says it does, the data is misleading more often
+ * than not: a heat pump that measures warm air under the ceiling and turns itself down long before the room sensor is warm
+ * (and gives no sign of it, so HeatSmart takes the heat for fully on), or an open door to a cold room next to it. So for these
+ * types the 2 °C warm-up (at 0 °C outside) is never planned longer than this many times the starting value.
+ */
+export const QUICK_HEAT_UP_CAP = 3;
+
+/** The longest 2 °C warm-up (hours, at 0 °C outside) planned for this heating type; null = no ceiling (water, heavy floors). */
+export function maxHeatUpHours(type: HeatingType): number | null {
+  const p = heatingProfile(type);
+  return p.quick ? p.seed.heatUpHours * QUICK_HEAT_UP_CAP : null;
 }
 
 /**

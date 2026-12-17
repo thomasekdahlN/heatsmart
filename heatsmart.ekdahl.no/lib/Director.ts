@@ -16,6 +16,7 @@ import { discover } from './director/discovery';
 import { CsvFile, ExportService } from './director/exports';
 import { HeaterController } from './director/heaters';
 import { DeviceReconciler } from './director/reconcile';
+import { roomPowerApplies } from './director/roomPower';
 import { Notifier, Problem } from './notify';
 import { PresenceTracker } from './director/presence';
 import { RoomManager, SavedZone } from './director/rooms';
@@ -712,6 +713,11 @@ export class Director {
       for (const c of z.contacts) wanted.push({ deviceId: c.deviceId, capabilityId: 'alarm_contact' });
       for (const m of z.motionDeviceIds) wanted.push({ deviceId: m, capabilityId: 'alarm_motion' });
       if (z.tempSensorId) wanted.push({ deviceId: z.tempSensorId, capabilityId: 'measure_temperature' });
+      // a room's heating power is read every round; without a subscription it would only be as fresh as the 5-minute refresh
+      if (roomPowerApplies(z)) {
+        if (z.powerDeviceId) for (const c of ['measure_power', 'meter_power']) wanted.push({ deviceId: z.powerDeviceId, capabilityId: c });
+        for (const t of z.thermostats) wanted.push({ deviceId: t.deviceId, capabilityId: 'measure_power' });
+      }
     }
     for (const p of this.config.persons) if (p.source.type === 'device') wanted.push({ deviceId: p.source.id, capabilityId: 'presence' });
     if (this.config.climate.outdoorDeviceId) wanted.push({ deviceId: this.config.climate.outdoorDeviceId, capabilityId: 'measure_temperature' });
@@ -725,7 +731,7 @@ export class Director {
   }
 
   private onCapability(deviceId: string, capabilityId: string, value: unknown): void {
-    if (capabilityId === 'measure_power') return; // the capacity guard polls the cache
+    if (capabilityId === 'measure_power' || capabilityId === 'meter_power') return; // the capacity guard and the rooms read the cache
     if (this.rooms.onDeviceEvent(deviceId, capabilityId, value)) return; // set by hand: the room has asked for a round itself
     this.requestTick(capabilityId === 'alarm_contact' ? 500 : 1500);
   }

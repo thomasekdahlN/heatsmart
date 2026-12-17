@@ -139,6 +139,33 @@ describe('room model and preheat lead', () => {
     expect(preheatLeadMs(z, 5, 24, -20, weak)).toBeLessThanOrEqual(48 * H * 1.1 + 15 * 60000);
   });
 
+  it('a quick heating type is never planned slower than 3 × its starting warm-up (Ole, 2026-12: 6 h for a heat pump room)', () => {
+    const pump = defaultZone('p', 'TV-Stue', 'airToAir'); // starting value 0.5 h per 2 °C, so at most 1.5 h
+    // learned about six times slower than the starting values: +3 °C at -1 °C outside said 5.5 h
+    const slow = zoneThermal(pump, { k: 0.02, H: 0.62 });
+    expect(slow.heatUpHours).toBeCloseTo(1.5, 2);
+    expect(slow.capped).toEqual({ saidHours: expect.any(Number), capHours: 1.5 });
+    expect(slow.capped!.saidHours!).toBeGreaterThan(3);
+    expect(preheatModelHours(pump, 18, 21, -1, slow)).toBeLessThan(2.5);
+    // a learned model that says it never gets there is held too
+    const never = zoneThermal(pump, { k: 0.05, H: 0.9 });
+    expect(never.heatUpHours).toBeCloseTo(1.5, 2);
+    expect(never.capped!.saidHours).toBeNull();
+    // what earlier preheats took is held as well: model × factor never passes the ceiling
+    const withFactor = zoneThermal(pump, { k: 0.02, H: 3 }, 2.5);
+    expect(withFactor.heatUpHours * (withFactor.factor ?? 1)).toBeLessThanOrEqual(1.5 + 1e-6);
+    expect(withFactor.capped).toBeDefined();
+    // inside the ceiling nothing changes, and nothing is shown
+    const ok = zoneThermal(pump, { k: 0.02, H: 2 });
+    expect(ok.capped).toBeUndefined();
+    expect(ok.H).toBe(2);
+    // a panel heater: 0.6 h, so at most 1.8 h; a water floor has no ceiling
+    expect(zoneThermal(defaultZone('a', 'a', 'panel'), { k: 0.02, H: 0.5 }).heatUpHours).toBeCloseTo(1.8, 2);
+    const floor = zoneThermal(defaultZone('f', 'f', 'hydronic'), { k: 0.02, H: 0.5 });
+    expect(floor.capped).toBeUndefined();
+    expect(floor.heatUpHours).toBeGreaterThan(5);
+  });
+
   it('the preset model reproduces its own heat-up hours (18 → 20 °C at 0 °C outside)', () => {
     const z = defaultZone('z', 'z', 'hydronic'); // 5 h per 2 °C
     const lead = preheatLeadMs(z, 18, 20, 0);

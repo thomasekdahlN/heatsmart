@@ -335,4 +335,32 @@ describe('the sun forecast with snow, and its history for learning', () => {
     });
     expect(asked).toBeGreaterThan(0);
   });
+
+  it('a heat pump that turns itself down is learned from its power, not taken for full heat whenever the room is below its temperature', () => {
+    // an air-to-air heat pump (H 2 at its full 1000 W, k 0.03) that slows down as the room nears its temperature and says nothing to
+    // Homey about it; outdoors 0 °C, a day/night table
+    const simulate = (withPower: boolean): Row[] => {
+      const rows: Row[] = [];
+      let T = 19;
+      for (let m = 0; m < 35 * 1440; m += 10) {
+        const hour = (m / 60) % 24;
+        const want = hour >= 6 && hour < 22 ? 21 : 18;
+        const gap = want - T;
+        const share = gap > -0.2 ? Math.min(1, Math.max(0.15, (gap + 0.2) / 1.5)) : 0;
+        rows.push([m, Math.round(T * 10), want * 2, 0, 3, null, withPower ? Math.round(share * 1000) : null]);
+        T += (2 * share - 0.03 * T) * (10 / 60);
+      }
+      return rows;
+    };
+    const prior = seedModel('airToAir');
+    const guessed = fitModel(simulate(false), prior, 35 * 1440);
+    const measured = fitModel(simulate(true), prior, 35 * 1440);
+    expect(guessed.fullPowerW).toBeNull();
+    expect(measured.fullPowerW).toBeGreaterThan(800);
+    expect(measured.fullPowerW).toBeLessThanOrEqual(1000);
+    // from its power the room is about as quick as it is; guessing "on" makes it look much slower
+    expect(measured.H).toBeGreaterThan(1.6);
+    expect(measured.H).toBeLessThan(2.6);
+    expect(guessed.H).toBeLessThan(measured.H * 0.8);
+  });
 });

@@ -1,6 +1,6 @@
 import { coastHoursFromK, heatGainFromHeatUpHours, heatUpHoursFrom, hoursToReach, hoursToReachWithSun, kFromCoastHours, RoomModel, SolarFn } from '../learning/model';
 import { HeatingType, ZoneConfig } from '../types';
-import { heatingProfile, Seed } from '../heatingTypes';
+import { heatingProfile, maxHeatUpHours, Seed } from '../heatingTypes';
 
 /** Hours to gain and to lose 2 °C for this kind of heating, until the room has been learned. */
 export function thermalSeed(heatingType: HeatingType): Seed {
@@ -18,6 +18,11 @@ export interface ThermalParams extends Seed {
    * again). Learned from every preheat (see LearningService.recordPreheat); missing = 1.
    */
   factor?: number;
+  /**
+   * set when a quick heating type's warm-up was held at its ceiling (see maxHeatUpHours): what the room's own model and
+   * preheats said (hours per 2 °C, null = it would never get there) and the ceiling used instead
+   */
+  capped?: { saidHours: number | null; capHours: number };
 }
 
 /**
@@ -56,8 +61,20 @@ export function seedModel(heatingType: HeatingType): RoomModel {
 export function zoneThermal(zone: ZoneConfig, learned?: LearnedThermal | null, factor = 1): ThermalParams {
   const seed = seedModel(zone.heatingType);
   const k = learned?.k ?? seed.k;
-  const H = learned?.H ?? seed.H;
-  return { k, H, S: learned?.S ?? 0, coastHours: coastHoursFromK(k), heatUpHours: heatUpHoursFrom({ k, H }) ?? 24, factor };
+  let H = learned?.H ?? seed.H;
+  let capped: ThermalParams['capped'];
+  // a quick heating type is never planned slower than its ceiling: the model's warm-up, and that times what the room's
+  // preheats have taken, are both held at it (the graphs and every preheat then use the same, held model)
+  const cap = maxHeatUpHours(zone.heatingType);
+  if (cap !== null) {
+    const own = heatUpHoursFrom({ k, H });
+    const said = own === null ? null : own * factor;
+    if (own === null || own > cap) H = heatGainFromHeatUpHours(cap, k);
+    const held = heatUpHoursFrom({ k, H }) ?? cap;
+    if (held * factor > cap + 1e-6) factor = cap / held;
+    if (said === null || said > cap + 1e-6) capped = { saidHours: said === null ? null : Math.round(said * 10) / 10, capHours: Math.round(cap * 100) / 100 };
+  }
+  return { k, H, S: learned?.S ?? 0, coastHours: coastHoursFromK(k), heatUpHours: heatUpHoursFrom({ k, H }) ?? 24, factor, ...(capped ? { capped } : {}) };
 }
 
 /**

@@ -20,7 +20,7 @@ export interface ZoneSnapshot {
   warnings: string[];
   roomTemp: number | null;
   thermostats: Array<{ deviceId: string; name: string; target: number | null; available: boolean }>;
-  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'learned' | 'preset'; coast: 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; S: number; sunSegments: number; presetK: number; presetH: number; usable: boolean; spanDays: number; needDays: number; preheatFactor: number; preheatRuns: number; checkFailed: boolean } | null;
+  learned: { heatUpHours: number; coastHours: number; source: { heatUp: 'learned' | 'preset'; coast: 'learned' | 'preset' }; idleSegments: number; heatSegments: number; k: number; H: number; S: number; sunSegments: number; presetK: number; presetH: number; usable: boolean; spanDays: number; needDays: number; preheatFactor: number; preheatRuns: number; checkFailed: boolean; capped: { saidHours: number | null; capHours: number } | null; power?: { source: 'meter' | 'thermostat'; nowW: number | null; fullW: number | null } | null } | null;
 }
 
 export interface HouseSnapshot {

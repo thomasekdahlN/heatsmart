@@ -13,13 +13,14 @@ describe('Samples: the month of 5-minute samples in typed columns', () => {
     [29_000_005, 214, 42, null, 0, null],
     [29_000_010, -12, 10, 301, 3, 0],
     [29_000_015, 200, 43, 0, 2], // an old sample without sun
+    [29_000_020, 201, 43, 0, 1, 0, 840], // with the power of the room's heating
   ];
 
   it('keeps every value, null included, and grows past its first size', () => {
     const s = new Samples(2);
     for (const r of rows) s.push(r);
-    expect(s.length).toBe(4);
-    expect(rowsOf(s)).toEqual(rows.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5] ?? null]));
+    expect(s.length).toBe(5);
+    expect(rowsOf(s)).toEqual(rows.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5] ?? null, r[6] ?? null]));
   });
 
   it('is saved as base64 columns and read back the same', () => {
@@ -29,9 +30,21 @@ describe('Samples: the month of 5-minute samples in typed columns', () => {
     expect(rowsOf(back!)).toEqual(rowsOf(s));
   });
 
+  it('reads data saved before there was a power column, and leaves the column out when no sample has power', () => {
+    const old = Samples.from(rows.slice(0, 4));
+    const saved = old.toSaved()!;
+    expect(saved.power).toBeUndefined();
+    const back = Samples.fromSaved(JSON.parse(JSON.stringify(saved)))!;
+    expect(back.power(0)).toBeNull();
+    back.push([29_000_020, 201, 43, 0, 1, 0, 840]);
+    expect(back.power(4)).toBe(840);
+    expect(back.toSaved()!.power).toBeDefined();
+  });
+
   it('refuses columns that do not fit together, so the caller falls back', () => {
     const saved = Samples.from(rows).toSaved()!;
-    expect(Samples.fromSaved({ ...saved, n: 5 })).toBeNull();
+    expect(Samples.fromSaved({ ...saved, n: 6 })).toBeNull();
+    expect(Samples.fromSaved({ ...saved, power: 'AAAA' })).toBeNull();
     expect(Samples.fromSaved({ ...saved, sun: 'AAAA' })).toBeNull();
     expect(Samples.fromSaved(null)).toBeNull();
     expect(Samples.fromSaved({ n: 'x' })).toBeNull();
@@ -41,10 +54,11 @@ describe('Samples: the month of 5-minute samples in typed columns', () => {
     const s = Samples.from(rows);
     expect(s.countBefore(29_000_010)).toBe(2);
     expect(s.dropFirst(2)).toEqual(rowsOf(Samples.from(rows.slice(0, 2))));
-    expect(s.length).toBe(2);
+    expect(s.length).toBe(3);
     expect(s.minute(0)).toBe(29_000_010);
-    s.push([29_000_020, 210, 42, 10, 1, 5]);
-    expect(rowsOf(s).map((r) => r[0])).toEqual([29_000_010, 29_000_015, 29_000_020]);
+    expect(s.power(2)).toBe(840); // the power column moves along with the rest
+    s.push([29_000_025, 210, 42, 10, 1, 5]);
+    expect(rowsOf(s).map((r) => r[0])).toEqual([29_000_010, 29_000_015, 29_000_020, 29_000_025]);
   });
 
   it('skips what is not a sample in an old file', () => {
@@ -139,6 +153,6 @@ describe('Learning data on file', () => {
       svc.sample('z', { roomTemp: 20, target: 21, outdoor: -3, heating: true, sun: 100 });
     }
     svc.saveIfDue(true);
-    expect(saved.length).toBeLessThan(170_000); // the arrays were about 290 kB
+    expect(saved.length).toBeLessThan(170_000); // the arrays were about 290 kB; a room without a meter saves no power column
   });
 });

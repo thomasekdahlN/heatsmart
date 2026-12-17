@@ -48,6 +48,8 @@ export function discover(gw: DeviceGateway, configuredZoneIds: ReadonlySet<strin
     presenceDevices: devices.filter((d) => typeof d.values.presence === 'boolean').map(brief),
     switches: devices.filter((d) => d.capabilities.includes('onoff') && d.class !== 'light' && !isThermostatCandidate(d.class, d.capabilities)).map(brief),
     powerDevices: devices.filter((d) => d.capabilities.includes('measure_power') && d.class !== 'evcharger').map(brief),
+    // a meter of a room's heating may only count kWh (many heat pump apps)
+    energyDevices: devices.filter((d) => (d.capabilities.includes('measure_power') || d.capabilities.includes('meter_power')) && d.class !== 'evcharger').map(brief),
     outdoorCandidates: devices.filter((d) => d.capabilities.includes('measure_temperature') && !isThermostatCandidate(d.class, d.capabilities)).map(brief),
   };
 }

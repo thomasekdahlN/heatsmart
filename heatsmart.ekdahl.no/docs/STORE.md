@@ -12,7 +12,7 @@
 
 **What makes it different**
 
-- **Warm at the hour you set, because it learns.** A thermal model per room, fitted continuously from indoor, outdoor and wanted temperature, decides when heating must start. The hour in the table is when the room must *be* warm. A graph per room shows the model against reality.
+- **Warm at the hour you set, because it learns.** A thermal model per room, fitted continuously from indoor, outdoor and wanted temperature, decides when heating must start. The hour in the table is when the room must *be* warm. A graph per room shows the model against reality. Quick heating types (panel, air-to-air, thin cables, stove) are never planned slower than 3 × their starting warm-up.
 - **It shows its working.** Each room's temperature is a sum (plan, weather, price, power limit, result) under "Why this temperature?", and the Log says why every change was made.
 - **Capacity tariff guard (kapasitetsledd) with a fixed, fair order.** Rooms nobody is in, then the hot water tank, then rooms by how long they keep their heat (a water floor in concrete first); restored in the opposite order.
 - **Hot water is protected.** The tank is never off longer than a configurable limit (default 4 hours) and stays on at least as long as it was off. Every switch off and on is explained and logged with the house's power.

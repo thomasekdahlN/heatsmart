@@ -21,6 +21,7 @@ import { SolarService } from '../solar/SolarService';
 import { facingDegrees } from '../solar/sun';
 import { dateKey, formatWhen, localParts } from '../time';
 import { Config, Decision, HouseState, Lang, OverrideMode, OverrideTarget, PersonState, PreheatHold, Reason, ZoneConfig, ZoneModeChoice } from '../types';
+import { RoomPower } from './roomPower';
 import { motionStuckSince } from './sensors';
 import { DirectorEvent, ZoneSnapshot } from './snapshots';
 
@@ -76,6 +77,9 @@ interface PreheatRun {
   maxAt: number;
 }
 
+/** A room whose meter shows at least this much is heating (a heat pump on standby or only running its fan draws less). */
+const METER_HEATING_W = 50;
+
 /** A room that has not got any warmer for this long at the end of a late preheat has stalled short of its aim (a thermostat that
  * measures more than the room sensor, a heater that cannot do more): that is not a slow room and is not counted. */
 const PREHEAT_STALL_MS = HOUR;
@@ -123,6 +127,7 @@ function round1(n: number): number {
  */
 export class RoomManager {
   private readonly writer: SetpointWriter;
+  private readonly power: RoomPower;
   private zoneRt = new Map<string, ZoneRuntime>();
   private snapshots = new Map<string, ZoneSnapshot>();
   private lastKey = new Map<string, string>();
@@ -138,6 +143,7 @@ export class RoomManager {
 
   constructor(private readonly d: RoomDeps) {
     this.writer = new SetpointWriter(d.gateway, d.runtime.actuator, d.log, () => d.now(), (e) => this.logWrite(e));
+    this.power = new RoomPower(d.gateway);
   }
 
   /**
@@ -317,6 +323,7 @@ export class RoomManager {
       this.lastLoggedTarget.delete(id);
       this.lastLoggedDecision.delete(id);
       this.lastDecision.delete(id);
+      this.power.forget(id);
     }
   }
 
@@ -519,7 +526,10 @@ export class RoomManager {
       if (kind) this.problems.push({ key: `${zone.id}|${w.code}|${String(w.params?.name ?? w.params?.names ?? '')}`, kind, text: `${zone.name}: ${renderReason(lang, w)}` });
     }
 
-    const heatingNow = this.zoneHeating(usable.map((x) => x.dev!));
+    // a meter of the room's heating tells whether it heats better than a thermostat can (a heat pump says nothing about it)
+    const powerSource = this.power.source(zone);
+    const powerNow = this.power.add(zone, now);
+    const heatingNow = powerSource === 'meter' && powerNow !== null ? powerNow >= METER_HEATING_W : this.zoneHeating(usable.map((x) => x.dev!));
     const exercise = this.exerciseOf(zone, rt, now, roomTemp, heatingNow, usable.length > 0, rt.window.active || dropActive);
 
     const decision = evaluateZone({
@@ -560,7 +570,7 @@ export class RoomManager {
     if (priceLevel === 'expensive' && rt.coastSince === null && decision.reasons.some((r) => r.code === 'price.expensive')) rt.coastSince = now;
 
     this.d.learning.setRetentionDays(this.d.getConfig().learningDays);
-    this.d.learning.sample(zone.id, {
+    const sampled = this.d.learning.sample(zone.id, {
       roomTemp,
       target: decision.target,
       outdoor: outdoor.stale ? null : outdoor.temp,
@@ -568,7 +578,9 @@ export class RoomManager {
       // a valve exercise is not the room heating: the learning does not count its few minutes
       excluded: rt.window.active || dropActive || !!rt.exercise,
       sun: sunNowKw === null ? null : sunNowKw * 1000,
+      powerW: this.power.peek(zone.id),
     });
+    if (sampled) this.power.take(zone.id);
 
     const key = `${decision.state}|${decision.target}`;
     const changed = this.lastKey.get(zone.id) !== key;
@@ -655,6 +667,8 @@ export class RoomManager {
         preheatFactor: Math.round((thermal.factor ?? 1) * 100) / 100,
         preheatRuns: (() => { const p = this.d.learning.preheatRecord(zone.id); return p && p.basis === (learned ? 'learned' : 'preset') ? p.runs : 0; })(),
         checkFailed: !learned && !!info?.checkFailed,
+        capped: thermal.capped ?? null,
+        power: powerSource === null ? null : { source: powerSource, nowW: powerNow === null ? null : Math.round(powerNow), fullW: info?.fullPowerW ?? null },
       },
     };
     this.publish(zone, snapshot);
@@ -838,7 +852,9 @@ export class RoomManager {
     const factor = why.thermal.factor ?? 1;
     const leadH = leadFromModelHours(hold.modelHours ?? 0, factor) / HOUR;
     const what = hold.kind === 'arrival' ? 'the arrival' : 'the plan';
-    const model = `${basis === 'learned' ? 'learned' : 'preset'} model, ${f1(why.thermal.heatUpHours)} h per 2 °C`;
+    const cap = why.thermal.capped;
+    const held = cap ? ` (held at the ceiling for ${zone.heatingType}: ${f1(cap.capHours)} h; the room's own data said ${cap.saidHours === null ? 'it never gets there' : `${f1(cap.saidHours)} h`})` : '';
+    const model = `${basis === 'learned' ? 'learned' : 'preset'} model, ${f1(why.thermal.heatUpHours)} h per 2 °C${held}`;
     return (
       `[preheat] ${zone.name}: starts for ${what} at ${formatWhen(hold.until, this.d.now(), tz)} (${f1(hold.wanted)} °C, aim ${f1(hold.aim ?? hold.wanted)} °C)` +
       ` from ${f1(hold.fromTemp ?? NaN)} °C, outdoor ${why.outdoor === null ? 'unknown (5 °C assumed)' : `${f1(why.outdoor)} °C`}:` +
@@ -892,7 +908,9 @@ export class RoomManager {
   private estimateKw(zone: ZoneConfig): number {
     const gw = this.d.gateway;
     const devs = zone.thermostats.filter((t) => t.enabled).map((t) => gw.getDevice(t.deviceId)).filter((d): d is DeviceInfo => !!d && d.available);
-    const measuredW = devs.reduce((s, d) => s + (typeof d.values.measure_power === 'number' ? (d.values.measure_power as number) : 0), 0);
+    // the room's own meter, else thermostats that measure their own power
+    const metered = this.power.source(zone) === 'meter' ? this.power.read(zone, this.d.now()) : null;
+    const measuredW = metered ?? devs.reduce((s, d) => s + (typeof d.values.measure_power === 'number' ? (d.values.measure_power as number) : 0), 0);
     if (measuredW > 50) return measuredW / 1000;
     const nominal = zone.shed.nominalKw;
     const idle = this.zoneHeating(devs) === false;

@@ -165,6 +165,11 @@ export interface ZoneConfig {
   contacts: ContactRef[];
   motionDeviceIds: string[];
   tempSensorId: string | null;
+  /**
+   * a meter of the room's heating (a heat pump's own power, or a meter on its circuit; measure_power or meter_power), for electric
+   * rooms and air-to-air heat pumps; null = thermostats that measure their own power, if any
+   */
+  powerDeviceId: string | null;
   /** the compass direction the room's windows face; 'none' = not chosen (the sun is then left out) */
   facing: Facing;
   rule: PresenceRule;
