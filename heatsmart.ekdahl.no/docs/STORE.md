@@ -10,7 +10,7 @@
 **Store text:** `README.txt` (en), `README.no.txt` (no) and `README.nl.txt` (nl): two short paragraphs of plain text, as the App Store guidelines (1.3) ask. No feature list, no technical detail, no URLs. The long description (what makes the app different, the guide, the privacy and permission notes below) is kept in this file, in `README.md` (git) and in the Help tab. If a Homey Community topic is created for the app, link it with `community` in `.homeycompose/app.json`.
 **Not published with the app:** `.homeyignore` leaves out the Markdown READMEs, `docs/`, `design/`, `scripts/`, `test/` and the tool configuration.
 
-**What makes the first version different**
+**What makes it different**
 
 - **Warm at the hour you set, because it learns.** A thermal model per room, fitted continuously from indoor, outdoor and wanted temperature, decides when heating must start. The hour in the table is when the room must *be* warm. A graph per room shows the model against reality.
 - **It shows its working.** Each room's temperature is a sum (plan, weather, price, power limit, result) under "Why this temperature?", and the Log says why every change was made.
@@ -20,8 +20,10 @@
 - **Uses the sun.** A direction per room (compass point) lets the room model learn how much sunshine warms it; an hourly sun forecast then shortens preheating and eases the heat when the sun will do the work. Fetched at most every 6 hours; if it is down the app runs without it and tells the user.
 - **Spot price aware.** Stores heat in rooms with heavy floors when power is cheap and coasts when it is expensive.
 - **Open windows with or without a sensor**, judged against the room's own learned cooling.
-- **Follows Homey.** New thermostats and sensors in a room are added automatically; removed devices disappear.
-- **Stays out of the way.** Only the wanted temperature is set; manual changes win for a limited time; a room can be taken out at any time and gets its original setting back.
+- **Follows Homey.** New thermostats and sensors in a room are added automatically, a new thermostat in an uncontrolled zone makes it a room, and a room whose thermostat is swapped keeps its settings and learning; removed devices disappear.
+- **Looks after water-heated floors and radiators.** Warns when a valve looks stuck, and opens valves that have not moved for a week (summer), logged with why.
+- **Holiday holds one fixed temperature**, whatever the weather, price, sun, power guard, windows or a turned thermostat; a given arrival date warms the house in time.
+- **Stays out of the way.** Only the wanted temperature is set; manual changes win for a limited time (a value outside the room's limits after a device restart is not taken for one); a room can be taken out at any time and gets its original setting back.
 
 ## Why `homey:manager:geolocation` is required
 

@@ -670,10 +670,10 @@ function viewRooms() {
   // sorted for display only: the index stays the room's place in the config, which the fields are bound to
   const indexed = cfg.zones.map((z, i) => [z, i]).sort(byName);
   // a room open: its own page (or one of its sections); otherwise the list of rooms
-  const open = S.openRoom && indexed.find(([z]) => z.id === S.openRoom && z.thermostats.length > 0 && z.enabled);
+  const open = S.openRoom && indexed.find(([z]) => z.id === S.openRoom && z.enabled);
   if (open) return S.roomSection ? roomSectionPage(open[0], open[1], S.roomSection) : roomPage(open[0], open[1]);
   S.openRoom = null; S.roomSection = null;
-  html += roomList(indexed); // never a room without a thermostat
+  html += roomList(indexed); // a room that has lost its thermostat is shown too: it waits for a new one
   const off = indexed.filter(([z]) => z.thermostats.length > 0 && !z.enabled);
   const free = zoneOptions().filter((d) => !cfg.zones.some((z) => z.id === d.id)).sort(byName);
   html += `<h2>${esc(T('ui.addRoom'))}</h2>`;
@@ -790,7 +790,7 @@ const backBar = (label, title) => `<div class="backbar"><div class="back" role="
 
 /** The list of rooms: one row per room with its state; a tap opens the room's own page. */
 function roomList(indexed) {
-  const rows = indexed.filter(([z]) => z.thermostats.length > 0 && z.enabled).map(([z]) => navRow(`data-act="openRoom" data-id="${esc(z.id)}"`, esc(z.name), ''));
+  const rows = indexed.filter(([z]) => z.enabled).map(([z]) => navRow(`data-act="openRoom" data-id="${esc(z.id)}"`, esc(z.name), ''));
   return rows.length ? `<div class="card navlist">${rows.join('')}</div>` : '';
 }
 
@@ -1068,7 +1068,45 @@ function adoptServerDevices(server) {
 }
 function syncRoom(z) { if (!z) return; const d = S.disc.zones.find((x) => x.id === z.id); if (!d) return; for (const t of d.thermostats) if (!z.thermostats.some((x) => x.deviceId === t.id)) z.thermostats.push({ deviceId: t.id, enabled: true }); }
 
-function download(name, content, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+// A file the page makes itself (log, history, settings). The Homey app and my.homey.app do not let a settings page download a
+// file, so the button would do nothing: the content is shown in a window instead, with Copy, Share (where the device can share
+// a file, e.g. an iPhone) and Download (which works in a normal browser).
+const EXPORT = { name: '', content: '', type: '' };
+const EXPORT_SHOWN = 200000; // characters shown in the window; Copy, Share and Download always take all of it
+function download(name, content, type) {
+  Object.assign(EXPORT, { name, content, type });
+  $('#exporttitle').textContent = name;
+  $('#exportcopy').textContent = T('ui.export.copy');
+  $('#exportdownload').textContent = T('ui.export.download');
+  $('#exportshare').textContent = T('ui.export.share');
+  $('#exportclose').setAttribute('aria-label', T('ui.zoom.close')); $('#exportclose').title = T('ui.zoom.close');
+  $('#exportshare').hidden = !(navigator.canShare && navigator.canShare({ files: [new File([''], name, { type })] }));
+  const lines = content.split('\n').length;
+  $('#exporthint').textContent = T('ui.export.hint', { lines }) + (content.length > EXPORT_SHOWN ? ' ' + T('ui.export.cut') : '');
+  $('#exporttext').value = content.length > EXPORT_SHOWN ? content.slice(0, EXPORT_SHOWN) : content;
+  $('#export').hidden = false; document.body.style.overflow = 'hidden';
+  $('#exportcopy').focus();
+}
+function closeExport() { $('#export').hidden = true; document.body.style.overflow = ''; $('#exporttext').value = ''; EXPORT.content = ''; }
+async function copyText(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall back below */ }
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove(); return ok;
+}
+document.addEventListener('click', async (ev) => {
+  const b = ev.target && ev.target.closest && ev.target.closest('[data-export-act]'); if (!b) return;
+  const act = b.getAttribute('data-export-act');
+  if (act === 'close') return closeExport();
+  if (act === 'copy') { toast(T(await copyText(EXPORT.content) ? 'ui.export.copied' : 'ui.export.copyFailed')); return; }
+  if (act === 'share') {
+    try { await navigator.share({ files: [new File([EXPORT.content], EXPORT.name, { type: EXPORT.type })], title: EXPORT.name }); } catch (e) { if (e && e.name !== 'AbortError') toast(T('ui.export.copyFailed')); }
+    return;
+  }
+  if (act === 'download') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([EXPORT.content], { type: EXPORT.type })); a.download = EXPORT.name; document.body.appendChild(a); a.click(); a.remove(); }
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('#export').hidden) closeExport(); });
 
 function viewSetup() {
   const w = S.wiz; const steps = 5; const d = S.disc;

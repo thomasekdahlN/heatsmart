@@ -1,6 +1,6 @@
 {
   "name": "no.ekdahl.heatsmart",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "description": "HeatSmart: intelligent room-by-room heating director for Homey Pro",
   "main": "app.js",

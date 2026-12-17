@@ -53,6 +53,8 @@ interface PersistedRuntime {
   heaters: Record<string, HeaterRuntime>;
   /** window/door and motion sensors HeatSmart has already seen; null until the first look. Anything new is added to its room. */
   knownSensors: string[] | null;
+  /** thermostats HeatSmart has already seen; null until the first look. A new one in a room HeatSmart does not control yet makes it a room. */
+  knownThermostats: string[] | null;
 }
 
 export interface DirectorDeps {
@@ -149,6 +151,7 @@ export class Director {
       actuator: { originals: raw.actuator?.originals ?? {}, lastWrite: raw.actuator?.lastWrite ?? {} },
       heaters: raw.heaters ?? {},
       knownSensors: Array.isArray(raw.knownSensors) ? raw.knownSensors : null,
+      knownThermostats: Array.isArray(raw.knownThermostats) ? raw.knownThermostats : null,
     };
     this.eventLog = new EventLog(deps.store, SETTINGS_KEYS.log, () => this.now(), deps.timers);
     this.reconciler = new DeviceReconciler({
@@ -161,6 +164,7 @@ export class Director {
       onZonesDropped: (ids) => {
         this.rooms.forget(ids);
       },
+      onRoomAdded: (name) => this.eventLog.add('house', t(this.lang(), 'log.roomAdded', { zone: name })),
     });
     this.presence = new PresenceTracker({ gateway: deps.gateway, getConfig: () => this.config, getTimezone: deps.getTimezone, runtime: this.rt, emit: (e) => this.emit(e) });
     this.rooms = new RoomManager({
@@ -259,7 +263,7 @@ export class Director {
     try {
       this.reconcileDevices();
       this.reconciler.dedupeThermostats();
-      this.reconciler.pruneEmptyZones();
+      this.reconciler.pruneGoneZones();
       this.syncSubscriptions();
     } catch (err) {
       this.deps.log(`[director] start-up tidy-up failed: ${(err as Error).message}`);
@@ -334,7 +338,8 @@ export class Director {
    */
   async saveConfig(raw: unknown, base?: unknown): Promise<Config> {
     const next = sanitizeConfig(base === undefined || base === null ? raw : mergeConfig(base, raw, this.config));
-    next.zones = this.reconciler.dropOwnDevices(next.zones).filter((z) => z.thermostats.length > 0);
+    // a room that waits for a new thermostat is kept; a room the page brings in has to come with one
+    next.zones = this.reconciler.dropOwnDevices(next.zones).filter((z) => z.thermostats.length > 0 || this.config.zones.some((c) => c.id === z.id));
     const removed = this.config.zones.filter((z) => !next.zones.some((n) => n.id === z.id));
     const previousHeaters = this.config.waterHeaters;
     const previousZones = this.config.zones;

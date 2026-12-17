@@ -131,7 +131,10 @@ describe('Director', () => {
       ];
       const room = (id: string, rule: ZoneConfig['rule']): ZoneConfig => ({ ...defaultZone(id, id), thermostats: [{ deviceId: `t-${id}`, enabled: true }], rule });
       c.zones = [room('house', { type: 'house' }), room('dad', { type: 'people', personIds: ['dad'] }), room('kid', { type: 'people', personIds: ['kid'] }), room('two', { type: 'minPeople', min: 2 }), room('motion', { type: 'micro', holdMinutes: 20 })];
-      for (const z of c.zones) g.addThermostat(`t-${z.id}`, 'living', 18, 20);
+      for (const z of c.zones) {
+        g.addZone(z.id, z.id);
+        g.addThermostat(`t-${z.id}`, z.id, 18, 20);
+      }
       g.addDevice({ id: 'dev-dad', capabilities: ['presence'], values: { presence: false } });
       g.addDevice({ id: 'dev-kid', capabilities: ['presence'], values: { presence: false } });
     });
@@ -1115,18 +1118,20 @@ describe('Director', () => {
     director.stop();
   });
 
-  it('a room without any thermostat never exists: not kept, not listed, not created, not saved', async () => {
+  it('a room waiting for a thermostat is kept and shown with a warning; a new room without one is not created', async () => {
     const { director } = setup((c, g) => {
       g.addZone('floor', 'Floor');
+      g.addZone('den', 'Den');
       c.zones.push({ ...defaultZone('floor', 'Floor'), thermostats: [] });
     });
     await director.start();
-    expect(director.getConfig().zones.map((z) => z.id)).toEqual(['living']);
-    expect(director.getStatus().zones.map((z) => z.id)).toEqual(['living']);
+    expect(director.getConfig().zones.map((z) => z.id)).toEqual(['living', 'floor']);
+    expect(director.getStatus().zones.map((z) => z.id)).toEqual(['living', 'floor']);
+    expect(director.getSnapshot('floor')!.warnings.some((w) => /no thermostat/.test(w))).toBe(true);
     const cfg = JSON.parse(JSON.stringify(director.getConfig()));
-    cfg.zones.push({ ...defaultZone('floor', 'Floor'), thermostats: [] });
+    cfg.zones.push({ ...defaultZone('den', 'Den'), thermostats: [] });
     const saved = await director.saveConfig(cfg);
-    expect(saved.zones.map((z) => z.id)).toEqual(['living']);
+    expect(saved.zones.map((z) => z.id)).toEqual(['living', 'floor']);
     director.stop();
   });
 

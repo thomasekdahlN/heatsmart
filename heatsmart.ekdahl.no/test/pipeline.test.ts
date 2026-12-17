@@ -125,7 +125,12 @@ describe('pipeline: window', () => {
     expect(evaluateZone(ctx({ windowActive: true }, { windowSetpoint: 15 })).target).toBe(15);
   });
   it('window never raises the target', () => {
-    expect(evaluateZone(ctx({ windowActive: true, house: { mode: 'holiday', since: 1, source: 'persons' } }, { minTemp: 10 })).target).toBe(12);
+    const d = evaluateZone(ctx({ windowActive: true }, { windowSetpoint: 25 }));
+    expect(d.target).toBeLessThan(25);
+  });
+  it('an open window does not move a room on Holiday: it stays at the Holiday temperature', () => {
+    const d = evaluateZone(ctx({ windowActive: true, house: { mode: 'holiday', since: 1, source: 'persons' } }, { minTemp: 10 }));
+    expect(d).toMatchObject({ state: 'holiday', target: 16 });
   });
 });
 
@@ -586,11 +591,17 @@ describe('pipeline: the three away levels', () => {
       expect(evaluateZone(ctx({ house: level('holiday') }, deep)).target).toBe(16);
     });
 
-    it('preheats for the arrival from any level', () => {
+    it('preheats a room set to the person for the arrival in the weekly plan from any level, Holiday too', () => {
       const arrival = at(2026, 1, 14, 14, 0);
-      const d = evaluateZone(ctx({ house: level('holiday'), persons: [person('kid', 'holiday')], nextArrivals: { kid: arrival }, roomTemp: 17 }));
+      const d = evaluateZone(ctx({ house: level('holiday'), persons: [person('kid', 'holiday')], nextArrivals: { kid: arrival }, roomTemp: 17 }, { rule: { type: 'people', personIds: ['kid'] } }));
       expect(d.state).toBe('preheat');
       expect(d.target).toBe(21);
+      // a room that follows the house stays at its Holiday temperature: the weekly plan does not warm it on Holiday
+      const house = evaluateZone(ctx({ house: level('holiday'), persons: [person('kid', 'holiday')], nextArrivals: { kid: arrival }, roomTemp: 17 }));
+      expect(house.state).toBe('holiday');
+      expect(house.target).toBe(16);
+      // but from Trip it does
+      expect(evaluateZone(ctx({ house: level('trip'), persons: [person('kid', 'trip')], nextArrivals: { kid: arrival }, roomTemp: 17 })).state).toBe('preheat');
     });
   });
 });
@@ -673,5 +684,36 @@ describe("pipeline: another day's calendar for one date", () => {
 
   it('Away is taken off the chosen calendar', () => {
     expect(evaluateZone(ctx({ dayCalendars: wednesday, house: { mode: 'away', since: 1, source: 'persons' }, nextArrivals: {}, arrivalOverride: at(2026, 1, 20, 12) }, { setpoints })).target).toBe(21);
+  });
+});
+
+describe('Holiday holds one fixed temperature', () => {
+  it('whatever the weather, price, sun, power guard or the weekly plans say; only an arrival that is given warms the room', async () => {
+    const { evaluateZone: ev } = await import('../lib/engine/pipeline');
+    const { ctx: c, person: p } = await import('./helpers/ctx');
+    const now = Date.parse('2026-12-17T13:00:00Z');
+    const since = now - 3 * 86400000;
+    const holidayCtx = (over: Parameters<typeof c>[0] = {}) =>
+      c({ now, house: { mode: 'holiday', since, source: 'persons' }, persons: [p('p', 'holiday', since)], roomTemp: 16, outdoor: { temp: -15, avg7: -15, stale: false }, ...over });
+    const fixed = ev(holidayCtx()).target;
+    expect(fixed).toBe(c().zone.setpoints.holiday);
+    // the weekly plan says somebody is home in an hour: not on Holiday
+    expect(ev(holidayCtx({ nextArrivals: { p: now + 3600000 } })).target).toBe(fixed);
+    // mild weather, cheap and dear power, sun, the power guard
+    expect(ev(holidayCtx({ outdoor: { temp: 12, avg7: 12, stale: false } })).target).toBe(fixed);
+    expect(ev(holidayCtx({ price: { level: 'cheap', nokPerKwh: 0.1, coastMinutes: 0, maxOverheatC: 2, coastDropC: 1 } })).target).toBe(fixed);
+    expect(ev(holidayCtx({ price: { level: 'expensive', nokPerKwh: 5, coastMinutes: 0, maxOverheatC: 2, coastDropC: 1 } })).target).toBe(fixed);
+    expect(ev(holidayCtx({ solarKw: () => 0.8, thermal: { ...c().thermal!, S: 4 } })).target).toBe(fixed);
+    expect(ev(holidayCtx({ shed: { dropC: 3, projectedKw: 12, limitKw: 10 } })).target).toBe(fixed);
+    // an open window and a temperature set by hand do not move it either
+    expect(ev(holidayCtx({ windowActive: true, windowSince: now - 600000 })).target).toBe(fixed);
+    expect(ev(holidayCtx({ windowActive: true, windowSince: now - 600000 })).state).toBe('holiday');
+    expect(ev(holidayCtx({ manualTarget: { target: 25, until: now + 3600000 } })).target).toBe(fixed);
+    // the valve exercise follows its own rules, on Holiday too (a summer holiday is when a valve stands still longest)
+    expect(ev(holidayCtx({ valveExercise: { target: 28, until: now + 15 * 60000, days: 9 } })).target).toBe(28);
+    // an arrival date that has been given does warm the room for it
+    const arriving = ev(holidayCtx({ arrivalOverride: now + 3600000 }));
+    expect(arriving.state).toBe('preheat');
+    expect(arriving.target).toBeGreaterThan(fixed);
   });
 });

@@ -130,9 +130,13 @@ function resolveZoneMode(ctx: EvalContext): { mode: Mode; reasons: Reason[] } {
   return fallback();
 }
 
-function relevantArrival(ctx: EvalContext): number | null {
+function relevantArrival(ctx: EvalContext, onHoliday = false): number | null {
   if (ctx.arrivalOverride !== null && ctx.arrivalOverride > ctx.now) return ctx.arrivalOverride;
   const rule = ctx.zone.rule;
+  // Holiday is one fixed temperature. A room that follows the house is not warmed by somebody's weekly plan then (on a family
+  // holiday the plan of a child who lives at two homes says nothing); only an arrival that has been given warms it. A room
+  // set to its own people still is: the child's own room is warm when the child comes back after a week away.
+  if (onHoliday && rule.type !== 'people') return null;
   let ids: string[];
   if (rule.type === 'house') ids = ctx.persons.filter((p) => p.countsForHouse).map((p) => p.id);
   else if (rule.type === 'people') ids = rule.personIds;
@@ -276,7 +280,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // 3. preheat
   let hold: PreheatHold | null = null;
   if (!chipActive && zoneMode !== 'home') {
-    const arrival = relevantArrival(ctx);
+    const arrival = relevantArrival(ctx, zoneMode === 'holiday');
     if (arrival !== null) {
       const homeTarget = sp('home', arrival); // the table that applies on the arrival day
       const current = ctx.roomTemp ?? target;
@@ -391,8 +395,8 @@ export function evaluateZone(ctx: EvalContext): Decision {
     }
   }
 
-  // 6. window (not for always on)
-  if (ctx.windowActive && !always) {
+  // 6. window (not for Always on, and not on Holiday: Holiday is the Holiday temperature all the time)
+  if (ctx.windowActive && !always && !holiday) {
     const dropParams: Record<string, number> = ctx.windowKind === 'drop' && ctx.windowDrop ? { drop: ctx.windowDrop.dropC, min: ctx.windowDrop.minutes } : {};
     const ws = zone.windowSetpoint ?? ctx.config.windows.setpoint;
     if (target > ws) {
@@ -407,7 +411,7 @@ export function evaluateZone(ctx: EvalContext): Decision {
   // 6b. capacity shed: bounded drop to stay under the monthly limit (never for an open window, Holiday, boost, Always on or a
   // temperature set by hand, which wins over it anyway)
   const unshedTarget = target;
-  const manualActive = !!ctx.manualTarget && ctx.manualTarget.until > now;
+  const manualActive = !!ctx.manualTarget && ctx.manualTarget.until > now && !holiday;
   const shedExempt = state === 'window' || state === 'holiday' || boost || always || manualActive;
   if (ctx.shed && !shedExempt) {
     const lowered = Math.max(zone.minTemp, target - ctx.shed.dropC);
@@ -420,8 +424,8 @@ export function evaluateZone(ctx: EvalContext): Decision {
     }
   }
 
-  // 7. manual target beats everything but the clamp
-  if (ctx.manualTarget && ctx.manualTarget.until > now) {
+  // 7. manual target beats everything but the clamp; not on Holiday, which holds the Holiday temperature whatever is turned
+  if (ctx.manualTarget && ctx.manualTarget.until > now && !holiday) {
     target = ctx.manualTarget.target;
     steps.push({ kind: 'set', value: r1(target), code: 'manual' });
     state = 'manual';
@@ -442,7 +446,8 @@ export function evaluateZone(ctx: EvalContext): Decision {
   }
 
   // 9. valve exercise: a water-heated room whose heat has not been on for days gets its valve opened for a few minutes, above
-  // the room maximum on purpose (the room does not get there in 15 minutes); never against an open window or a hand-set value
+  // the room maximum on purpose (the room does not get there in 15 minutes); never against an open window or a hand-set value.
+  // It runs on Holiday too: a summer holiday is when a valve stands still longest
   const ex = ctx.valveExercise;
   if (ex && ex.until > now && state !== 'window' && state !== 'manual' && target < ex.target) {
     target = ex.target;

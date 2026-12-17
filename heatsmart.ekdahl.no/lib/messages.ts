@@ -17,6 +17,11 @@ export const RUNTIME_MESSAGES: Messages = {
   'state.auto': { en: 'Auto', no: 'Auto', nl: 'Auto' },
 
   'day.today': { en: 'Today', no: 'I dag', nl: 'Vandaag' },
+  'log.roomAdded': {
+    en: '{zone}: a new thermostat was placed in this room in Homey, so HeatSmart now controls it, with the usual calendar. Check its settings under Rooms',
+    no: '{zone}: en ny termostat ble lagt i dette rommet i Homey, så HeatSmart styrer det nå, med den vanlige kalenderen. Sjekk innstillingene under Rom',
+    nl: '{zone}: er is in Homey een nieuwe thermostaat in deze kamer gezet, dus HeatSmart stuurt haar nu aan, met de gewone kalender. Controleer de instellingen onder Kamers',
+  },
   'log.exercise.start.heat': {
     en: '{zone}: valve exercise. The heat has not been on for {days} days (last {since}; the limit is {limit}), so the room is asked for {target} °C for {min} minutes: the thermostat opens the valve and it does not seize',
     no: '{zone}: ventilbeskyttelse. Varmen har ikke vært på på {days} dager (sist {since}; grensen er {limit}), så rommet bes om {target} °C i {min} minutter: termostaten åpner ventilen så den ikke setter seg fast',
@@ -113,7 +118,11 @@ export const RUNTIME_MESSAGES: Messages = {
   'reason.warn.tempStale': { en: 'Room temperature has not updated for {hours} h', no: 'Romtemperaturen er ikke oppdatert på {hours} t', nl: 'De kamertemperatuur is al {hours} uur niet bijgewerkt' },
   'reason.warn.noPersons': { en: 'No people configured: treating the house as home', no: 'Ingen personer satt opp: huset regnes som hjemme', nl: 'Geen personen ingesteld: het huis telt als thuis' },
   'reason.warn.outdoorStale': { en: 'Outdoor sensor is stale: using forecast', no: 'Utesensoren er utdatert: bruker prognose', nl: 'De buitensensor is verouderd: de voorspelling wordt gebruikt' },
-  'reason.warn.noThermostat': { en: 'No thermostat is set up for this room', no: 'Ingen termostat er satt opp for dette rommet', nl: 'Voor deze kamer is geen thermostaat ingesteld' },
+  'reason.warn.noThermostat': {
+    en: 'The room has no thermostat: put a new one in the room in Homey and HeatSmart takes it in use, with the room\'s settings as they are',
+    no: 'Rommet har ingen termostat: legg en ny i rommet i Homey, så tar HeatSmart den i bruk med rommets innstillinger som de er',
+    nl: 'De kamer heeft geen thermostaat: zet een nieuwe in de kamer in Homey en HeatSmart neemt hem in gebruik, met de instellingen van de kamer zoals ze zijn',
+  },
   'reason.warn.thermostatUnavailable': { en: 'The thermostat is not responding: {names}', no: 'Termostaten svarer ikke: {names}', nl: 'De thermostaat reageert niet: {names}' },
   'reason.warn.motionStuck': { en: 'Motion sensor {name} looks stuck (reported motion since {since}) and is ignored', no: 'Bevegelsessensoren {name} ser fastlåst ut (har meldt bevegelse siden {since}) og ignoreres', nl: 'Bewegingssensor {name} lijkt vast te zitten (meldt beweging sinds {since}) en wordt genegeerd' },
   'valve.open': { en: 'stuck open', no: 'henger åpen', nl: 'blijft open hangen' },

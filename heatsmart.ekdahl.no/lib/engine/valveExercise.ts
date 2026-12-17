@@ -8,8 +8,9 @@ import { ValveExerciseSettings } from '../types';
  * It only runs when it is needed: when the room's heat has not been on for `days` days (7 by default). In the heating season
  * the thermostat opens the valve many times a day, so it never runs; in summer, or in a room that is kept cool, it does. Then
  * HeatSmart asks the room for a high temperature for 15 minutes, so the thermostat calls for heat and the actuator opens the
- * valve all the way, and then goes back to what the room should have. Not while a window is open, a temperature set by hand is
- * in force, or the power guard holds the room back: then it waits and tries again later that day.
+ * valve all the way, and then goes back to what the room should have. It runs on Holiday too (a summer holiday is when a valve
+ * stands still longest). Not while a window is open, a temperature set by hand is in force, or the power guard holds the room
+ * back: then it waits and tries again later that day.
  */
 
 /** How long the valve is held open: a thermal actuator needs 3 to 5 minutes to open fully, and as long to close again. */

@@ -133,6 +133,8 @@ export class RoomManager {
   private pendingWrites: Array<Promise<unknown>> = [];
   /** last thermostat setpoint we have seen per device, to ignore repeated/initial events */
   private targetSeen = new Map<string, number>();
+  /** Rooms whose thermostat was turned while on Holiday: the next write puts the Holiday temperature back at once. */
+  private putBack = new Set<string>();
 
   constructor(private readonly d: RoomDeps) {
     this.writer = new SetpointWriter(d.gateway, d.runtime.actuator, d.log, () => d.now(), (e) => this.logWrite(e));
@@ -253,6 +255,25 @@ export class RoomManager {
             // the thermostat went back to what it held before our write: it did not keep it, nobody turned the dial
             if (this.writer.isRevert(deviceId, value, tolerance)) {
               this.d.requestTick(3 * MIN);
+              return false;
+            }
+            // on Holiday the room holds its Holiday temperature whatever is turned: HeatSmart puts it back
+            if (decided.zoneMode === 'holiday') {
+              this.d.log(`[setpoint] ${zone.name}: ${value} °C set on the thermostat while the room is on Holiday; the Holiday temperature is put back`);
+              this.putBack.add(zone.id);
+              this.d.requestTick(0);
+              return false;
+            }
+            // a value outside the room's minimum and maximum is not taken for a temperature set by hand: a heat pump or its
+            // driver that loses the network or starts again can report its own top value (often 30 °C) without anybody
+            // touching it, and HeatSmart would then hold the room at its maximum for hours. It is put back at once.
+            const houseMin = config.absoluteMinTemp ?? 0;
+            const min = Math.max(zone.minTemp, houseMin);
+            const max = Math.max(zone.maxTemp, houseMin);
+            if (value > max + tolerance || value < min - tolerance) {
+              this.d.log(`[setpoint] ${zone.name}: the thermostat reported ${value} °C, outside the room's ${min}–${max} °C, without HeatSmart setting it; taken for a reset or a glitch, not a change by hand, and ${wanted} °C is put back`);
+              this.putBack.add(zone.id);
+              this.d.requestTick(0);
               return false;
             }
             this.setTarget(zone.id, value);
@@ -494,7 +515,7 @@ export class RoomManager {
     const valveWarning = this.valveOf(zone, rt, thermal, now);
     if (valveWarning) warnings.push(valveWarning);
     for (const w of warnings) {
-      const kind = w.code === 'warn.windowLong' ? 'window' : ['warn.thermostatUnavailable', 'warn.deviceUnavailable', 'warn.writeFailing', 'warn.motionStuck', 'warn.valveOpen', 'warn.valveClosed'].includes(w.code) ? 'device' : null;
+      const kind = w.code === 'warn.windowLong' ? 'window' : ['warn.noThermostat', 'warn.thermostatUnavailable', 'warn.deviceUnavailable', 'warn.writeFailing', 'warn.motionStuck', 'warn.valveOpen', 'warn.valveClosed'].includes(w.code) ? 'device' : null;
       if (kind) this.problems.push({ key: `${zone.id}|${w.code}|${String(w.params?.name ?? w.params?.names ?? '')}`, kind, text: `${zone.name}: ${renderReason(lang, w)}` });
     }
 
@@ -587,7 +608,7 @@ export class RoomManager {
     {
       // only a change of state is urgent; the target drifting inside the same state (weather, sun, price) waits for the
       // setpoint writer's hysteresis and rate limit, so the thermostats are not written to for every small step
-      const urgent = !before || before.state !== decision.state || decision.state === 'manual' || decision.state === 'window';
+      const urgent = !before || before.state !== decision.state || decision.state === 'manual' || decision.state === 'window' || this.putBack.delete(zone.id);
       // a slow or unreachable thermostat must not hold up the other rooms: all rooms write in parallel
       this.pendingWrites.push(this.writer.apply(zone, decision.target, urgent).catch((err: Error) => this.d.log(`[director] write for ${zone.name} failed: ${err.message}`)));
     }

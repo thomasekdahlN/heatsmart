@@ -107,6 +107,7 @@
     .zoomable:hover .zoombtn { opacity: 1; }
     .zoom { position: fixed; inset: 0; z-index: 50; background: Canvas; color: CanvasText; display: flex; flex-direction: column; padding: 10px 12px 12px; gap: 6px; }
     .zoom[hidden] { display: none; }
+    .export textarea { flex: 1 1 auto; width: 100%; box-sizing: border-box; font: 12px/1.35 ui-monospace, Menlo, monospace; white-space: pre; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--card); color: inherit; }
     .zoombar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .zoombar .grow { flex: 1 1 120px; min-width: 0; font-weight: 600; }
     .zoombar button { min-width: 36px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font-size: 16px; cursor: pointer; }
@@ -164,6 +165,18 @@
     <div id="zoomwrap"><div id="zoombody"></div><div id="zoomcross" hidden></div><div id="zoomtip" hidden></div></div>
     <div class="muted" id="zoomlegend"></div>
     <div class="muted" id="zoomhint"></div>
+  </div>
+
+  <div class="zoom export" id="export" hidden role="dialog" aria-modal="true">
+    <div class="zoombar">
+      <span class="grow" id="exporttitle"></span>
+      <button type="button" data-export-act="copy" id="exportcopy"></button>
+      <button type="button" data-export-act="share" id="exportshare" hidden></button>
+      <button type="button" data-export-act="download" id="exportdownload"></button>
+      <button type="button" data-export-act="close" id="exportclose">✕</button>
+    </div>
+    <div class="muted" id="exporthint"></div>
+    <textarea id="exporttext" readonly spellcheck="false"></textarea>
   </div>
 
 <script src="app.js"></script>
