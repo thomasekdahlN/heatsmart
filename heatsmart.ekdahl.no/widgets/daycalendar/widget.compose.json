@@ -1,0 +1,20 @@
+{
+  "name": {
+    "en": "HeatSmart - Today's calendar",
+    "no": "HeatSmart - Dagens kalender",
+    "nl": "HeatSmart - Kalender van vandaag"
+  },
+  "height": 200,
+  "transparent": false,
+  "settings": [],
+  "api": {
+    "getDayCalendar": {
+      "method": "GET",
+      "path": "/"
+    },
+    "setWidgetDayCalendar": {
+      "method": "POST",
+      "path": "/daycalendar"
+    }
+  }
+}

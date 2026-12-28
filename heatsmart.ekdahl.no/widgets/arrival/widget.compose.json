@@ -12,13 +12,9 @@
       "method": "GET",
       "path": "/"
     },
-    "setArrival": {
+    "setWidgetArrival": {
       "method": "POST",
       "path": "/arrival"
-    },
-    "setDayCalendar": {
-      "method": "POST",
-      "path": "/daycalendar"
     }
   }
 }

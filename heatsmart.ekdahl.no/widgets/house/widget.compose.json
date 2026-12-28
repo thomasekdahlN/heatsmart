@@ -1,10 +1,20 @@
 {
-  "name": { "en": "HeatSmart - House", "no": "HeatSmart - Huset", "nl": "HeatSmart - Huis" },
+  "name": {
+    "en": "HeatSmart - House",
+    "no": "HeatSmart - Huset",
+    "nl": "HeatSmart - Huis"
+  },
   "height": 200,
   "transparent": false,
   "settings": [],
   "api": {
-    "getHouse": { "method": "GET", "path": "/" },
-    "setHouseMode": { "method": "POST", "path": "/mode" }
+    "getHouse": {
+      "method": "GET",
+      "path": "/"
+    },
+    "setWidgetHouseMode": {
+      "method": "POST",
+      "path": "/mode"
+    }
   }
 }

@@ -6,7 +6,7 @@ module.exports = {
     return homey.app.widgetHouse();
   },
 
-  async setHouseMode({ homey, body }) {
+  async setWidgetHouseMode({ homey, body }) {
     return homey.app.widgetSetHouseMode(body);
   },
 };

@@ -45,27 +45,54 @@ export interface ArrivalWidget {
   /** today in the Homey time zone (YYYY-MM-DD) and the language of the dates: the page lists the days from here */
   today: string;
   locale: string;
-  /** dates (today and later) the house uses another day's calendar */
-  dayCalendars: Array<{ date: string; day: number; today: boolean }>;
-  /** the names of the days of the week, 0 = Sunday */
-  weekdays: string[];
   strings: Record<string, string>;
+}
+
+/** Today (YYYY-MM-DD) in the Homey time zone. */
+function todayKey(now: number, tz: string): string {
+  const d = localParts(now, tz);
+  return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
 }
 
 /** What the "Coming home" widget shows: the arrival that has been given, and what it needs to give a new one. */
 export function arrivalWidget(director: Director, lang: Lang, tz: string, now: number): ArrivalWidget {
   const h = director.getStatus().house;
-  const d = localParts(now, tz);
-  const today = `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
   const at = h.expectedArrival !== null && h.expectedArrival > now ? h.expectedArrival : null;
   return {
     arrival: { at, text: at === null ? '' : describeArrival(at, lang, tz), personId: at === null ? null : h.expectedArrivalPerson },
     persons: h.persons.filter((p) => !p.unresolved).map((p) => ({ id: p.id, name: p.name })),
-    today,
+    today: todayKey(now, tz),
     locale: localeOf(lang),
-    dayCalendars: h.dayCalendars,
+    strings: widgetStrings(lang, ['ui.arrival.']),
+  };
+}
+
+export interface DayCalendarWidget {
+  /** today in the Homey time zone (YYYY-MM-DD), and its own day of the week (0 = Sunday) */
+  today: string;
+  weekday: number;
+  /** the calendar today uses instead of its own, or null for the normal week */
+  todayDay: number | null;
+  /** later dates set to another day's calendar (from a flow or the settings), so they can be seen and dropped here */
+  later: Array<{ date: string; day: number }>;
+  locale: string;
+  /** the names of the days of the week, 0 = Sunday */
+  weekdays: string[];
+  strings: Record<string, string>;
+}
+
+/** What the "Today's calendar" widget shows: which day's calendar the house uses today. */
+export function dayCalendarWidget(director: Director, lang: Lang, tz: string, now: number): DayCalendarWidget {
+  const list = director.getStatus().house.dayCalendars;
+  const today = todayKey(now, tz);
+  return {
+    today,
+    weekday: localParts(now, tz).weekday,
+    todayDay: list.find((e) => e.date === today)?.day ?? null,
+    later: list.filter((e) => e.date > today).map((e) => ({ date: e.date, day: e.day })),
+    locale: localeOf(lang),
     weekdays: [0, 1, 2, 3, 4, 5, 6].map((n) => weekdayName(lang, n)),
-    strings: widgetStrings(lang, ['ui.arrival.', 'ui.dayCal.']),
+    strings: widgetStrings(lang, ['ui.dayCal.']),
   };
 }
 

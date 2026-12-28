@@ -6,11 +6,7 @@ module.exports = {
     return homey.app.widgetArrival();
   },
 
-  async setArrival({ homey, body }) {
+  async setWidgetArrival({ homey, body }) {
     return homey.app.widgetSetArrival(body);
-  },
-
-  async setDayCalendar({ homey, body }) {
-    return homey.app.widgetSetDayCalendar(body);
   },
 };

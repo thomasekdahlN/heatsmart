@@ -1,0 +1,138 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      /* today only: the whole house follows another day's Home calendar until midnight (a holiday at home, a day working from home).
+         Days ahead are planned in the settings or with a flow; they are listed here so they can be dropped.
+         Everything wraps and nothing has a fixed width, so a large text size or a narrow screen only makes the widget taller. */
+      #app { display: flex; flex-direction: column; gap: var(--homey-su-3); min-width: 0; }
+      .muted { color: var(--homey-text-color-light); font-size: var(--homey-font-size-small); }
+      .row { display: flex; flex-wrap: wrap; gap: var(--homey-su-2); align-items: center; }
+      .value { font-weight: var(--homey-font-weight-bold); font-size: var(--homey-font-size-large, 1.2em); overflow-wrap: anywhere; }
+      button { font: inherit; color: var(--homey-text-color); cursor: pointer; min-height: 2.6em; padding: var(--homey-su-1) var(--homey-su-3); border: 1px solid var(--homey-line); border-radius: var(--homey-border-radius-small, 8px); background: rgba(128, 128, 128, 0.14); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); overflow-wrap: anywhere; transition: transform 0.08s, background 0.08s; -webkit-tap-highlight-color: transparent; }
+      button:active { transform: scale(0.95); background: rgba(128, 128, 128, 0.3); box-shadow: none; }
+      button.chip { border-radius: 999px; min-height: 2.2em; }
+      button.chip.on { background: #f2704b; border-color: #f2704b; color: #fff; font-weight: var(--homey-font-weight-bold); }
+      button.primary { background: #f2704b; border-color: #f2704b; color: #fff; font-weight: var(--homey-font-weight-bold); }
+      button.primary:active { background: #d85a37; }
+      button:disabled { opacity: 0.5; cursor: default; transform: none; }
+      .grow { flex: 1 1 auto; }
+      .error { color: var(--homey-text-color-danger, #d33); font-size: var(--homey-font-size-small); }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+
+  <body class="homey-widget">
+    <div id="app">
+      <div class="row"><b id="title" class="grow"></b><button id="clear" hidden></button></div>
+      <div class="value" id="now"></div>
+      <div class="row" id="chips"></div>
+      <button id="use" class="primary"></button>
+      <div id="later"></div>
+      <div class="error" id="error"></div>
+    </div>
+
+    <script type="text/javascript">
+      var H;
+      var state = null;
+      var $ = function (id) { return document.getElementById(id); };
+      var str = function (key) { return (state && state.strings[key]) || ''; };
+      var fill = function (s, v) { return s.replace(/\{(\w+)\}/g, function (m, k) { return k in v ? v[k] : m; }); };
+      var fail = function (e) { $('error').textContent = (e && e.message) || String(e); fit(); };
+
+      // the day whose calendar is chosen (0 = Sunday); null until the first load picks one
+      var chosen = null;
+
+      // the widget is as tall as its content, whatever the text size or the width of the screen
+      function fit() {
+        try {
+          var cs = getComputedStyle(document.body);
+          var h = Math.ceil($('app').getBoundingClientRect().height + parseFloat(cs.paddingTop || 0) + parseFloat(cs.paddingBottom || 0));
+          if (h > 0) H.setHeight(h);
+        } catch (e) { /* the height in the manifest stays */ }
+      }
+
+      function button(label, cls, onClick) {
+        var b = document.createElement('button');
+        b.className = cls || '';
+        b.textContent = label;
+        b.addEventListener('click', onClick);
+        return b;
+      }
+
+      var cap = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+      function dateText(date) {
+        var p = date.split('-');
+        try {
+          return cap(new Intl.DateTimeFormat(state.locale, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12))));
+        } catch (e) { return date; }
+      }
+      var dayName = function (d) { return state.weekdays[d]; };
+
+      function render() {
+        // what was picked stays; the first time it is what today uses, or Saturday (Sunday when today is Saturday)
+        if (chosen === null) chosen = state.todayDay !== null ? state.todayDay : (state.weekday === 6 ? 0 : 6);
+        $('title').textContent = str('ui.dayCal.widget');
+        var today = str('ui.dayCal.today');
+        // the status: whose calendar today follows, also when it is its own (the normal week)
+        var used = state.todayDay !== null ? state.todayDay : state.weekday;
+        $('now').textContent = fill(str('ui.dayCal.entry'), { when: today, day: dayName(used) }) + (state.todayDay === null ? ' (' + str('ui.dayCal.none') + ')' : '');
+        $('clear').textContent = str('ui.dayCal.clear');
+        $('clear').hidden = state.todayDay === null;
+        var chips = $('chips');
+        chips.innerHTML = '';
+        [1, 2, 3, 4, 5, 6, 0].forEach(function (d) {
+          // the day in use has a tick, the chosen one is filled: another day can be chosen at any time
+          var label = (d === used ? '✓ ' : '') + dayName(d).slice(0, 3) + (d === state.weekday ? ' (' + str('ui.dayCal.own') + ')' : '');
+          chips.appendChild(button(label, 'chip' + (chosen === d ? ' on' : ''), function () { chosen = d; render(); }));
+        });
+        // what is chosen is always on the button; the calendar already in use asks for another day instead
+        var same = chosen === used;
+        $('use').textContent = same ? str('ui.dayCal.pickOther') : fill(str('ui.dayCal.use'), { when: today, day: dayName(chosen) });
+        $('use').disabled = same;
+        // later dates (set in the settings or with a flow): shown so they can be dropped
+        var later = $('later');
+        later.innerHTML = '';
+        state.later.forEach(function (e) {
+          var row = document.createElement('div');
+          row.className = 'row';
+          var text = document.createElement('span');
+          text.className = 'muted grow';
+          text.textContent = fill(str('ui.dayCal.entry'), { when: dateText(e.date), day: dayName(e.day) });
+          row.appendChild(text);
+          row.appendChild(button(str('ui.dayCal.drop'), '', function () { send(e.date, null); }));
+          later.appendChild(row);
+        });
+        fit();
+      }
+
+      function load() {
+        return H.api('GET', '/', {}).then(function (s) { state = s; render(); }).catch(fail);
+      }
+
+      // the app takes a moment to settle after a change
+      function send(date, day) {
+        $('error').textContent = '';
+        return H.api('POST', '/daycalendar', { date: date, day: day })
+          .then(function () {
+            try { H.hapticFeedback(); } catch (e) { /* only allowed right after a touch */ }
+            return new Promise(function (r) { setTimeout(r, 900); });
+          })
+          .then(load)
+          .catch(fail);
+      }
+
+      function onHomeyReady(Homey) {
+        H = Homey;
+        // the own weekday is the normal week: choosing it drops what is set
+        $('use').addEventListener('click', function () { send(state.today, chosen === state.weekday ? null : chosen); });
+        $('clear').addEventListener('click', function () { send(state.today, null); });
+        load().then(function () { Homey.ready({ height: 260 }); fit(); });
+        // at midnight the day and the normal week change: the page follows within half a minute
+        setInterval(load, 30000);
+        window.addEventListener('resize', fit);
+      }
+    </script>
+  </body>
+</html>

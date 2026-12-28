@@ -52,7 +52,7 @@ Nothing is sent outside the Homey except the MET weather request (approximate co
 
 ## Test notes
 
-1. Open the app settings and follow the setup guide, then, if wanted, add the HeatSmart house device and the House, Coming home and Rooms widgets to a dashboard.
+1. Open the app settings and follow the setup guide, then, if wanted, add the HeatSmart house device and the House, Coming home, Today's calendar and Rooms widgets to a dashboard.
 2. Look at the Overview in the app settings to see what each room is set to and why.
 3. Flow ideas: see README.md.
 

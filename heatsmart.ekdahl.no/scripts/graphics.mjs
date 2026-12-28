@@ -34,7 +34,7 @@ for (const [name, out, w, h, sizes] of jobs) {
 
 // Widget previews: design/widget-<name>.svg as is (light), and with class="dark" on the root for the dark version.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heatsmart-'));
-for (const name of ['arrival', 'house', 'rooms']) {
+for (const name of ['arrival', 'daycalendar', 'house', 'rooms']) {
   const light = path.join(root, 'design', `widget-${name}.svg`);
   const dark = path.join(tmp, `widget-${name}-dark.svg`);
   fs.writeFileSync(dark, fs.readFileSync(light, 'utf8').replace('class="light"', 'class="dark"'));

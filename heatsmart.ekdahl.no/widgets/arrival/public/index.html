@@ -20,7 +20,6 @@
       .grow { flex: 1 1 auto; }
       .ok { color: #2b8a3e; font-size: var(--homey-font-size-small); }
       .error { color: var(--homey-text-color-danger, #d33); font-size: var(--homey-font-size-small); }
-      .sep { border-top: 1px solid var(--homey-line); margin-top: var(--homey-su-1); }
       [hidden] { display: none !important; }
     </style>
   </head>
@@ -39,12 +38,6 @@
       <div class="row" id="who"></div>
       <button id="set" class="primary"></button>
       <div class="row" id="presets"></div>
-      <div class="sep"></div>
-      <!-- another day's calendar for the chosen date (a holiday at home on a weekday): the same day as above -->
-      <b id="dayTitle"></b>
-      <div id="dayList"></div>
-      <div class="row" id="dayChips"></div>
-      <button id="useDay"></button>
       <div class="ok" id="ok"></div>
       <div class="error" id="error"></div>
     </div>
@@ -57,8 +50,7 @@
       var fail = function (e) { $('ok').textContent = ''; $('error').textContent = (e && e.message) || String(e); fit(); };
 
       // what is chosen: a day (a number of days from today) and a time (minutes after midnight), and who is coming ('' = the house)
-      // and whose calendar the chosen day uses instead of its own (0 = Sunday)
-      var chosen = { days: 1, minutes: 18 * 60, who: '', cal: 6 };
+      var chosen = { days: 1, minutes: 18 * 60, who: '' };
       var built = false;
 
       // the widget is as tall as its content, whatever the text size or the width of the screen
@@ -94,16 +86,6 @@
         } catch (e) { return d.toISOString().slice(0, 10); }
       }
 
-      var fill = function (s, v) { return s.replace(/\{(\w+)\}/g, function (m, k) { return k in v ? v[k] : m; }); };
-      function dateText(date, today) {
-        if (today) return str('ui.dayCal.today');
-        var p = date.split('-');
-        try {
-          var t = new Intl.DateTimeFormat(state.locale, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12)));
-          return t.charAt(0).toUpperCase() + t.slice(1);
-        } catch (e) { return date; }
-      }
-
       function stepRow(el, steps, apply) {
         el.innerHTML = '';
         steps.forEach(function (s) { el.appendChild(button(s[0], '', function () { apply(s[1]); draw(); })); });
@@ -122,7 +104,6 @@
         $('dayText').textContent = dayText(chosen.days);
         $('timeText').textContent = clock(chosen.minutes);
         $('set').textContent = str('ui.arrival.set') + ': ' + dayText(chosen.days) + ' ' + clock(chosen.minutes);
-        $('useDay').textContent = fill(str('ui.dayCal.use'), { when: dayText(chosen.days), day: state.weekdays[chosen.cal] });
         fit();
       }
 
@@ -144,25 +125,6 @@
         presets.innerHTML = '';
         [['p1', 'tomorrow 18:00'], ['p2', 'in 3 days 18:00'], ['p3', 'in 7 days 18:00']].forEach(function (p) {
           presets.appendChild(button(str('ui.arrival.' + p[0]), 'chip', function () { send(p[1]); }));
-        });
-        // another day's calendar: what is set (each with a button to drop it), and the day whose calendar to use
-        $('dayTitle').textContent = str('ui.dayCal.title');
-        var list = $('dayList');
-        list.innerHTML = '';
-        (state.dayCalendars || []).forEach(function (e) {
-          var row = document.createElement('div');
-          row.className = 'row';
-          var text = document.createElement('span');
-          text.className = 'when grow';
-          text.textContent = fill(str('ui.dayCal.entry'), { when: dateText(e.date, e.today), day: state.weekdays[e.day] });
-          row.appendChild(text);
-          row.appendChild(button(str('ui.arrival.clear'), '', function () { sendDay(e.date, null); }));
-          list.appendChild(row);
-        });
-        var chips = $('dayChips');
-        chips.innerHTML = '';
-        [1, 2, 3, 4, 5, 6, 0].forEach(function (d) {
-          chips.appendChild(button(state.weekdays[d].slice(0, 3), 'chip' + (chosen.cal === d ? ' on' : ''), function () { chosen.cal = d; render(); }));
         });
         draw();
       }
@@ -190,19 +152,6 @@
           .catch(fail);
       }
 
-      function sendDay(date, day) {
-        $('error').textContent = '';
-        $('ok').textContent = '';
-        return H.api('POST', '/daycalendar', { date: date, day: day })
-          .then(function () {
-            try { H.hapticFeedback(); } catch (e) { /* only allowed right after a touch */ }
-            $('ok').textContent = day === null ? '' : str('ui.dayCal.saved');
-            return new Promise(function (r) { setTimeout(r, 900); });
-          })
-          .then(load)
-          .catch(fail);
-      }
-
       function onHomeyReady(Homey) {
         H = Homey;
         $('set').addEventListener('click', function () {
@@ -210,8 +159,7 @@
           send(d + ' ' + clock(chosen.minutes));
         });
         $('clear').addEventListener('click', function () { send(null); });
-        $('useDay').addEventListener('click', function () { sendDay(dayOf(chosen.days).toISOString().slice(0, 10), chosen.cal); });
-        load().then(function () { Homey.ready({ height: 520 }); fit(); });
+        load().then(function () { Homey.ready({ height: 420 }); fit(); });
         setInterval(load, 30000);
         window.addEventListener('resize', fit);
       }

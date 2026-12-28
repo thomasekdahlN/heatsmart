@@ -14,7 +14,7 @@ import { PriceService } from './lib/price/PriceService';
 import { SolarService } from './lib/solar/SolarService';
 import { localeOf, normalizeLang, t } from './lib/i18n';
 import { Lang, Mode, ZoneModeChoice } from './lib/types';
-import { arrivalWidget, ArrivalWidget, HOUSE_CHOICES, houseWidget, HouseWidget, ROOM_CHOICES, roomsWidget, RoomsWidget } from './lib/widgets';
+import { arrivalWidget, ArrivalWidget, dayCalendarWidget, DayCalendarWidget, HOUSE_CHOICES, houseWidget, HouseWidget, ROOM_CHOICES, roomsWidget, RoomsWidget } from './lib/widgets';
 import { addDays, localParts, parseHHMM, zonedToUtc } from './lib/time';
 
 /** Room choice in flow actions that means every enabled room. */
@@ -88,7 +88,12 @@ module.exports = class HeatSmartApp extends Homey.App implements HeatSmartAppRef
     return { ok: true };
   }
 
-  /** The "Coming home" widget sets another day's calendar for a date: `{ date: "2026-12-03", day: 6 }`, or `{ date, day: null }` for the normal one. */
+  /** What the "Today's calendar" widget shows. */
+  async widgetDayCalendar(): Promise<DayCalendarWidget> {
+    return dayCalendarWidget(await this.getDirector(), this.getLang(), this.timezone(), Date.now());
+  }
+
+  /** The "Today's calendar" widget sets another day's calendar for a date: `{ date: "2026-12-03", day: 6 }`, or `{ date, day: null }` for the normal one. */
   async widgetSetDayCalendar(body: unknown): Promise<{ ok: true }> {
     const r = dayCalendarFromBody(body, Date.now(), this.timezone());
     if ('invalid' in r) throw new Error(t(this.getLang(), 'flow.invalidDate', { text: r.invalid }));

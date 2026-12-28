@@ -1567,4 +1567,24 @@ describe("Director: another day's calendar for one date", () => {
     expect(director.setDayCalendar('16.01.2026', 6)).toBe(false);
     director.stop();
   });
+
+  it("the Today's calendar widget shows today and the later dates, and the Coming home widget no longer does", async () => {
+    const { director } = setup(twoWeeks);
+    await director.start();
+    const { arrivalWidget, dayCalendarWidget } = await import('../lib/widgets');
+    const tz = 'Europe/Oslo';
+    let w = dayCalendarWidget(director, 'no', tz, Date.now());
+    expect(w).toMatchObject({ today: '2026-01-14', weekday: 3, todayDay: null, later: [] });
+    expect(w.weekdays[6]).toBe('lørdag');
+    expect(w.strings['ui.dayCal.widget']).toBe('Dagens kalender');
+    expect(w.strings['ui.arrival.title']).toBeUndefined();
+    director.setDayCalendar('2026-01-14', 6);
+    director.setDayCalendar('2026-01-20', 0);
+    w = dayCalendarWidget(director, 'no', tz, Date.now());
+    expect(w).toMatchObject({ todayDay: 6, later: [{ date: '2026-01-20', day: 0 }] });
+    const a = arrivalWidget(director, 'no', tz, Date.now()) as unknown as Record<string, unknown>;
+    expect(a.dayCalendars).toBeUndefined();
+    expect((a.strings as Record<string, string>)['ui.dayCal.title']).toBeUndefined();
+    director.stop();
+  });
 });
