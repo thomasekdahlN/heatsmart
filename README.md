@@ -9,6 +9,7 @@
 Smart heating for Homey Pro that learns your rooms, follows your family,<br>
 watches your power limit and explains every decision.
 
+[![Validate](https://github.com/thomasekdahlN/homey-heatsmart/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/thomasekdahlN/homey-heatsmart/actions/workflows/validate.yml)
 ![Version](https://img.shields.io/badge/version-2.5.2-F2704B)
 ![Homey Pro](https://img.shields.io/badge/Homey_Pro-%E2%89%A5_12.4.0-00A94F)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
