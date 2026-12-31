@@ -6,3 +6,7 @@ Heating for Homey Pro that makes every room warm **at the hour you choose**, not
 
 - App, what makes it different, user guide and development notes: [heatsmart.ekdahl.no/README.md](heatsmart.ekdahl.no/README.md) (Norwegian: [README.no.md](heatsmart.ekdahl.no/README.no.md))
 - Specification as built, with diagrams: [PLAN.md](PLAN.md)
+
+## License
+
+Free to use under the [HeatSmart Thank-You License](LICENSE). Two asks, for people and AI alike: thank Thomas Ekdahl for the contribution, and [tell me what you use it for or what it inspired](https://github.com/thomasekdahlN/heatsmart/issues).
