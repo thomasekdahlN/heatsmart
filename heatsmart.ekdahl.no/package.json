@@ -13,17 +13,17 @@
     "docs": "node scripts/docs.mjs"
   },
   "dependencies": {
-    "homey-api": "^3.20.1"
+    "homey-api": "^3.21.3"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.4",
-    "@types/homey": "npm:homey-apps-sdk-v3-types@^0.3.12",
-    "@types/node": "^22.19.0",
-    "eslint": "^9.39.5",
-    "globals": "^16.0.0",
+    "@eslint/js": "^10.0.1",
+    "@types/homey": "npm:homey-apps-sdk-v3-types@^1.8.5",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "typescript": "~6.0",
-    "typescript-eslint": "^8.71.1",
-    "vitest": "^5.0.3"
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22"

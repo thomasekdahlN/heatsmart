@@ -20,7 +20,7 @@ Heating for Homey Pro that makes every room warm **at the hour you choose**, not
 ## Quick start
 
 1. Install the app and open its settings. The setup guide lists your zones with thermostats, your people and your energy meter.
-2. Add the **HeatSmart house** device and a **Room** device for each room (Devices > Add device > HeatSmart).
+2. Add the **HeatSmart house** device and, if you like, the dashboard widgets (Devices > Add device > HeatSmart for the house).
 3. HeatSmart controls every enabled room as soon as the app is installed. The Overview shows what each room is set to and why.
 
 ## User guide
@@ -281,7 +281,7 @@ npm run docs            # copy the user guide from lib/help.ts into the README f
 node scripts/graphics.mjs   # draw the app and device images from design/*.svg (needs Chrome and ImageMagick)
 ```
 
-Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together) with its parts in `lib/director/` (rooms, presence, heaters, device reconciler, discovery, exports), `drivers/room` and `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English, Norwegian and Dutch.
+Structure: `lib/engine` (pure decision pipeline), `lib/presence`, `lib/capacity`, `lib/price`, `lib/learning`, `lib/Director.ts` (ties it together) with its parts in `lib/director/` (rooms, presence, heaters, device reconciler, discovery, exports), `drivers/house`, `settings/index.html` (vanilla JS). Settings text lives in `lib/uiMessages.ts` and runtime text in `lib/messages.ts`; every string has English, Norwegian and Dutch.
 
 The app writes one line an hour about its memory use to the app log (`[mem]`), to show whether it grows before Homey stops it for lack of memory.
 

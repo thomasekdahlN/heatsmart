@@ -22,7 +22,7 @@ Engelsk versjon: [README.md](README.md).
 ## Kom i gang
 
 1. Installer appen og åpne innstillingene. Oppsettguiden lister soner med termostater, personene dine og strømmåleren.
-2. Legg eventuelt til **HeatSmart hus**-enheten og en **Rom**-enhet per rom (Enheter, legg til enhet, HeatSmart).
+2. Legg eventuelt til **HeatSmart hus**-enheten og widgetene på dashbordet (Enheter, legg til enhet, HeatSmart for huset).
 3. HeatSmart styrer rommene du har lagt til så snart appen er installert. Oversikten viser hva hvert rom er satt til og hvorfor.
 
 ## Brukerveiledning

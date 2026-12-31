@@ -20,7 +20,7 @@ Verwarming voor Homey Pro die elke kamer warm maakt **op het uur dat je kiest**,
 ## Aan de slag
 
 1. Installeer de app en open de instellingen. De installatiewizard toont je zones met thermostaten, je personen en je energiemeter.
-2. Voeg eventueel het apparaat **HeatSmart-huis** en een **Kamer**-apparaat per kamer toe (Apparaten > Apparaat toevoegen > HeatSmart).
+2. Voeg eventueel het apparaat **HeatSmart-huis** en de widgets op het dashboard toe (Apparaten > Apparaat toevoegen > HeatSmart voor het huis).
 3. HeatSmart stuurt elke ingeschakelde kamer aan zodra de app is geïnstalleerd. Het Overzicht toont waarop elke kamer staat en waarom.
 
 ## Gebruikershandleiding
