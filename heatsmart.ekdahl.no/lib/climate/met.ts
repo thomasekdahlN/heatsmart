@@ -11,7 +11,7 @@ export interface MetForecast {
 }
 
 /** Who is asking the free weather and price services: they want a name and where to reach it. */
-export const USER_AGENT = 'no.ekdahl.heatsmart https://github.com/thomasekdahlN/heatsmart';
+export const USER_AGENT = 'no.ekdahl.heatsmart https://github.com/thomasekdahlN/homey-heatsmart';
 
 /** The forecast air temperature at a time (straight line between the hours); null outside the forecast. */
 export function forecastTempAt(f: MetForecast, ms: number): number | null {

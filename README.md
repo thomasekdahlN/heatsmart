@@ -9,4 +9,4 @@ Heating for Homey Pro that makes every room warm **at the hour you choose**, not
 
 ## License
 
-Free to use under the [HeatSmart Thank-You License](LICENSE). Two asks, for people and AI alike: thank Thomas Ekdahl for the contribution, and [tell me what you use it for or what it inspired](https://github.com/thomasekdahlN/heatsmart/issues).
+Free to use under the [HeatSmart Thank-You License](LICENSE). Two asks, for people and AI alike: thank Thomas Ekdahl for the contribution, and [tell me what you use it for or what it inspired](https://github.com/thomasekdahlN/homey-heatsmart/issues).
